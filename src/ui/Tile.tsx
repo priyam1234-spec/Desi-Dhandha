@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { DESI_TOKENS, RAILWAY_RENT, UTILITY_MULTIPLIERS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
+import { colorName } from '../data/colorNames.ts';
 import type { BoardTile } from '../data/boardData.ts';
 import type { GameState } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
@@ -49,11 +50,10 @@ const RENT_LABELS = ['Rent', '1 house', '2 houses', '3 houses', '4 houses', 'Hot
 
 // Text sizes (all scale with the board width)
 const NAME_FS = 'clamp(8px, 1.5cqw, 17px)';
-const ABBR_FS = 'max(8px, 2.2cqw)';
 const PRICE_FS = 'clamp(8px, 1.45cqw, 16px)';
 const ICON_FS = 'clamp(11px, 1.9cqw, 22px)';
-const CORNER_ICON_FS = 'clamp(18px, 4cqw, 44px)';
-const CORNER_FS = 'clamp(10px, 2cqw, 22px)';
+const CORNER_ICON_FS = 'clamp(22px, 5cqw, 54px)';
+const CORNER_FS = 'clamp(12px, 2.5cqw, 27px)';
 
 type Side = 'corner' | 'bottom' | 'left' | 'top' | 'right';
 
@@ -139,7 +139,6 @@ export function Tile({
   const side = sideOf(tileId);
   const sideways = side === 'left' || side === 'right';
   const label = SHORT_NAMES[tileId] ?? tile.name;
-  const abbr = tile.type === 'PROPERTY' ? label.replace(/[^A-Za-z]/g, '').slice(0, 3) : '';
   const bg = heatmap && owner ? `${owner.color}55` : 'rgba(14,14,17,0.92)';
 
   // Where the color band sits (always on the inner edge, facing the board center):
@@ -192,24 +191,68 @@ export function Tile({
                 </span>
               )}
               <span
-                className="tile-full font-bold leading-[1.1] text-ink"
-                style={{ fontSize: NAME_FS, overflowWrap: 'anywhere', hyphens: 'manual' }}
+                className="font-bold leading-[1.1] text-ink"
+                style={{ fontSize: NAME_FS, overflowWrap: 'normal', hyphens: 'manual' }}
               >
                 {label}
               </span>
-              <span className="tile-abbr font-bold uppercase leading-none text-ink" style={{ fontSize: ABBR_FS }}>
-                {abbr}
-              </span>
               {/* left/right tiles: price goes under the name */}
               {sideways && priceEl}
-              {ps?.buildings ? (
-                <span key={ps.buildings} className="animate-pop leading-none" style={{ fontSize: 'clamp(10px, 1.5cqw, 17px)' }}>
-                  {ps.buildings === 5 ? '🏨' : `🏠${ps.buildings}`}
-                </span>
-              ) : null}
             </div>
 
-            {color && <div className="shrink-0" style={{ flex: '0 0 clamp(6px, 1.4cqw, 16px)', background: color }} />}
+            {color && (
+              <div
+                className={`relative flex shrink-0 items-center justify-center ${sideways ? 'flex-col' : 'flex-row'}`}
+                style={{
+                  flex: ps?.buildings ? '0 0 clamp(7px, 2.2cqw, 18px)' : '0 0 clamp(6px, 1.4cqw, 16px)',
+                  background: color,
+                }}
+              >
+                {ps?.buildings ? (
+                  ps.buildings === 5 ? (
+                    <span
+                      key={ps.buildings}
+                      role="img"
+                      aria-label="1 hotel"
+                      className="animate-pop"
+                      style={{
+                        width: 'clamp(7px, 1.9cqw, 16px)',
+                        height: 'clamp(8px, 2.2cqw, 19px)',
+                        background: '#ef4444',
+                        clipPath: 'polygon(50% 0, 100% 22%, 100% 100%, 0 100%, 0 22%)',
+                        filter: 'drop-shadow(0 0 1px rgba(0,0,0,0.9))',
+                      }}
+                    />
+                  ) : (
+                    <span
+                      key={ps.buildings}
+                      role="img"
+                      aria-label={`${ps.buildings} ${ps.buildings === 1 ? 'house' : 'houses'}`}
+                      className={`animate-pop ${sideways ? 'grid' : 'flex flex-row'}`}
+                      style={{
+                        gridTemplateColumns: sideways ? 'repeat(2, auto)' : undefined,
+                        gap: 'clamp(1px, 0.3cqw, 3px)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {Array.from({ length: ps.buildings }, (_, i) => (
+                        <span
+                          key={i}
+                          style={{
+                            width: 'clamp(4px, 1.15cqw, 10px)',
+                            height: 'clamp(4px, 1.15cqw, 10px)',
+                            background: '#22c55e',
+                            clipPath: 'polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%)',
+                            filter: 'drop-shadow(0 0 1px rgba(0,0,0,0.85))',
+                          }}
+                        />
+                      ))}
+                    </span>
+                  )
+                ) : null}
+              </div>
+            )}
           </div>
         )}
 
@@ -230,7 +273,7 @@ export function Tile({
               height: 'clamp(13px, 2cqw, 22px)',
               fontSize: 'clamp(9px, 1.5cqw, 15px)',
             }}
-            title={owner.name}
+            title={`${owner.name} (${colorName(owner.color)})`}
           >
             {TOKEN_EMOJI[owner.tokenId] ?? owner.name.charAt(0).toUpperCase()}
           </span>

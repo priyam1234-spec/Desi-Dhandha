@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DESI_TOKENS } from '../data/boardData.ts';
+import { colorName } from '../data/colorNames.ts';
 import type { GameState, Player } from '../engine/types.ts';
 import { Tile } from './Tile.tsx';
 import { playSound } from '../utils/soundEffects.ts';
@@ -34,31 +35,50 @@ function tileCenter(tileId: number): { left: string; top: string } {
   };
 }
 
-type TokenAxis = 'x' | 'y' | 'diag';
-
-/**
- * Tokens are nudged toward the board-centre edge of their tile so they sit on
- * the colour band instead of covering the city name in the middle of the tile.
- * Offsets are in cqw (% of board width) so they scale with the board.
- */
-function tileAnchor(tileId: number): { dx: number; dy: number; axis: TokenAxis } {
-  if (tileId === 0) return { dx: 2, dy: -2, axis: 'diag' };
-  if (tileId === 10) return { dx: -2, dy: -2, axis: 'diag' };
-  if (tileId === 20) return { dx: -2, dy: 2, axis: 'diag' };
-  if (tileId === 30) return { dx: 2, dy: 2, axis: 'diag' };
-  if (tileId < 10) return { dx: 0, dy: -2, axis: 'x' };
-  if (tileId < 20) return { dx: 2, dy: 0, axis: 'y' };
-  if (tileId < 30) return { dx: 0, dy: 2, axis: 'y' };
-  return { dx: -2, dy: 0, axis: 'y' };
+/** Size of a tile as CSS lengths, using the same track weights as tileCenter (corners are wider). */
+function tileSize(tileId: number): { width: string; height: string } {
+  const { row, col } = cellFor(tileId);
+  const wOf = (i: number) => (i === 1 || i === 11 ? CORNER : 1);
+  return {
+    width: `calc(${(wOf(col) / TOTAL).toFixed(4)} * (100% - 26px) + 2px)`,
+    height: `calc(${(wOf(row) / TOTAL).toFixed(4)} * (100% - 26px) + 2px)`,
+  };
 }
 
-/** Spread multiple tokens in a line along the tile edge so none sit on the name. */
-function tokenSpread(slot: number, count: number, axis: TokenAxis): { dx: number; dy: number } {
+/** Half of a 1.5-track edge tile, in cqw — the distance from the tile centre to the board's edge. */
+const EDGE = 6.25;
+
+type EdgeAnchor = { dx: number; dy: number; axis: 'x' | 'y'; inX: number; inY: number };
+
+/**
+ * Tokens straddle the board's OUTER edge: their centre sits on the border line
+ * so half hangs off the board and the other half only overlaps the outer strip,
+ * never the city name or price in the middle of the tile.
+ * Offsets are in cqw (% of board width) so they scale with the board.
+ */
+function tileAnchor(tileId: number): EdgeAnchor {
+  if (tileId === 0) return { dx: EDGE, dy: EDGE, axis: 'x', inX: -1, inY: -1 };
+  if (tileId === 10) return { dx: -EDGE, dy: EDGE, axis: 'x', inX: 1, inY: -1 };
+  if (tileId === 20) return { dx: -EDGE, dy: -EDGE, axis: 'x', inX: 1, inY: 1 };
+  if (tileId === 30) return { dx: EDGE, dy: -EDGE, axis: 'x', inX: -1, inY: 1 };
+  if (tileId < 10) return { dx: 0, dy: EDGE, axis: 'x', inX: 0, inY: -1 }; // bottom
+  if (tileId < 20) return { dx: -EDGE, dy: 0, axis: 'y', inX: 1, inY: 0 }; // left
+  if (tileId < 30) return { dx: 0, dy: -EDGE, axis: 'y', inX: 0, inY: 1 }; // top
+  return { dx: EDGE, dy: 0, axis: 'y', inX: -1, inY: 0 }; // right
+}
+
+/** 2-column grid: columns run along the outer edge, extra rows step inward. */
+function tokenGrid(slot: number, count: number, anchor: EdgeAnchor): { dx: number; dy: number } {
   if (count <= 1) return { dx: 0, dy: 0 };
-  const t = (slot - (count - 1) / 2) * 1.4;
-  if (axis === 'x') return { dx: t, dy: 0 };
-  if (axis === 'y') return { dx: 0, dy: t };
-  return { dx: t * 0.72, dy: t * 0.72 };
+  const step = 2.9;
+  const col = slot % 2;
+  const row = Math.floor(slot / 2);
+  const along = (col - 0.5) * step;
+  const across = row * step;
+  return {
+    dx: (anchor.axis === 'x' ? along : 0) + anchor.inX * across,
+    dy: (anchor.axis === 'y' ? along : 0) + anchor.inY * across,
+  };
 }
 
 function AnimatedToken({
@@ -98,10 +118,10 @@ function AnimatedToken({
 
   const { left, top } = tileCenter(pos);
   const anchor = tileAnchor(pos);
-  const spread = tokenSpread(slot, count, anchor.axis);
-  const dx = anchor.dx + spread.dx;
-  const dy = anchor.dy + spread.dy;
-  const size = 'clamp(14px, 2.2cqw, 28px)';
+  const grid = tokenGrid(slot, count, anchor);
+  const dx = anchor.dx + grid.dx;
+  const dy = anchor.dy + grid.dy;
+  const size = 'clamp(10px, 2.6cqw, 24px)';
 
   return (
     <span
@@ -111,7 +131,7 @@ function AnimatedToken({
         top,
         width: size,
         height: size,
-        fontSize: 'clamp(8px, 1.5cqw, 17px)',
+        fontSize: 'clamp(7px, 1.3cqw, 14px)',
         background: 'rgba(0,0,0,0.92)',
         boxShadow: `0 0 0 2px ${player.color}, 0 3px 8px rgba(0,0,0,0.7)${
           isCurrent ? ', 0 0 12px 3px rgba(242,193,78,0.85)' : ''
@@ -119,7 +139,7 @@ function AnimatedToken({
         transform: `translate(calc(-50% + ${dx}cqw), calc(-50% + ${dy}cqw))`,
         transition: `left ${stepMs}ms linear, top ${stepMs}ms linear, transform ${stepMs}ms linear`,
       }}
-      title={player.name}
+      title={`${player.name} (${colorName(player.color)})`}
     >
       {TOKEN_EMOJI[player.tokenId] ?? '🔘'}
     </span>
@@ -143,6 +163,7 @@ export function GameBoard({
 }) {
   const alive = state.players.filter((p) => !p.bankrupt);
   const currentId = state.players[state.currentIdx]?.id;
+  const currentPos = state.players[state.currentIdx]?.position;
   const counts = new Map<number, number>();
   const slots = new Map<string, number>();
   for (const p of alive) {
@@ -197,6 +218,20 @@ export function GameBoard({
       </div>
 
       <div className="pointer-events-none absolute inset-0 z-20">
+        {currentPos !== undefined && (
+          <div
+            key={`${currentId}:${currentPos}`}
+            className="animate-pulse absolute rounded-[6px] border-[3px] border-gold"
+            style={{
+              left: tileCenter(currentPos).left,
+              top: tileCenter(currentPos).top,
+              width: tileSize(currentPos).width,
+              height: tileSize(currentPos).height,
+              transform: 'translate(-50%, -50%)',
+              boxShadow: '0 0 12px 2px rgba(242,193,78,0.55)',
+            }}
+          />
+        )}
         {alive.map((p) => (
           <AnimatedToken
             key={p.id}

@@ -149,19 +149,11 @@ body {
   opacity: 1;
 }
 
-/* ── Small boards (phones): 3-letter codes instead of full names/prices ── */
-.tile-abbr {
-  display: block;
-}
-.tile-full,
+/* ── Tile prices: hidden only on very small (phone) boards, where full names take the space ── */
 .tile-price {
   display: none;
 }
-@container (min-width: 520px) {
-  .tile-abbr {
-    display: none;
-  }
-  .tile-full,
+@container (min-width: 420px) {
   .tile-price {
     display: block;
   }
@@ -275,6 +267,18 @@ body {
 /* 3D dice cube */
 .dice-scene {
   perspective: 520px;
+}
+
+/* Fixed dice area in the board centre: keeps the status line/dice from jumping. */
+.dice-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40%;
+  min-width: 132px;
+  max-width: 260px;
+  aspect-ratio: 2 / 1;
+  margin-block: 0.25rem;
 }
 
 .dice-tilt,

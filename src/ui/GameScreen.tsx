@@ -17,6 +17,39 @@ import type { FeedEntry } from './eventText.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 
+/** One sentence describing what is happening, derived from the current phase. */
+function describePhase(state: GameState, viewerId: PlayerId): string {
+  const ph = state.phase;
+  const current = state.players[state.currentIdx];
+  const yourTurn = current.id === viewerId;
+  switch (ph.kind) {
+    case 'AWAIT_ROLL':
+      if (current.inJail) {
+        return yourTurn ? 'Roll for doubles, or pay bail to get out' : `${current.name} is stuck in Jail…`;
+      }
+      return yourTurn ? 'Your turn to roll' : `${current.name} is rolling…`;
+    case 'AWAIT_BUY': {
+      const tile = getTile(ph.tileId);
+      return `Buy ${tile.name} for ${'price' in tile ? formatMoney(tile.price) : ''}?`;
+    }
+    case 'AWAIT_END':
+      return 'Manage your properties, then end the turn';
+    case 'AUCTION': {
+      const au = state.auction;
+      if (!au) return 'Auction in progress';
+      return `Auction: ${getTile(au.tileId).name} — high bid ${formatMoney(au.highBid)}`;
+    }
+    case 'DEBT': {
+      const total = state.debtQueue[0]?.payments.reduce((n, p) => n + p.amount, 0) ?? 0;
+      return `Raise ${formatMoney(total)} to clear the debt`;
+    }
+    case 'RESOLVING':
+      return 'Resolving…';
+    default:
+      return 'Game over';
+  }
+}
+
 function EventToast({ feed }: { feed: FeedEntry[] }) {
   const latest = feed[feed.length - 1];
   if (!latest) return null;
@@ -210,9 +243,11 @@ export function GameScreen({
 
       {banner}
 
-      <main className="grid flex-1 gap-3 p-2 sm:p-3 lg:min-h-0 lg:grid-cols-[320px_minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)]">
+      <main className="grid flex-1 gap-3 p-2 sm:p-3 lg:min-h-0 lg:grid-cols-[minmax(320px,1fr)_minmax(0,calc(100dvh-170px))_minmax(320px,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* LEFT: My Properties */}
-        <aside className="order-2 flex min-h-[300px] flex-col lg:order-1 lg:min-h-0 lg:overflow-hidden">{hud}</aside>
+        <aside className="order-2 flex min-h-[300px] flex-col lg:order-1 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
+          {hud}
+        </aside>
 
         {/* CENTER: Board */}
         <section className="order-1 flex min-w-0 items-center justify-center lg:order-2 lg:min-h-0">
@@ -226,36 +261,48 @@ export function GameScreen({
               onSelect={setSelectedTileId}
               overlay={undefined}
               center={
-                <div className="flex h-full min-h-0 flex-col items-center gap-1 sm:gap-2">
-                  <div className="hidden text-center sm:block">
-                    <div className="font-display text-2xl font-extrabold tracking-wide text-gold">Desi Dhandha</div>
-                    <div className="text-[10px] uppercase tracking-[0.3em] text-white/45">Chaos Edition</div>
+                <div className="relative flex h-full w-full flex-col items-center overflow-hidden">
+                  {/* EventToast stays as the top overlay of the board. */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center">
+                    <EventToast feed={feed} />
                   </div>
-                  <div
-                    key={current.id}
-                    className="animate-pop flex items-center gap-2 rounded-full border bg-black/30 px-3 py-0.5 text-[11px] font-semibold sm:py-1 sm:text-sm"
-                    style={{ borderColor: current.color, boxShadow: `0 0 14px -2px ${current.color}` }}
-                  >
-                    <span className="text-sm sm:text-xl">{TOKEN_EMOJI[current.tokenId]}</span>
-                    {turnText}
-                  </div>
-                  <EventToast feed={feed} />
-                  <Dice dice={state.turn.lastDice} rolling={thinking} />
-                  <div className="w-full flex-1 overflow-y-auto">
-                    {spectator ? (
-                      <div className="mt-2 rounded-lg bg-black/30 p-3 text-center text-xs text-white/70 sm:text-sm">
-                        👀 Watching. {current.name} is playing.
+
+                  <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-y-auto">
+                    <div className="my-auto flex w-full flex-col items-center gap-1.5 px-1 sm:gap-2">
+                      <div className="text-center">
+                        <div className="font-display text-base font-extrabold tracking-wide text-gold sm:text-2xl">Desi Dhandha</div>
+                        <div className="text-[8px] uppercase tracking-[0.3em] text-white/45 sm:text-[10px]">Chaos Edition</div>
                       </div>
-                    ) : (
-                      <>
-                        <ActionBar state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} thinking={thinking} />
-                        {state.tradeOffer && (
-                          <div className="mt-2">
-                            <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} />
-                          </div>
+
+                      <div
+                        key={current.id}
+                        className="animate-pop flex items-center gap-2 rounded-full border bg-black/30 px-3 py-0.5 text-[11px] font-semibold sm:py-1 sm:text-sm"
+                        style={{ borderColor: current.color, boxShadow: `0 0 14px -2px ${current.color}` }}
+                      >
+                        <span className="text-sm sm:text-xl">{TOKEN_EMOJI[current.tokenId]}</span>
+                        {turnText}
+                      </div>
+
+                      <div className="dice-slot">
+                        <Dice dice={state.turn.lastDice} rolling={thinking} />
+                      </div>
+
+                      <div className="min-h-[1.5rem] px-2 text-center text-[11px] leading-snug text-white/75 sm:text-sm">
+                        {describePhase(state, viewerId)}
+                      </div>
+
+                      <div className="flex min-h-[52px] w-full items-center justify-center">
+                        {!spectator && (
+                          <ActionBar state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} thinking={thinking} />
                         )}
-                      </>
-                    )}
+                      </div>
+
+                      {!spectator && state.tradeOffer && (
+                        <div className="max-h-[26dvh] w-full overflow-y-auto">
+                          <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               }
@@ -264,11 +311,11 @@ export function GameScreen({
         </section>
 
         {/* RIGHT: Players + Activity */}
-        <aside className="order-3 flex min-h-[300px] flex-col gap-3 lg:min-h-0 lg:overflow-hidden">
-          <div className="flex min-h-[160px] flex-[2] flex-col lg:min-h-0">
+        <aside className="order-3 flex min-h-[300px] flex-col gap-3 lg:order-3 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
+          <div className="shrink-0">
             <PlayerPanel state={state} viewerId={viewerId} onOpen={setOpponentId} />
           </div>
-          <div className="min-h-[160px] flex-[3] overflow-y-auto lg:min-h-0">
+          <div className="min-h-0 flex-1">
             <ActivityFeed feed={feed} state={state} />
           </div>
         </aside>

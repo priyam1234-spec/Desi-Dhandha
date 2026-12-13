@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { DESI_TOKENS, formatMoney } from '../data/boardData.ts';
+import { colorName } from '../data/colorNames.ts';
 import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import type { Seat } from './types.ts';
@@ -99,15 +100,24 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
                   </option>
                 ))}
               </select>
+              <span
+                className="inline-block h-3 w-3 shrink-0 rounded-full border border-white/30"
+                style={{ background: seat.color }}
+                role="img"
+                aria-label={colorName(seat.color)}
+                title={colorName(seat.color)}
+              />
               <select
                 value={seat.color}
                 onChange={(e) => update(idx, { color: e.target.value })}
                 className="rounded-lg border border-white/15 bg-black/40 px-2 py-1 text-xs"
                 style={{ color: seat.color }}
+                aria-label={`Colour for ${seat.name}`}
+                title={`Colour: ${colorName(seat.color)}`}
               >
                 {COLORS.map((c) => (
                   <option key={c} value={c} disabled={seats.some((s, i) => i !== idx && s.color === c)} style={{ color: c }}>
-                    {c}
+                    {colorName(c)}
                   </option>
                 ))}
               </select>

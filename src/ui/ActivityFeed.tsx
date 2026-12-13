@@ -46,7 +46,7 @@ export function ActivityFeed({ feed, state }: { feed: FeedEntry[]; state: GameSt
   const lastGroup = groups.length - 1;
 
   return (
-    <div className="panel flex min-h-0 flex-col p-2">
+    <div className="panel flex h-full min-h-0 flex-col p-2">
       <div className="mb-1 text-[10px] font-bold uppercase tracking-widest text-white/40">Activity</div>
       <div ref={ref} className="min-h-[80px] flex-1 space-y-2 overflow-y-auto pr-1 text-[11px] leading-snug">
         {feed.length === 0 && <div className="text-white/30">Roll the dice to begin…</div>}

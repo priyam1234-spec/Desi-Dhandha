@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { COLOR_GROUP_ORDER, COLOR_GROUPS, DESI_TOKENS, formatMoney, getTile } from '../data/boardData.ts';
+import { colorName } from '../data/colorNames.ts';
 import type { ColorGroup } from '../data/boardData.ts';
 import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
@@ -40,7 +41,7 @@ export function OpponentDrawer({
         <div className="flex items-start justify-between">
           <div>
             <div className="text-3xl">{TOKEN_EMOJI[partner.tokenId] ?? '🔘'}</div>
-            <div className="text-lg font-bold" style={{ color: partner.color }}>
+            <div className="text-lg font-bold" style={{ color: partner.color }} title={`${partner.name} (${colorName(partner.color)})`}>
               {partner.name} {partner.isBot ? '🤖' : ''}
             </div>
             <div className="text-xs text-white/50">

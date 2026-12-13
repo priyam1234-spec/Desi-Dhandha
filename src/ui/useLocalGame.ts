@@ -93,7 +93,7 @@ export function useLocalGame(config: LocalConfig, onExit: () => void) {
       return;
     }
     setThinking(true);
-    const delay = 800 + Math.random() * 500;
+    const delay = 500 + Math.random() * 200;
     const timer = window.setTimeout(() => dispatch(action), delay);
     return () => window.clearTimeout(timer);
   }, [state, dispatch]);

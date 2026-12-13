@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { DESI_TOKENS, formatMoney } from '../data/boardData.ts';
+import { colorName } from '../data/colorNames.ts';
 import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
@@ -237,7 +238,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
           {lobby.players.map((p) => (
             <div key={p.id} className="flex items-center gap-2 rounded-xl bg-black/25 p-2">
               <span className="text-xl">{DESI_TOKENS.find((t) => t.id === p.tokenId)?.emoji}</span>
-              <span className="flex-1 truncate text-sm" style={{ color: p.color }}>
+              <span className="flex-1 truncate text-sm" style={{ color: p.color }} title={`${p.name} (${colorName(p.color)})`}>
                 {p.name} {p.isBot ? '🤖' : ''} {p.id === playerId ? '(you)' : ''}
               </span>
               {p.isHost && <span className="chip bg-gold/20 text-gold">Host</span>}

@@ -1,4 +1,5 @@
 import { DESI_TOKENS } from '../data/boardData.ts';
+import { colorName } from '../data/colorNames.ts';
 import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
 import type { GameState, PlayerId } from '../engine/types.ts';
 import { AnimatedCash } from './AnimatedCash.tsx';
@@ -17,7 +18,7 @@ export function PlayerPanel({
   const order = state.players;
 
   return (
-    <div className="panel flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
+    <div className="panel flex flex-col gap-2 p-3">
       <div className="flex items-center justify-between">
         <div className="text-[11px] font-bold uppercase tracking-widest text-white/40">Players</div>
         <div className="flex items-center gap-2 text-[10px] text-white/40">
@@ -29,11 +30,12 @@ export function PlayerPanel({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pr-1 max-lg:max-h-[60dvh]">
+      <div className="flex max-h-[42dvh] flex-col gap-1 overflow-y-auto overscroll-contain pr-1 lg:max-h-[36dvh]">
         {order.map((p) => {
           const owned = OWNABLE_TILE_IDS.filter((id) => state.props[id].ownerId === p.id).length;
           const turnIdx = order.findIndex((x) => x.id === p.id);
           const isTurn = state.players[state.currentIdx].id === p.id;
+          const showYou = p.id === viewerId && p.name.trim().toLowerCase() !== 'you';
           return (
             <button
               key={p.id}
@@ -45,9 +47,9 @@ export function PlayerPanel({
               <div className="flex items-center justify-between gap-1">
                 <span className="flex min-w-0 items-center gap-1">
                   <span className="text-lg">{TOKEN_EMOJI[p.tokenId] ?? '🔘'}</span>
-                  <span className="truncate text-sm font-semibold" style={{ color: p.color }}>
+                  <span className="truncate text-sm font-semibold" style={{ color: p.color }} title={`${p.name} (${colorName(p.color)})`}>
                     {p.name}
-                    {p.id === viewerId ? ' (you)' : ''}
+                    {showYou ? ' (you)' : ''}
                   </span>
                 </span>
                 <span className="text-[10px] text-white/40">#{turnIdx + 1}</span>

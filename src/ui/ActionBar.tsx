@@ -98,7 +98,6 @@ export function ActionBar({
   viewerId,
   allowAll,
   dispatch,
-  thinking,
 }: {
   state: GameState;
   viewerId: PlayerId;
@@ -112,8 +111,13 @@ export function ActionBar({
   const isCur = current.id === viewerId;
   const legal = useMemo(() => (viewer ? getLegalActions(state, viewerId) : []), [state, viewerId]);
   const has = (t: Action['type']) => legal.some((a) => a.type === t);
+  const canAct = isCur && (allowAll || viewerId === current.id);
 
-  if (ph.kind === 'GAME_OVER') return null;
+  const row = 'flex min-h-[52px] w-full flex-wrap items-center justify-center gap-2';
+  const primary = 'btn-primary w-full max-w-[220px]';
+  const secondary = 'btn-ghost !py-2';
+
+  if (ph.kind === 'GAME_OVER') return <div className={row} />;
 
   if (ph.kind === 'AUCTION') {
     return <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} />;
@@ -121,7 +125,7 @@ export function ActionBar({
 
   if (ph.kind === 'DEBT') {
     const debtor = state.players.find((p) => p.id === state.debtQueue[0]?.debtorId);
-    const canAct = allowAll || debtor?.id === viewerId;
+    const canDebtAct = allowAll || debtor?.id === viewerId;
     if (!debtor) return null;
     return (
       <div className="space-y-2 text-xs">
@@ -129,7 +133,7 @@ export function ActionBar({
           {debtor.name} must raise {formatMoney(state.debtQueue[0].payments.reduce((n, p) => n + p.amount, 0))}
         </div>
         <div className="text-white/60">Sell buildings or mortgage in the property panel, then declare bankruptcy only if truly stuck.</div>
-        {canAct && (
+        {canDebtAct && (
           <button className="btn-danger w-full" onClick={() => dispatch({ type: 'DECLARE_BANKRUPTCY', playerId: debtor.id })}>
             Declare bankruptcy
           </button>
@@ -140,75 +144,61 @@ export function ActionBar({
 
   if (ph.kind === 'AWAIT_BUY') {
     const tile = getTile(ph.tileId) as OwnableTile;
-    const canAct = isCur && (allowAll || viewerId === current.id);
+    if (!canAct) return <div className={row} />;
     return (
-      <div className="flex min-h-full flex-col items-center justify-center gap-3 px-2 text-center">
-        <div className="w-full text-center">
-          <div className="text-sm font-bold text-gold">{tile.name}</div>
-          <div className="mt-0.5 text-xs text-white/70">Unowned — buy for {formatMoney(tile.price)}?</div>
+      <div className="flex w-full flex-col items-center gap-2">
+        <div className={row}>
+          <button className={primary} disabled={!has('BUY')} onClick={() => dispatch({ type: 'BUY', playerId: current.id })}>
+            Buy {formatMoney(tile.price)}
+          </button>
+          <button className={secondary} onClick={() => dispatch({ type: 'PASS_BUY', playerId: current.id })}>
+            Pass → Auction
+          </button>
         </div>
-        {canAct ? (
-          <div className="flex w-full flex-col items-center gap-2">
-            <div className="flex w-full max-w-xs gap-2">
-              <button className="btn-primary flex-1" disabled={!has('BUY')} onClick={() => dispatch({ type: 'BUY', playerId: current.id })}>
-                Buy
-              </button>
-              <button className="btn-ghost flex-1" onClick={() => dispatch({ type: 'PASS_BUY', playerId: current.id })}>
-                Pass → Auction
-              </button>
-            </div>
-            <BuyDeedCard tileId={ph.tileId} state={state} viewerId={viewerId} />
-          </div>
-        ) : (
-          <div className="text-xs text-white/50">Waiting for {current.name}…</div>
-        )}
+        <BuyDeedCard tileId={ph.tileId} state={state} viewerId={viewerId} />
       </div>
     );
   }
 
   if (ph.kind === 'AWAIT_ROLL') {
-    const canAct = isCur && (allowAll || viewerId === current.id);
+    if (!canAct) return <div className={row} />;
     return (
-      <div className="space-y-2 text-xs text-center">
-        <div className="text-white/70">
-          {current.name}
-          {current.inJail ? ' is in Jail.' : viewerId === current.id ? ' Your turn to roll' : `${current.name} is rolling…`}
-          {thinking ? ' Bot thinking…' : ''}
-        </div>
-        {canAct && (
-          <div className="flex flex-wrap gap-2">
-            <button className="btn-primary flex-1" onClick={() => dispatch({ type: 'ROLL_DICE', playerId: current.id })}>
-              🎲 Roll dice
-            </button>
-            {current.inJail && has('PAY_BAIL') && (
-              <button className="btn-ghost" onClick={() => dispatch({ type: 'PAY_BAIL', playerId: current.id })}>
-                Pay bail {formatMoney(JAIL_BAIL)}
-              </button>
-            )}
-            {current.inJail && has('USE_JAIL_CARD') && (
-              <button className="btn-ghost" onClick={() => dispatch({ type: 'USE_JAIL_CARD', playerId: current.id })}>
-                Use jail card
-              </button>
-            )}
-          </div>
+      <div className={row}>
+        <button
+          className={primary}
+          disabled={!has('ROLL_DICE')}
+          onClick={() => dispatch({ type: 'ROLL_DICE', playerId: current.id })}
+        >
+          🎲 Roll dice
+        </button>
+        {current.inJail && has('PAY_BAIL') && (
+          <button className={secondary} onClick={() => dispatch({ type: 'PAY_BAIL', playerId: current.id })}>
+            Pay bail {formatMoney(JAIL_BAIL)}
+          </button>
         )}
-      </div>
-    );
-  }
-
-  if (ph.kind === 'AWAIT_END') {
-    const canAct = isCur && (allowAll || viewerId === current.id);
-    return (
-      <div className="space-y-2 text-xs">
-        <div className="text-white/70">Manage your properties, then end the turn.</div>
-        {canAct && (
-          <button className="btn-primary w-full" onClick={() => dispatch({ type: 'END_TURN', playerId: current.id })}>
-            End turn ➡️
+        {current.inJail && has('USE_JAIL_CARD') && (
+          <button className={secondary} onClick={() => dispatch({ type: 'USE_JAIL_CARD', playerId: current.id })}>
+            Use jail card
           </button>
         )}
       </div>
     );
   }
 
-  return <div className="text-xs text-white/50">Resolving…</div>;
+  if (ph.kind === 'AWAIT_END') {
+    if (!canAct) return <div className={row} />;
+    return (
+      <div className={row}>
+        <button
+          className={primary}
+          disabled={!has('END_TURN')}
+          onClick={() => dispatch({ type: 'END_TURN', playerId: current.id })}
+        >
+          End turn ➡️
+        </button>
+      </div>
+    );
+  }
+
+  return <div className={row} />;
 }
