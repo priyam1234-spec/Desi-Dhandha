@@ -62,7 +62,9 @@ function LocalGame({ config, onExit }: { config: LocalConfig; onExit: () => void
 function OnlineMode({ onBack }: { onBack: () => void }) {
   const online = useOnlineGame();
 
-  if (online.lobby?.started && online.state && (online.playerId || online.spectator)) {
+  // Renders GameScreen when the game has started AND we have state — for players OR spectators.
+  // Spectators have no playerId, so we key off state, not playerId.
+  if (online.state) {
     return (
       <GameScreen
         state={online.state}
@@ -70,11 +72,11 @@ function OnlineMode({ onBack }: { onBack: () => void }) {
         error={online.error}
         dispatch={online.dispatch}
         thinking={false}
-        viewerId={online.playerId ?? '__spectator__'}
+        viewerId={online.playerId ?? ''}
         allowAll={false}
-        title={`Room ${online.lobby.code}`}
-        spectator={online.spectator}
-        spectatorCount={online.lobby.spectators}
+        title={`Room ${online.lobby?.code ?? ''}`}
+        spectator={online.role === 'spectator'}
+        spectatorCount={online.lobby?.spectators ?? 0}
         banner={<ConnectionBanner connected={online.connected} lobby={online.lobby} snapAt={online.snapAt} />}
         onExit={() => {
           online.leave();

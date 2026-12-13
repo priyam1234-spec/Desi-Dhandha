@@ -19,6 +19,7 @@ import type {
   RejoinPayload,
   RoomSnapshot,
   ServerToClientEvents,
+  SetTokenPayload,
   SpectatePayload,
 } from '../src/net/protocol.ts';
 
@@ -30,8 +31,19 @@ const PORT = Number(process.env.PORT ?? 3001);
 const CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 /** A disconnected player keeps their seat for this long before a bot covers for them. */
 const GRACE_MS = 60_000;
-const ROOM_TTL_MS = 10 * 60_000;
 const MAX_SPECTATORS = 20;
+
+/** Env override for tests: a positive finite number wins, anything else falls back. */
+function envMs(name: string, fallback: number): number {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+}
+/** No human present this long → pause the bot loop. */
+const IDLE_PAUSE_MS = envMs('IDLE_PAUSE_MS', 5 * 60_000);
+/** No human present this long → delete the room. */
+const IDLE_DELETE_MS = envMs('IDLE_DELETE_MS', 30 * 60_000);
+/** How often the single idle scan runs. */
+const IDLE_SCAN_MS = envMs('IDLE_SCAN_MS', 30_000);
 
 const allowedOrigins = [
   'http://localhost:5173',
@@ -68,7 +80,10 @@ interface Room {
   events: GameEvent[];
   createdAt: number;
   lastActivity: number;
-  lastHumanSeen: number;
+  /** Epoch ms a human was last seen (connected player/spectator or their action). */
+  lastHumanSeenAt: number;
+  /** Bot loop halted because no human has been present for IDLE_PAUSE_MS. */
+  paused: boolean;
   botTimer: NodeJS.Timeout | null;
   auctionTimer: NodeJS.Timeout | null;
   seq: number;
@@ -92,6 +107,62 @@ function newCode(): string {
     let code = '';
     for (let i = 0; i < 4; i++) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
     if (!rooms.has(code)) return code;
+  }
+}
+
+/** Fixed seat palette: colors are handed out in this order, never reused within a room. */
+const SEAT_COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa', '#2dd4bf', '#f87171'];
+
+/** First palette color not already used by a seat in this room (seat order). */
+function nextColor(room: Room): string {
+  const used = new Set(room.players.map((p) => p.color));
+  return SEAT_COLORS.find((c) => !used.has(c)) ?? SEAT_COLORS[room.players.length % SEAT_COLORS.length];
+}
+
+/**
+ * Resolve a requested tokenId to a unique one for this room.
+ * 'auto' (the unchosen default), unknown ids, and duplicates resolve to the
+ * first unused real token from DESI_TOKENS.
+ */
+function resolveTokenId(room: Room, requested: unknown): string {
+  const used = new Set(room.players.map((p) => p.tokenId));
+  const req = typeof requested === 'string' ? requested : '';
+  if (req !== 'auto' && !used.has(req) && DESI_TOKENS.some((t) => t.id === req)) return req;
+  return (
+    DESI_TOKENS.find((t) => t.id !== 'auto' && !used.has(t.id))?.id ??
+    DESI_TOKENS.find((t) => !used.has(t.id))?.id ??
+    DESI_TOKENS[0].id
+  );
+}
+
+/**
+ * Token fields for an ack: the token actually assigned, and whether a real
+ * (non-'auto') request had to be swapped because it was already taken.
+ */
+function tokenAckInfo(requested: unknown, assigned: string): { tokenId: string; tokenSwapped: boolean } {
+  const req = typeof requested === 'string' ? requested : '';
+  const requestedReal = req !== 'auto' && DESI_TOKENS.some((t) => t.id === req);
+  return { tokenId: assigned, tokenSwapped: requestedReal && assigned !== req };
+}
+
+/** Safety net at game start: guarantee unique colors and tokenIds across seats. */
+function normalizeLooks(room: Room): void {
+  const seenColors = new Set<string>();
+  const seenTokens = new Set<string>();
+  for (const p of room.players) {
+    if (!SEAT_COLORS.includes(p.color) || seenColors.has(p.color)) {
+      p.color = SEAT_COLORS.find((c) => !seenColors.has(c)) ?? SEAT_COLORS[room.players.length % SEAT_COLORS.length];
+    }
+    seenColors.add(p.color);
+    const badToken =
+      p.tokenId === 'auto' || seenTokens.has(p.tokenId) || !DESI_TOKENS.some((t) => t.id === p.tokenId);
+    if (badToken) {
+      p.tokenId =
+        DESI_TOKENS.find((t) => t.id !== 'auto' && !seenTokens.has(t.id))?.id ??
+        DESI_TOKENS.find((t) => !seenTokens.has(t.id))?.id ??
+        DESI_TOKENS[0].id;
+    }
+    seenTokens.add(p.tokenId);
   }
 }
 
@@ -144,6 +215,44 @@ function cleanupRoom(room: Room): void {
   rooms.delete(room.code);
 }
 
+/** A human is present: a connected non-bot player, or any spectator. */
+function humanPresent(room: Room): boolean {
+  return room.spectators.size > 0 || room.players.some((p) => p.connected && !p.isBot);
+}
+
+/** Halt the bot loop until a human shows up again. */
+function pauseRoom(room: Room): void {
+  if (room.paused) return;
+  room.paused = true;
+  if (room.botTimer) {
+    clearTimeout(room.botTimer);
+    room.botTimer = null;
+  }
+  if (room.auctionTimer) {
+    clearTimeout(room.auctionTimer);
+    room.auctionTimer = null;
+  }
+  console.log(`[idle] paused room ${room.code} after ${Math.round((Date.now() - room.lastHumanSeenAt) / 1000)}s idle`);
+}
+
+/** Restart a paused room: fresh snapshot out, bot loop re-armed (once). */
+function resumeRoom(room: Room): void {
+  if (!room.paused) return;
+  const idleSecs = Math.round((Date.now() - room.lastHumanSeenAt) / 1000);
+  room.paused = false;
+  room.lastHumanSeenAt = Date.now();
+  console.log(`[idle] resumed room ${room.code} after ${idleSecs}s idle`);
+  broadcast(room);
+  scheduleBots(room);
+  scheduleAuctionTimer(room);
+}
+
+/** Record human presence; waking a paused room is a side effect. */
+function touchHuman(room: Room): void {
+  if (room.paused) resumeRoom(room);
+  room.lastHumanSeenAt = Date.now();
+}
+
 function reassignHost(room: Room): void {
   if (room.players.some((p) => p.id === room.hostId && p.connected)) return;
   const next =
@@ -162,7 +271,7 @@ function syncBotFlags(room: Room): void {
 }
 
 function applyAction(room: Room, action: Action): boolean {
-  if (!room.state) return false;
+  if (!room.state || room.paused || !rooms.has(room.code)) return false;
   const result = reduce(room.state, action, room.rng);
   if (result.error) return false;
   room.state = result.state;
@@ -180,11 +289,12 @@ function scheduleAuctionTimer(room: Room): void {
     clearTimeout(room.auctionTimer);
     room.auctionTimer = null;
   }
-  if (!room.state || room.state.phase.kind !== 'AUCTION') return;
+  if (!room.state || room.state.phase.kind !== 'AUCTION' || room.paused || !rooms.has(room.code)) return;
   const secs = room.state.houseRules.auctionTimerSec;
   if (secs <= 0) return;
   room.auctionTimer = setTimeout(() => {
     try {
+      if (room.paused || !rooms.has(room.code)) return;
       if (room.state?.phase.kind === 'AUCTION') applyAction(room, { type: 'END_AUCTION', playerId: 'SERVER' });
     } catch (err) {
       console.error('Auction timer error:', err);
@@ -197,13 +307,14 @@ function scheduleBots(room: Room): void {
     clearTimeout(room.botTimer);
     room.botTimer = null;
   }
-  if (!room.state || !room.started) return;
+  if (!room.state || !room.started || room.paused || !rooms.has(room.code)) return;
   const botIds = new Set(room.players.filter((p) => p.isBot).map((p) => p.id));
   const levelOf = (id: PlayerId): BotLevel => room.players.find((p) => p.id === id)?.level ?? 'BALANCED';
   const action = nextBotAction(room.state, botIds, levelOf, room.rng);
   if (!action) return;
   room.botTimer = setTimeout(() => {
     try {
+      if (room.paused || !rooms.has(room.code)) return;
       applyAction(room, action);
     } catch (err) {
       console.error('Bot action error:', err);
@@ -213,6 +324,7 @@ function scheduleBots(room: Room): void {
 
 function startGame(room: Room): string | null {
   if (room.players.length < 2) return 'Need at least 2 players';
+  normalizeLooks(room);
   const { state, events } = createGame(
     {
       players: room.players.map((p) => ({
@@ -299,7 +411,7 @@ function seatPlayer(room: Room, p: ServerPlayer, socketId: string): void {
     p.isBot = false;
     p.level = 'BALANCED';
   }
-  room.lastHumanSeen = Date.now();
+  touchHuman(room);
 }
 
 const httpServer = createServer((req, res) => {
@@ -349,17 +461,19 @@ io.on('connection', (socket) => {
       events: [],
       createdAt: Date.now(),
       lastActivity: Date.now(),
-      lastHumanSeen: Date.now(),
+      lastHumanSeenAt: Date.now(),
+      paused: false,
       botTimer: null,
       auctionTimer: null,
       seq: 0,
       version: 0,
     };
+    const assignedTokenId = resolveTokenId(room, payload?.tokenId);
     const player: ServerPlayer = {
       id: nextPlayerId('p'),
       name,
-      tokenId: String(payload?.tokenId ?? DESI_TOKENS[0].id),
-      color: String(payload?.color ?? '#f2c14e'),
+      tokenId: assignedTokenId,
+      color: nextColor(room),
       isBot: false,
       level: 'BALANCED',
       connected: true,
@@ -375,7 +489,7 @@ io.on('connection', (socket) => {
     data.playerId = player.id;
     data.spectator = false;
     void socket.join(code);
-    ack({ ok: true, code, playerId: player.id, token: player.token });
+    ack({ ok: true, code, playerId: player.id, token: player.token, ...tokenAckInfo(payload?.tokenId, assignedTokenId) });
     broadcast(room);
   });
 
@@ -397,7 +511,13 @@ io.on('connection', (socket) => {
       data.spectator = false;
       void socket.join(code);
       syncBotFlags(room);
-      ack({ ok: true, code, playerId: sameName.id, token: sameName.token });
+      ack({
+        ok: true,
+        code,
+        playerId: sameName.id,
+        token: sameName.token,
+        ...tokenAckInfo(payload?.tokenId, sameName.tokenId),
+      });
       broadcast(room);
       scheduleBots(room);
       return;
@@ -406,11 +526,12 @@ io.on('connection', (socket) => {
     if (room.started) return fail(ack, 'Game already started. You can watch it as a spectator.');
     if (room.players.length >= 6) return fail(ack, 'Room is full');
 
+    const assignedTokenId = resolveTokenId(room, payload?.tokenId);
     const player: ServerPlayer = {
       id: nextPlayerId('p'),
       name,
-      tokenId: String(payload?.tokenId ?? DESI_TOKENS[room.players.length % DESI_TOKENS.length].id),
-      color: String(payload?.color ?? '#4ade80'),
+      tokenId: assignedTokenId,
+      color: nextColor(room),
       isBot: false,
       level: 'BALANCED',
       connected: true,
@@ -420,12 +541,12 @@ io.on('connection', (socket) => {
       awayDeadline: null,
     };
     room.players.push(player);
-    room.lastHumanSeen = Date.now();
+    touchHuman(room);
     data.code = code;
     data.playerId = player.id;
     data.spectator = false;
     void socket.join(code);
-    ack({ ok: true, code, playerId: player.id, token: player.token });
+    ack({ ok: true, code, playerId: player.id, token: player.token, ...tokenAckInfo(payload?.tokenId, assignedTokenId) });
     broadcast(room);
   });
 
@@ -442,8 +563,9 @@ io.on('connection', (socket) => {
     data.spectator = false;
     void socket.join(code);
     syncBotFlags(room);
-    ack({ ok: true, code, playerId: player.id, token: player.token });
+    ack({ ok: true, code, playerId: player.id, token: player.token, tokenId: player.tokenId, tokenSwapped: false });
     broadcast(room);
+    socket.emit('room:snapshot', snapshot(room));
     scheduleBots(room);
   });
 
@@ -458,10 +580,11 @@ io.on('connection', (socket) => {
     data.playerId = undefined;
     data.spectator = true;
     room.spectators.add(socket.id);
-    room.lastHumanSeen = Date.now();
+    touchHuman(room);
     void socket.join(code);
     ack({ ok: true, code, spectator: true });
     broadcast(room);
+    socket.emit('room:snapshot', snapshot(room));
   });
 
   socket.on('lobby:addBot', (payload: AddBotPayload, ack) => {
@@ -471,14 +594,11 @@ io.on('connection', (socket) => {
     if (room.hostId !== me.id) return fail(ack, 'Only the host can add bots');
     if (room.started) return fail(ack, 'Game already started');
     if (room.players.length >= 6) return fail(ack, 'Room is full');
-    const used = new Set(room.players.map((p) => p.tokenId));
-    const token = String(payload?.tokenId ?? DESI_TOKENS.find((t) => !used.has(t.id))?.id ?? DESI_TOKENS[0].id);
-    const colors = ['#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'];
     room.players.push({
       id: nextPlayerId('bot'),
       name: String(payload?.name ?? `Bot ${room.players.length}`).slice(0, 20),
-      tokenId: token,
-      color: String(payload?.color ?? colors[room.players.length % colors.length]),
+      tokenId: resolveTokenId(room, payload?.tokenId),
+      color: nextColor(room),
       isBot: true,
       level: (payload?.level ?? 'BALANCED') as BotLevel,
       connected: true,
@@ -488,6 +608,21 @@ io.on('connection', (socket) => {
       awayDeadline: null,
     });
     ack({ ok: true });
+    broadcast(room);
+  });
+
+  socket.on('lobby:setToken', (payload: SetTokenPayload, ack) => {
+    const room = roomOf();
+    const me = room ? meOf(room) : undefined;
+    if (!room || !me) return fail(ack, 'Not in a room');
+    if (room.started) return fail(ack, 'Game already started');
+    const requested = typeof payload?.tokenId === 'string' ? payload.tokenId : '';
+    if (requested === 'auto' || !DESI_TOKENS.some((t) => t.id === requested)) return fail(ack, 'Unknown token');
+    const takenBy = room.players.find((p) => p.id !== me.id && p.tokenId === requested);
+    if (takenBy) return fail(ack, `That token is taken by ${takenBy.name}`);
+    me.tokenId = requested;
+    touchHuman(room);
+    ack({ ok: true, tokenId: me.tokenId, tokenSwapped: false });
     broadcast(room);
   });
 
@@ -534,6 +669,7 @@ io.on('connection', (socket) => {
     if (!room || !me) return fail(ack, 'Not in a room');
     if (room.hostId !== me.id) return fail(ack, 'Only the host can start');
     if (room.started) return fail(ack, 'Already started');
+    touchHuman(room);
     const err = startGame(room);
     if (err) return fail(ack, err);
     ack({ ok: true });
@@ -553,6 +689,7 @@ io.on('connection', (socket) => {
       }
       if (action.type === 'END_AUCTION') return; // server-owned
       if (action.playerId !== me.id) return; // no impersonation
+      touchHuman(room);
       if (!applyAction(room, action)) {
         socket.emit('room:error', `Illegal action: ${action.type}`);
       }
@@ -571,7 +708,10 @@ io.on('connection', (socket) => {
     if (now - lastReactionAt < 800) return;
     lastReactionAt = now;
     const emoji = String(payload?.emoji ?? '').slice(0, 4);
-    if (emoji) io.to(room.code).emit('reaction', { playerId: me?.id ?? 'spectator', emoji });
+    if (emoji) {
+      touchHuman(room);
+      io.to(room.code).emit('reaction', { playerId: me?.id ?? 'spectator', emoji });
+    }
   });
 
   socket.on('room:leave', () => {
@@ -626,20 +766,37 @@ io.on('connection', (socket) => {
   });
 });
 
-setInterval(() => {
+// Single idle scan: pause bot-only rooms after IDLE_PAUSE_MS, delete after IDLE_DELETE_MS.
+const idleTimer = setInterval(() => {
   const now = Date.now();
   for (const room of [...rooms.values()]) {
-    const someoneHere = room.spectators.size > 0 || room.players.some((p) => p.human && p.connected);
-    if (someoneHere) room.lastHumanSeen = now;
-    if (
-      room.players.length === 0 ||
-      now - room.lastActivity > ROOM_TTL_MS ||
-      now - room.lastHumanSeen > ROOM_TTL_MS
-    ) {
-      cleanupRoom(room);
+    try {
+      if (humanPresent(room)) {
+        if (room.paused) resumeRoom(room);
+        room.lastHumanSeenAt = now;
+        continue;
+      }
+      const idleMs = now - room.lastHumanSeenAt;
+      if (idleMs >= IDLE_DELETE_MS) {
+        console.log(`[idle] deleted room ${room.code} after ${Math.round(idleMs / 1000)}s idle`);
+        cleanupRoom(room);
+        continue;
+      }
+      if (idleMs >= IDLE_PAUSE_MS && room.started && !room.paused) pauseRoom(room);
+    } catch (err) {
+      console.error('Idle scan error:', err);
     }
   }
-}, 60_000);
+}, IDLE_SCAN_MS);
+
+function shutdown(): void {
+  clearInterval(idleTimer);
+  for (const room of [...rooms.values()]) cleanupRoom(room);
+  httpServer.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(`Desi Dhandha server listening on :${PORT}`);

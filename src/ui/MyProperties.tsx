@@ -112,7 +112,7 @@ function ColorGroupSection({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="sticky top-0 z-10 flex items-center justify-between rounded-md bg-[#14141a] px-1 py-0.5">
         <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-white/50">
           <span className="inline-block h-2 w-2 rounded-full" style={{ background: groupInfo.hex }} />
           {groupInfo.label}
@@ -208,7 +208,7 @@ export function MyProperties({
   const utils = owned.filter((id) => getTile(id).type === 'UTILITY');
 
   return (
-    <div className="panel flex flex-col gap-2 overflow-hidden p-3">
+    <div className="panel flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
       <div className="flex items-center gap-2">
         <span className="text-2xl">{TOKEN_EMOJI[me.tokenId] ?? '🔘'}</span>
         <div className="min-w-0">
@@ -239,7 +239,7 @@ export function MyProperties({
         <SetsOverview state={state} viewerId={viewerId} />
       </div>
 
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1 max-lg:max-h-[60dvh]">
         {owned.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-8 text-center text-white/70">
             <div className="mb-2 text-4xl">🏠</div>

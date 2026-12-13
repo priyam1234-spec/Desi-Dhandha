@@ -4,12 +4,43 @@ import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import type { FeedEntry } from '../ui/eventText.ts';
 import { describeEvent } from '../ui/eventText.ts';
 import { canSendReaction, playSoundCue } from '../utils/soundEffects.ts';
+import { DESI_TOKENS } from '../data/boardData.ts';
 import type { Ack, LobbySnapshot, RoomSnapshot } from './protocol.ts';
 import { socket } from './socket.ts';
 
 const MAX_FEED = 80;
+const SESSION_KEY = 'dd-session';
+
+export interface SavedSession {
+  code: string;
+  name: string;
+  role: 'player' | 'spectator';
+  tokenId: string;
+  playerId?: string;
+  token?: string;
+  color?: string;
+}
+
+const saveSession = (s: SavedSession | null): void => {
+  try {
+    if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch { /* storage unavailable (privacy mode) — ref still tracks it */ }
+};
+
+export const readSession = (): SavedSession | null => {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedSession;
+    return parsed.code && parsed.role ? parsed : null;
+  } catch {
+    return null;
+  }
+};
 
 export const loadSession = (): boolean => {
+  if (readSession()) return true;
   try {
     const raw = localStorage.getItem('DESI_CHAOS_SESSION');
     if (!raw) return false;
@@ -40,15 +71,81 @@ export function useOnlineGame() {
   const [error, setError] = useState<string | null>(null);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [reactions, setReactions] = useState<Reaction[]>([]);
+  const [role, setRole] = useState<'player' | 'spectator' | null>(null);
+  const [tokenNotice, setTokenNotice] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<boolean>(() => readSession() !== null);
   const versionRef = useRef(-1);
   const feedIdRef = useRef(0);
+  const sessionRef = useRef<SavedSession | null>(readSession());
+
+  const resetFeed = useCallback(() => {
+    versionRef.current = -1;
+    feedIdRef.current = 0;
+    setFeed([]);
+  }, []);
+
+  const persist = useCallback((s: SavedSession) => {
+    sessionRef.current = s;
+    saveSession(s);
+  }, []);
+
+  const noteTokenSwap = useCallback((res: Ack) => {
+    if (res.tokenSwapped && res.tokenId) {
+      const tok = DESI_TOKENS.find((t) => t.id === res.tokenId);
+      setTokenNotice(`Your token was taken, you're ${tok ? `${tok.emoji} ${tok.name}` : res.tokenId} instead.`);
+    } else {
+      setTokenNotice(null);
+    }
+  }, []);
+
+  // Re-attach to the room after a (re)connect: new socket ids are in no rooms,
+  // so we must re-send join (with the seat token) or spectate.
+  const rejoin = useCallback(
+    async (sess: SavedSession) => {
+      if (sess.role === 'player' && sess.playerId && sess.token) {
+        const res = await emitAck('room:rejoin', { code: sess.code, playerId: sess.playerId, token: sess.token });
+        if (res.ok) {
+          setPlayerId(res.playerId ?? sess.playerId);
+          setRole('player');
+          setRestoring(false);
+          persist({
+            ...sess,
+            tokenId: res.tokenId ?? sess.tokenId,
+            playerId: res.playerId ?? sess.playerId,
+            token: res.token ?? sess.token,
+          });
+          return;
+        }
+      } else if (sess.role === 'spectator') {
+        const res = await emitAck('room:spectate', { code: sess.code, name: sess.name });
+        if (res.ok) {
+          setRole('spectator');
+          setRestoring(false);
+          return;
+        }
+      }
+      // Session is stale (room gone / seat taken) — drop it and show the form.
+      sessionRef.current = null;
+      saveSession(null);
+      setRestoring(false);
+    },
+    [persist],
+  );
 
   useEffect(() => {
-    const onConnect = () => setConnected(true);
+    const onConnect = () => {
+      setConnected(true);
+      const sess = sessionRef.current ?? readSession();
+      if (!sess) return;
+      sessionRef.current = sess;
+      setRestoring(true);
+      void rejoin(sess);
+    };
     const onDisconnect = () => setConnected(false);
     const onSnapshot = (snap: RoomSnapshot) => {
       setLobby(snap.lobby);
       setState(snap.state);
+      setRestoring(false);
       if (snap.state && snap.version !== versionRef.current) {
         versionRef.current = snap.version;
         const entries: FeedEntry[] = [];
@@ -66,12 +163,18 @@ export function useOnlineGame() {
       setReactions((old) => [...old, { id, ...payload }].slice(-8));
       window.setTimeout(() => setReactions((old) => old.filter((r) => r.id !== id)), 1500);
     };
+    const onKicked = (payload: { clearSession: boolean }) => {
+      if (!payload.clearSession) return;
+      sessionRef.current = null;
+      saveSession(null);
+    };
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('room:snapshot', onSnapshot);
     socket.on('room:error', onError);
     socket.on('reaction', onReaction);
+    socket.on('room:kicked', onKicked);
     if (!socket.connected) socket.connect();
     setConnected(socket.connected);
 
@@ -81,34 +184,51 @@ export function useOnlineGame() {
       socket.off('room:snapshot', onSnapshot);
       socket.off('room:error', onError);
       socket.off('reaction', onReaction);
+      socket.off('room:kicked', onKicked);
     };
-  }, []);
-
-  const resetFeed = () => {
-    versionRef.current = -1;
-    feedIdRef.current = 0;
-    setFeed([]);
-  };
+  }, [rejoin]);
 
   const createRoom = useCallback(async (name: string, tokenId: string, color: string) => {
     const res = await emitAck('room:create', { name, tokenId, color });
+    noteTokenSwap(res);
     if (res.ok && res.playerId) {
       setPlayerId(res.playerId);
+      setRole('player');
+      persist({
+        code: res.code ?? '',
+        name,
+        role: 'player',
+        tokenId: res.tokenId ?? tokenId,
+        color,
+        playerId: res.playerId,
+        token: res.token,
+      });
       resetFeed();
     }
     if (!res.ok) setError(res.error ?? 'Could not create room');
     return res;
-  }, []);
+  }, [noteTokenSwap, persist, resetFeed]);
 
   const joinRoom = useCallback(async (code: string, name: string, tokenId: string, color: string) => {
     const res = await emitAck('room:join', { code, name, tokenId, color });
+    noteTokenSwap(res);
     if (res.ok && res.playerId) {
       setPlayerId(res.playerId);
+      setRole('player');
+      persist({
+        code: res.code ?? code,
+        name,
+        role: 'player',
+        tokenId: res.tokenId ?? tokenId,
+        color,
+        playerId: res.playerId,
+        token: res.token,
+      });
       resetFeed();
     }
     if (!res.ok) setError(res.error ?? 'Could not join room');
     return res;
-  }, []);
+  }, [noteTokenSwap, persist, resetFeed]);
 
   const addBot = useCallback(async (level: BotLevel) => {
     const res = await emitAck('lobby:addBot', { level });
@@ -124,6 +244,18 @@ export function useOnlineGame() {
     const res = await emitAck('lobby:rules', rules);
     if (!res.ok) setError(res.error ?? 'Could not update rules');
   }, []);
+
+  const setToken = useCallback(async (tokenId: string) => {
+    const res = await emitAck('lobby:setToken', { tokenId });
+    if (!res.ok) {
+      setError(res.error ?? 'Could not change token');
+      return res;
+    }
+    setTokenNotice(null);
+    const sess = sessionRef.current;
+    if (sess && sess.role === 'player') persist({ ...sess, tokenId: res.tokenId ?? tokenId });
+    return res;
+  }, [persist]);
 
   const start = useCallback(async () => {
     const res = await emitAck('room:start', {});
@@ -142,9 +274,14 @@ export function useOnlineGame() {
 
   const leave = useCallback(() => {
     socket.emit('room:leave');
+    sessionRef.current = null;
+    saveSession(null);
     setLobby(null);
     setState(null);
     setPlayerId(null);
+    setRole(null);
+    setTokenNotice(null);
+    setRestoring(false);
     setFeed([]);
     versionRef.current = -1;
   }, []);
@@ -152,22 +289,16 @@ export function useOnlineGame() {
   const spectate = async (code: string, name?: string) => {
     const res = await emitAck('room:spectate', { code, name });
     if (!res.ok) throw new Error(res.error ?? 'Could not spectate');
+    setRole('spectator');
+    persist({ code: res.code ?? code, name: name ?? '', role: 'spectator', tokenId: '' });
   };
 
   const cancelRestore = () => {
-    // Session restore is server-driven via room:snapshot; nothing local to cancel.
+    sessionRef.current = null;
+    saveSession(null);
     setPlayerId(null);
-  };
-
-  const loadSession = () => {
-    try {
-      const raw = localStorage.getItem('DESI_CHAOS_SESSION');
-      if (!raw) return false;
-      const parsed = JSON.parse(raw) as { code?: string; playerId?: string; token?: string };
-      return Boolean(parsed.code && parsed.playerId && parsed.token);
-    } catch {
-      return false;
-    }
+    setRole(null);
+    setRestoring(false);
   };
 
   const snapAt = Date.now();
@@ -179,22 +310,26 @@ export function useOnlineGame() {
     feed,
     error,
     playerId,
+    role,
+    tokenNotice,
     reactions,
     createRoom,
     joinRoom,
     addBot,
     removePlayer,
     setRules,
+    setToken,
     start,
     dispatch,
     react,
     leave,
     clearError: () => setError(null),
+    clearTokenNotice: () => setTokenNotice(null),
     loadSession,
-    spectator: false,
-    restoring: false,
-    snapAt,
     spectate,
     cancelRestore,
+    spectator: role === 'spectator',
+    restoring,
+    snapAt,
   };
 }

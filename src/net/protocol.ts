@@ -42,6 +42,10 @@ export interface Ack {
   /** Secret used to reclaim your seat after a disconnect or refresh. */
   token?: string;
   spectator?: boolean;
+  /** The token the server actually assigned to you (may differ from the requested one). */
+  tokenId?: string;
+  /** True when your requested token was already taken and the server assigned another. */
+  tokenSwapped?: boolean;
 }
 
 export interface CreatePayload {
@@ -72,6 +76,10 @@ export interface AddBotPayload {
   color?: string;
 }
 
+export interface SetTokenPayload {
+  tokenId: string;
+}
+
 export interface KickedPayload {
   message: string;
   /** false when the seat simply moved to another tab (so the saved session must be kept). */
@@ -92,6 +100,7 @@ export interface ClientToServerEvents {
   'room:spectate': (payload: SpectatePayload, ack: (res: Ack) => void) => void;
   'room:leave': () => void;
   'lobby:addBot': (payload: AddBotPayload, ack: (res: Ack) => void) => void;
+  'lobby:setToken': (payload: SetTokenPayload, ack: (res: Ack) => void) => void;
   'lobby:removePlayer': (payload: { playerId: string }, ack: (res: Ack) => void) => void;
   'lobby:rules': (payload: Partial<HouseRules>, ack: (res: Ack) => void) => void;
   'room:start': (ack: (res: Ack) => void) => void;

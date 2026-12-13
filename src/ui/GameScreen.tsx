@@ -212,7 +212,7 @@ export function GameScreen({
 
       <main className="grid flex-1 gap-3 p-2 sm:p-3 lg:min-h-0 lg:grid-cols-[320px_minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)]">
         {/* LEFT: My Properties */}
-        <aside className="order-2 min-h-[300px] lg:order-1 lg:min-h-0 lg:overflow-hidden">{hud}</aside>
+        <aside className="order-2 flex min-h-[300px] flex-col lg:order-1 lg:min-h-0 lg:overflow-hidden">{hud}</aside>
 
         {/* CENTER: Board */}
         <section className="order-1 flex min-w-0 items-center justify-center lg:order-2 lg:min-h-0">

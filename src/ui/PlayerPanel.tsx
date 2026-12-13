@@ -17,7 +17,7 @@ export function PlayerPanel({
   const order = state.players;
 
   return (
-    <div className="panel flex h-full flex-col gap-2 overflow-hidden p-3">
+    <div className="panel flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
       <div className="flex items-center justify-between">
         <div className="text-[11px] font-bold uppercase tracking-widest text-white/40">Players</div>
         <div className="flex items-center gap-2 text-[10px] text-white/40">
@@ -29,7 +29,7 @@ export function PlayerPanel({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1 overflow-y-auto pr-1">
+      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pr-1 max-lg:max-h-[60dvh]">
         {order.map((p) => {
           const owned = OWNABLE_TILE_IDS.filter((id) => state.props[id].ownerId === p.id).length;
           const turnIdx = order.findIndex((x) => x.id === p.id);

@@ -19,6 +19,10 @@ function nextToken(seats: Seat[]): string {
   return DESI_TOKENS.find((t) => !seats.some((s) => s.tokenId === t.id))?.id ?? DESI_TOKENS[0].id;
 }
 
+function nextColor(seats: Seat[]): string {
+  return COLORS.find((c) => !seats.some((s) => s.color === c)) ?? COLORS[0];
+}
+
 export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => void; onBack: () => void }) {
   const [seats, setSeats] = useState<Seat[]>(defaultSeats);
   const [requireFullSetForBuilding, setRequireFullSetForBuilding] = useState(false);
@@ -41,7 +45,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
         id: `seat-${idx + 1}`,
         name: `Player ${idx + 1}`,
         tokenId: nextToken(old),
-        color: COLORS[idx % COLORS.length],
+        color: nextColor(old),
         isBot: true,
         level: 'BALANCED',
       },
