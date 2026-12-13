@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
+import { getLegalActions } from '../engine/legal.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { isMuted, playSound, queueSound, setMuted } from '../utils/soundEffects.ts';
 import { ActivityFeed, TONE } from './ActivityFeed.tsx';
 import { ActionBar } from './ActionBar.tsx';
+import { BuyDeedCard } from './BuyDeedCard.tsx';
 import { CardDrawModal } from './CardDrawModal.tsx';
 import { DeedPreview } from './DeedPreview.tsx';
 import { Dice } from './Dice.tsx';
@@ -136,6 +138,12 @@ export function GameScreen({
   const [opponentId, setOpponentId] = useState<PlayerId | null>(null);
   const [activeCard, setActiveCard] = useState<FeedEntry | null>(null);
   const lastCardId = useRef<number | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [boardWidth, setBoardWidth] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const lockRef = useRef(false);
+  const unlockTimer = useRef<number | null>(null);
+  const baseTitle = useRef(document.title);
 
   useEffect(() => {
     const card = [...feed].reverse().find((entry) => entry.card);
@@ -146,6 +154,50 @@ export function GameScreen({
   }, [feed]);
 
   const closeCard = useCallback(() => setActiveCard(null), []);
+
+  const dispatchOnce = useCallback(
+    (action: Action) => {
+      if (lockRef.current) return;
+      lockRef.current = true;
+      setLocked(true);
+      dispatch(action);
+      if (unlockTimer.current !== null) window.clearTimeout(unlockTimer.current);
+      unlockTimer.current = window.setTimeout(() => {
+        lockRef.current = false;
+        setLocked(false);
+      }, 1200);
+    },
+    [dispatch],
+  );
+
+  useEffect(() => {
+    lockRef.current = false;
+    setLocked(false);
+    if (unlockTimer.current !== null) {
+      window.clearTimeout(unlockTimer.current);
+      unlockTimer.current = null;
+    }
+  }, [state]);
+
+  useEffect(
+    () => () => {
+      if (unlockTimer.current !== null) window.clearTimeout(unlockTimer.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const el = boardRef.current;
+    if (!el) return;
+    const update = () => {
+      const width = el.getBoundingClientRect().width;
+      if (width > 0) setBoardWidth(width);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [listView]);
 
   // Sound effects: play a sound for each new feed entry (works for local, bots and online opponents)
   const lastSoundId = useRef<number | null>(null);
@@ -185,6 +237,7 @@ export function GameScreen({
 
   const current = state.players[state.currentIdx];
   const phase = state.phase;
+  const rollKey = `${state.turnNumber}-${state.currentIdx}-${state.turn.doubles}-${JSON.stringify(state.turn.lastDice)}`;
   const winner = phase.kind === 'GAME_OVER' ? state.players.find((p) => p.id === phase.winnerId) : null;
   const selectedTile = selectedTileId !== null ? getTile(selectedTileId) : null;
 
@@ -194,11 +247,84 @@ export function GameScreen({
       <p className="mt-1 text-xs">You can watch and send reactions. Tap any tile to see its details.</p>
     </div>
   ) : (
-    <MyProperties state={state} viewerId={viewerId} dispatch={dispatch} onSelect={setSelectedTileId} />
+    <MyProperties state={state} viewerId={viewerId} dispatch={dispatchOnce} onSelect={setSelectedTileId} />
   );
 
   const isYourTurn = current.id === viewerId;
   const turnText = isYourTurn ? 'Your turn' : `${current.name}'s turn`;
+  const yourTurn = !spectator && isYourTurn;
+  const buyPhase = phase.kind === 'AWAIT_BUY' ? phase : null;
+  const smallBoard = boardWidth > 0 && boardWidth < 520;
+  const buyModalOpen = yourTurn && smallBoard && buyPhase !== null;
+  const buyLegal = buyModalOpen ? getLegalActions(state, viewerId) : [];
+  const buyAction = buyLegal.find((a) => a.type === 'BUY');
+  const passBuyAction = buyLegal.find((a) => a.type === 'PASS_BUY');
+
+  useEffect(() => {
+    const base = baseTitle.current;
+    const sync = () => {
+      document.title = yourTurn && document.hidden ? 'Your turn! — Desi Dhandha' : base;
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      document.title = base;
+    };
+  }, [yourTurn]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const active = document.activeElement;
+      if (active && active !== document.body) {
+        if (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.tagName === 'BUTTON') {
+          return;
+        }
+        if (active instanceof HTMLElement && (active.isContentEditable || active.getAttribute('role') === 'button')) return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        if (buyModalOpen || activeCard) return;
+        if (opponentId) {
+          e.preventDefault();
+          setOpponentId(null);
+          return;
+        }
+        if (selectedTileId !== null) {
+          e.preventDefault();
+          setSelectedTileId(null);
+        }
+        return;
+      }
+      if (e.repeat || spectator || !isYourTurn) return;
+      if (buyModalOpen || activeCard || opponentId || selectedTileId !== null) return;
+      const legal = getLegalActions(state, viewerId);
+      if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Enter') {
+        const type =
+          phase.kind === 'AWAIT_ROLL'
+            ? 'ROLL_DICE'
+            : phase.kind === 'AWAIT_BUY'
+              ? 'BUY'
+              : phase.kind === 'AWAIT_END'
+                ? 'END_TURN'
+                : null;
+        if (!type) return;
+        const action = legal.find((a) => a.type === type);
+        if (!action) return;
+        e.preventDefault();
+        dispatchOnce(action);
+        return;
+      }
+      if (e.key === 'e' || e.key === 'E') {
+        const action = legal.find((a) => a.type === 'END_TURN');
+        if (!action) return;
+        e.preventDefault();
+        dispatchOnce(action);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [state, viewerId, spectator, isYourTurn, buyModalOpen, activeCard, opponentId, selectedTileId, phase, dispatchOnce]);
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
@@ -229,7 +355,13 @@ export function GameScreen({
           {onReact && (
             <div className="flex gap-1">
               {['👍', '😂', '😱', '🔥'].map((e) => (
-                <button key={e} className="btn-ghost !px-2 !py-1" onClick={() => onReact(e)}>
+                <button
+                  key={e}
+                  type="button"
+                  className="btn-ghost !px-2 !py-1"
+                  aria-label={`React ${e}`}
+                  onClick={() => onReact(e)}
+                >
                   {e}
                 </button>
               ))}
@@ -259,6 +391,8 @@ export function GameScreen({
               heatmap={heatmap}
               selectedTileId={selectedTileId}
               onSelect={setSelectedTileId}
+              rollKey={rollKey}
+              containerRef={boardRef}
               overlay={undefined}
               center={
                 <div className="relative flex h-full w-full flex-col items-center overflow-hidden">
@@ -284,22 +418,33 @@ export function GameScreen({
                       </div>
 
                       <div className="dice-slot">
-                        <Dice dice={state.turn.lastDice} rolling={thinking} />
+                        <Dice dice={state.turn.lastDice} rollKey={rollKey} />
                       </div>
 
-                      <div className="min-h-[1.5rem] px-2 text-center text-[11px] leading-snug text-white/75 sm:text-sm">
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="min-h-[1.5rem] px-2 text-center text-[11px] leading-snug text-white/75 sm:text-sm"
+                      >
                         {describePhase(state, viewerId)}
                       </div>
 
                       <div className="flex min-h-[52px] w-full items-center justify-center">
                         {!spectator && (
-                          <ActionBar state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} thinking={thinking} />
+                          <ActionBar
+                            state={state}
+                            viewerId={viewerId}
+                            allowAll={allowAll}
+                            dispatch={dispatchOnce}
+                            thinking={thinking}
+                            locked={locked}
+                          />
                         )}
                       </div>
 
                       {!spectator && state.tradeOffer && (
                         <div className="max-h-[26dvh] w-full overflow-y-auto">
-                          <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} />
+                          <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} />
                         </div>
                       )}
                     </div>
@@ -320,6 +465,39 @@ export function GameScreen({
           </div>
         </aside>
       </main>
+
+      {buyModalOpen && buyPhase && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Buy ${getTile(buyPhase.tileId).name}`}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+        >
+          <div className="animate-modal-in flex w-full max-w-xs flex-col gap-2">
+            <div className="buy-deed-modal">
+              <BuyDeedCard tileId={buyPhase.tileId} state={state} viewerId={viewerId} />
+            </div>
+            <button
+              className={`btn-primary w-full${yourTurn ? ' primary-pulse' : ''}`}
+              disabled={locked || !buyAction}
+              onClick={() => buyAction && dispatchOnce(buyAction)}
+            >
+              Buy{' '}
+              {(() => {
+                const tile = getTile(buyPhase.tileId);
+                return 'price' in tile ? formatMoney(tile.price) : '';
+              })()}
+            </button>
+            <button
+              className="btn-ghost w-full"
+              disabled={locked || !passBuyAction}
+              onClick={() => passBuyAction && dispatchOnce(passBuyAction)}
+            >
+              Pass → Auction
+            </button>
+          </div>
+        </div>
+      )}
 
       {selectedTileId !== null && selectedTile && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setSelectedTileId(null)}>
@@ -347,7 +525,7 @@ export function GameScreen({
           state={state}
           viewerId={viewerId}
           partnerId={opponentId}
-          dispatch={dispatch}
+          dispatch={dispatchOnce}
           onClose={() => setOpponentId(null)}
         />
       )}

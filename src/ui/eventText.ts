@@ -63,7 +63,7 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
         id: index,
         text: `${nameOf(s, event.playerId)} rolled ${event.dice[0]} + ${event.dice[1]}${event.doubles ? ' (doubles!)' : ''}.`,
         tone,
-        sound: 'dice',
+        sound: event.purpose === 'UTILITY_RENT' ? 'dice' : undefined,
       };
     case 'MOVED':
       return {

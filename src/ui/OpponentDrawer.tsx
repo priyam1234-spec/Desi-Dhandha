@@ -48,7 +48,7 @@ export function OpponentDrawer({
               {formatMoney(partner.cash)} · {owned.length} properties{partner.inJail ? ' · 🚔 In Jail' : ''}
             </div>
           </div>
-          <button className="text-white/50 hover:text-white" onClick={onClose}>
+          <button className="text-white/50 hover:text-white" onClick={onClose} aria-label="Close opponent panel">
             ✕
           </button>
         </div>

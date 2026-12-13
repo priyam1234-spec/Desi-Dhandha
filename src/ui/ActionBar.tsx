@@ -98,12 +98,14 @@ export function ActionBar({
   viewerId,
   allowAll,
   dispatch,
+  locked = false,
 }: {
   state: GameState;
   viewerId: PlayerId;
   allowAll: boolean;
   dispatch: (a: Action) => void;
   thinking: boolean;
+  locked?: boolean;
 }) {
   const ph = state.phase;
   const current = state.players[state.currentIdx];
@@ -114,8 +116,16 @@ export function ActionBar({
   const canAct = isCur && (allowAll || viewerId === current.id);
 
   const row = 'flex min-h-[52px] w-full flex-wrap items-center justify-center gap-2';
-  const primary = 'btn-primary w-full max-w-[220px]';
+  const primary = `btn-primary w-full max-w-[220px]${isCur ? ' primary-pulse' : ''}`;
   const secondary = 'btn-ghost !py-2';
+  const hint = (
+    <kbd
+      aria-hidden="true"
+      className="ml-2 hidden rounded border border-black/30 px-1 py-px text-[9px] font-bold uppercase tracking-wider opacity-60 lg:inline-block"
+    >
+      Space
+    </kbd>
+  );
 
   if (ph.kind === 'GAME_OVER') return <div className={row} />;
 
@@ -148,10 +158,15 @@ export function ActionBar({
     return (
       <div className="flex w-full flex-col items-center gap-2">
         <div className={row}>
-          <button className={primary} disabled={!has('BUY')} onClick={() => dispatch({ type: 'BUY', playerId: current.id })}>
+          <button
+            className={primary}
+            disabled={locked || !has('BUY')}
+            onClick={() => dispatch({ type: 'BUY', playerId: current.id })}
+          >
             Buy {formatMoney(tile.price)}
+            {hint}
           </button>
-          <button className={secondary} onClick={() => dispatch({ type: 'PASS_BUY', playerId: current.id })}>
+          <button className={secondary} disabled={locked} onClick={() => dispatch({ type: 'PASS_BUY', playerId: current.id })}>
             Pass → Auction
           </button>
         </div>
@@ -166,18 +181,19 @@ export function ActionBar({
       <div className={row}>
         <button
           className={primary}
-          disabled={!has('ROLL_DICE')}
+          disabled={locked || !has('ROLL_DICE')}
           onClick={() => dispatch({ type: 'ROLL_DICE', playerId: current.id })}
         >
           🎲 Roll dice
+          {hint}
         </button>
         {current.inJail && has('PAY_BAIL') && (
-          <button className={secondary} onClick={() => dispatch({ type: 'PAY_BAIL', playerId: current.id })}>
+          <button className={secondary} disabled={locked} onClick={() => dispatch({ type: 'PAY_BAIL', playerId: current.id })}>
             Pay bail {formatMoney(JAIL_BAIL)}
           </button>
         )}
         {current.inJail && has('USE_JAIL_CARD') && (
-          <button className={secondary} onClick={() => dispatch({ type: 'USE_JAIL_CARD', playerId: current.id })}>
+          <button className={secondary} disabled={locked} onClick={() => dispatch({ type: 'USE_JAIL_CARD', playerId: current.id })}>
             Use jail card
           </button>
         )}
@@ -191,10 +207,11 @@ export function ActionBar({
       <div className={row}>
         <button
           className={primary}
-          disabled={!has('END_TURN')}
+          disabled={locked || !has('END_TURN')}
           onClick={() => dispatch({ type: 'END_TURN', playerId: current.id })}
         >
           End turn ➡️
+          {hint}
         </button>
       </div>
     );

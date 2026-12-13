@@ -93,7 +93,8 @@ export function useLocalGame(config: LocalConfig, onExit: () => void) {
       return;
     }
     setThinking(true);
-    const delay = 500 + Math.random() * 200;
+    const waitingForDice = state.phase.kind === 'AWAIT_END' && state.turn.lastDice !== null;
+    const delay = waitingForDice ? 1400 : 500 + Math.random() * 200;
     const timer = window.setTimeout(() => dispatch(action), delay);
     return () => window.clearTimeout(timer);
   }, [state, dispatch]);

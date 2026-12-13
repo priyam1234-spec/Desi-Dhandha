@@ -1,24 +1,69 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatMoney } from '../data/boardData.ts';
 
-/** Cash value that flashes on change and floats a +/- delta bubble. */
+const COUNT_MS = 600;
+
 export function AnimatedCash({ value, className = '' }: { value: number; className?: string }) {
   const prev = useRef(value);
+  const shown = useRef(value);
+  const raf = useRef<number | null>(null);
+  const [displayed, setDisplayed] = useState(value);
   const [delta, setDelta] = useState(0);
 
   useEffect(() => {
     const diff = value - prev.current;
     prev.current = value;
-    if (diff === 0) return;
-    setDelta(diff);
-    const timer = window.setTimeout(() => setDelta(0), 1500);
-    return () => window.clearTimeout(timer);
+    let deltaTimer: number | undefined;
+    if (diff !== 0) {
+      setDelta(diff);
+      deltaTimer = window.setTimeout(() => setDelta(0), 1500);
+    }
+
+    if (raf.current !== null) {
+      window.cancelAnimationFrame(raf.current);
+      raf.current = null;
+    }
+
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const from = shown.current;
+    if (reduced || from === value) {
+      shown.current = value;
+      setDisplayed(value);
+      return () => {
+        if (deltaTimer !== undefined) window.clearTimeout(deltaTimer);
+      };
+    }
+
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / COUNT_MS);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = Math.round(from + (value - from) * eased);
+      shown.current = next;
+      setDisplayed(next);
+      if (t < 1) {
+        raf.current = window.requestAnimationFrame(tick);
+        return;
+      }
+      shown.current = value;
+      setDisplayed(value);
+      raf.current = null;
+    };
+    raf.current = window.requestAnimationFrame(tick);
+
+    return () => {
+      if (raf.current !== null) {
+        window.cancelAnimationFrame(raf.current);
+        raf.current = null;
+      }
+      if (deltaTimer !== undefined) window.clearTimeout(deltaTimer);
+    };
   }, [value]);
 
   return (
     <span className="relative inline-block">
-      <span key={value} className={`animate-cash-flash inline-block ${className}`}>
-        {formatMoney(value)}
+      <span key={value} className={`animate-cash-flash inline-block tabular-nums ${className}`}>
+        {formatMoney(displayed)}
       </span>
       {delta !== 0 && (
         <span

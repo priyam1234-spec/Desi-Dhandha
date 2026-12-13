@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { DESI_TOKENS } from '../data/boardData.ts';
 import { colorName } from '../data/colorNames.ts';
 import type { GameState, Player } from '../engine/types.ts';
@@ -86,20 +86,28 @@ function AnimatedToken({
   slot,
   count,
   isCurrent,
+  rollKey,
 }: {
   player: Player;
   slot: number;
   count: number;
   isCurrent: boolean;
+  rollKey: string;
 }) {
   const target = player.position;
   const posRef = useRef(target);
   const [pos, setPos] = useState(target);
   const [stepMs, setStepMs] = useState(120);
+  const lastRollKey = useRef(rollKey);
 
   useEffect(() => {
     const start = posRef.current;
-    if (start === target) return;
+    if (start === target) {
+      lastRollKey.current = rollKey;
+      return;
+    }
+    const isNewRoll = rollKey !== lastRollKey.current;
+    lastRollKey.current = rollKey;
     const forward = (target - start + 40) % 40;
     const backward = (start - target + 40) % 40;
     const dir = forward <= backward ? 1 : -1;
@@ -107,14 +115,21 @@ function AnimatedToken({
     // Faster hop for long moves, slightly slower for short ones.
     const delay = steps > 8 ? 90 : 130;
     setStepMs(delay);
-    const id = window.setInterval(() => {
-      posRef.current = (posRef.current + dir + 40) % 40;
-      setPos(posRef.current);
-      playSound('step');
-      if (posRef.current === target) window.clearInterval(id);
-    }, delay);
-    return () => window.clearInterval(id);
-  }, [target]);
+    let interval: number | undefined;
+    const begin = () => {
+      interval = window.setInterval(() => {
+        posRef.current = (posRef.current + dir + 40) % 40;
+        setPos(posRef.current);
+        playSound('step');
+        if (posRef.current === target && interval !== undefined) window.clearInterval(interval);
+      }, delay);
+    };
+    const waitId = window.setTimeout(begin, isNewRoll ? 1300 : 0);
+    return () => {
+      window.clearTimeout(waitId);
+      if (interval !== undefined) window.clearInterval(interval);
+    };
+  }, [target, rollKey]);
 
   const { left, top } = tileCenter(pos);
   const anchor = tileAnchor(pos);
@@ -151,6 +166,8 @@ export function GameBoard({
   heatmap,
   selectedTileId,
   onSelect,
+  rollKey,
+  containerRef,
   center,
   overlay,
 }: {
@@ -158,6 +175,8 @@ export function GameBoard({
   heatmap: boolean;
   selectedTileId: number | null;
   onSelect: (tileId: number) => void;
+  rollKey: string;
+  containerRef?: Ref<HTMLDivElement>;
   center: ReactNode;
   overlay?: ReactNode;
 }) {
@@ -178,6 +197,7 @@ export function GameBoard({
   // but never taller than the viewport minus the header/padding (~130px).
   return (
     <div
+      ref={containerRef}
       className="relative mx-auto"
       style={{
         width: 'min(100%, calc(100dvh - 130px))',
@@ -239,6 +259,7 @@ export function GameBoard({
             slot={slots.get(p.id) ?? 0}
             count={counts.get(p.position) ?? 1}
             isCurrent={p.id === currentId}
+            rollKey={rollKey}
           />
         ))}
       </div>

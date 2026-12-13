@@ -168,6 +168,24 @@ body {
     display: block;
   }
 }
+.buy-deed-modal .buy-deed-card {
+  display: block;
+}
+
+@keyframes primaryPulse {
+  0%,
+  100% {
+    box-shadow: 0 6px 16px -6px rgba(242, 193, 78, 0.6), 0 0 0 0 rgba(242, 193, 78, 0);
+  }
+  50% {
+    box-shadow: 0 6px 16px -6px rgba(242, 193, 78, 0.7), 0 0 0 5px rgba(242, 193, 78, 0.18);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .primary-pulse {
+    animation: primaryPulse 1.8s ease-in-out infinite;
+  }
+}
 
 /* ── Board grid texture ────────────────────────────────────────── */
 .board-texture {
@@ -267,6 +285,20 @@ body {
 /* 3D dice cube */
 .dice-scene {
   perspective: 520px;
+  position: relative;
+}
+
+.dice-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 36px;
+  height: 8px;
+  margin-left: -18px;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0) 72%);
+  transition: transform 320ms ease-out, opacity 320ms ease-out;
+  pointer-events: none;
 }
 
 /* Fixed dice area in the board centre: keeps the status line/dice from jumping. */
@@ -293,10 +325,7 @@ body {
 
 .dice-cube {
   position: relative;
-}
-
-.dice-cube.dice-rolling {
-  animation: diceTumble3d 0.7s linear infinite;
+  will-change: transform;
 }
 
 .dice-face {
@@ -321,43 +350,6 @@ body {
   border-radius: 9999px;
   background: #0f172a;
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45);
-}
-
-.dice-settle-pop {
-  animation: diceSettlePop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-
-@keyframes diceTumble3d {
-  0% {
-    transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg);
-  }
-  20% {
-    transform: rotateX(70deg) rotateY(120deg) rotateZ(30deg);
-  }
-  40% {
-    transform: rotateX(200deg) rotateY(250deg) rotateZ(120deg);
-  }
-  60% {
-    transform: rotateX(330deg) rotateY(400deg) rotateZ(210deg);
-  }
-  80% {
-    transform: rotateX(470deg) rotateY(540deg) rotateZ(300deg);
-  }
-  100% {
-    transform: rotateX(600deg) rotateY(680deg) rotateZ(360deg);
-  }
-}
-
-@keyframes diceSettlePop {
-  0% {
-    transform: scale(1.16) rotateZ(-8deg);
-  }
-  55% {
-    transform: scale(0.96) rotateZ(3deg);
-  }
-  100% {
-    transform: scale(1) rotateZ(0deg);
-  }
 }
 
 @keyframes modalIn {
