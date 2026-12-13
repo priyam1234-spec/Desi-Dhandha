@@ -8,6 +8,7 @@ import { ActivityFeed, TONE } from './ActivityFeed.tsx';
 import { ActionBar } from './ActionBar.tsx';
 import { BuyDeedCard } from './BuyDeedCard.tsx';
 import { CardDrawModal } from './CardDrawModal.tsx';
+import { ChatPanel } from './ChatPanel.tsx';
 import { DeedPreview } from './DeedPreview.tsx';
 import { Dice } from './Dice.tsx';
 import { GameBoard } from './GameBoard.tsx';
@@ -15,9 +16,11 @@ import { OpponentDrawer } from './OpponentDrawer.tsx';
 import { PlayerPanel } from './PlayerPanel.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
+import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
+const EMPTY_MUTED_SENDERS: ReadonlySet<string> = new Set();
 
 /** One sentence describing what is happening, derived from the current phase. */
 function describePhase(state: GameState, viewerId: PlayerId): string {
@@ -110,6 +113,16 @@ export function GameScreen({
   onExit,
   reactions,
   onReact,
+  chat,
+  selfChatId = null,
+  mutedChatSenders = EMPTY_MUTED_SENDERS,
+  chatUnread = 0,
+  chatConnected = true,
+  chatRateLimited = false,
+  onSendChat = async () => false,
+  onMuteChat = () => {},
+  onUnmuteChat = () => {},
+  onChatVisibilityChange,
   spectator = false,
   spectatorCount = 0,
   banner,
@@ -125,6 +138,17 @@ export function GameScreen({
   onExit: () => void;
   reactions?: Array<{ id: number; playerId: string; emoji: string }>;
   onReact?: (emoji: string) => void;
+  /** Online only: recent messages plus the send/mute controls. Local games leave this undefined. */
+  chat?: ChatMessage[];
+  selfChatId?: string | null;
+  mutedChatSenders?: ReadonlySet<string>;
+  chatUnread?: number;
+  chatConnected?: boolean;
+  chatRateLimited?: boolean;
+  onSendChat?: (text: string) => Promise<boolean>;
+  onMuteChat?: (id: string) => void;
+  onUnmuteChat?: (id: string) => void;
+  onChatVisibilityChange?: (visible: boolean) => void;
   /** Watching only: no HUD, no action buttons. */
   spectator?: boolean;
   spectatorCount?: number;
@@ -137,6 +161,8 @@ export function GameScreen({
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const [opponentId, setOpponentId] = useState<PlayerId | null>(null);
   const [activeCard, setActiveCard] = useState<FeedEntry | null>(null);
+  const [lowerTab, setLowerTab] = useState<'activity' | 'chat'>('activity');
+  const chatEnabled = chat !== undefined;
   const lastCardId = useRef<number | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [boardWidth, setBoardWidth] = useState(0);
@@ -234,6 +260,30 @@ export function GameScreen({
     lastReactionId.current = latest.id;
     playSound('react');
   }, [reactions]);
+
+  useEffect(() => {
+    onChatVisibilityChange?.(chatEnabled && lowerTab === 'chat');
+    return () => onChatVisibilityChange?.(false);
+  }, [chatEnabled, lowerTab, onChatVisibilityChange]);
+
+  const lastChatId = useRef<string | null>(null);
+  const lastChatSoundAt = useRef(0);
+  useEffect(() => {
+    const latest = chat?.[chat.length - 1];
+    if (!latest) return;
+    if (lastChatId.current === null) {
+      lastChatId.current = latest.id;
+      return;
+    }
+    if (latest.id === lastChatId.current) return;
+    lastChatId.current = latest.id;
+    if (lowerTab === 'chat' || latest.senderId === selfChatId) return;
+    if (mutedChatSenders.has(latest.senderId)) return;
+    const now = Date.now();
+    if (now - lastChatSoundAt.current < 3000) return;
+    lastChatSoundAt.current = now;
+    playSound('react');
+  }, [chat, lowerTab, selfChatId, mutedChatSenders]);
 
   const current = state.players[state.currentIdx];
   const phase = state.phase;
@@ -455,14 +505,64 @@ export function GameScreen({
           )}
         </section>
 
-        {/* RIGHT: Players + Activity */}
+        {/* RIGHT: Players + Activity/Chat */}
         <aside className="order-3 flex min-h-[300px] flex-col gap-3 lg:order-3 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
           <div className="shrink-0">
             <PlayerPanel state={state} viewerId={viewerId} onOpen={setOpponentId} />
           </div>
-          <div className="min-h-0 flex-1">
-            <ActivityFeed feed={feed} state={state} />
-          </div>
+          {chatEnabled ? (
+            <div className="panel flex min-h-0 flex-1 flex-col p-2">
+              <div className="mb-1 flex items-center gap-1" role="tablist" aria-label="Game panel">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lowerTab === 'activity'}
+                  className={`rounded px-2 py-1 text-[10px] font-bold uppercase tracking-widest ${
+                    lowerTab === 'activity' ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/70'
+                  }`}
+                  onClick={() => setLowerTab('activity')}
+                >
+                  Activity
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lowerTab === 'chat'}
+                  className={`rounded px-2 py-1 text-[10px] font-bold uppercase tracking-widest ${
+                    lowerTab === 'chat' ? 'bg-white/10 text-white' : 'text-white/40 hover:text-white/70'
+                  }`}
+                  onClick={() => setLowerTab('chat')}
+                >
+                  Chat
+                  {lowerTab !== 'chat' && chatUnread > 0 && (
+                    <span className="ml-1 inline-block rounded-full bg-gold px-1.5 text-[9px] font-bold text-black">
+                      {chatUnread > 99 ? '99+' : chatUnread}
+                    </span>
+                  )}
+                </button>
+              </div>
+              <div className="min-h-0 flex-1" role="tabpanel">
+                {lowerTab === 'chat' ? (
+                  <ChatPanel
+                    messages={chat ?? []}
+                    selfId={selfChatId}
+                    mutedSenders={mutedChatSenders}
+                    onMute={onMuteChat}
+                    onUnmute={onUnmuteChat}
+                    onSend={onSendChat}
+                    connected={chatConnected}
+                    rateLimited={chatRateLimited}
+                  />
+                ) : (
+                  <ActivityFeed feed={feed} state={state} bare />
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1">
+              <ActivityFeed feed={feed} state={state} />
+            </div>
+          )}
         </aside>
       </main>
 

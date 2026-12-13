@@ -12,6 +12,8 @@ import { DESI_TOKENS } from '../src/data/boardData.ts';
 import type {
   Ack,
   AddBotPayload,
+  ChatMessage,
+  ChatSendPayload,
   ClientToServerEvents,
   CreatePayload,
   JoinPayload,
@@ -32,6 +34,10 @@ const CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 /** A disconnected player keeps their seat for this long before a bot covers for them. */
 const GRACE_MS = 60_000;
 const MAX_SPECTATORS = 20;
+const MAX_CHAT = 50;
+const CHAT_WINDOW_MS = 10_000;
+const CHAT_MAX_PER_WINDOW = 5;
+const CHAT_MAX_LENGTH = 200;
 
 /** Env override for tests: a positive finite number wins, anything else falls back. */
 function envMs(name: string, fallback: number): number {
@@ -68,11 +74,18 @@ interface ServerPlayer {
   awayDeadline: number | null;
 }
 
+interface SpectatorInfo {
+  name: string;
+  color: string;
+}
+
 interface Room {
   code: string;
   hostId: string;
   players: ServerPlayer[];
-  spectators: Set<string>;
+  /** Socket id → server-owned display identity (clients never supply this in chat). */
+  spectators: Map<string, SpectatorInfo>;
+  chat: ChatMessage[];
   started: boolean;
   houseRules: HouseRules;
   state: GameState | null;
@@ -102,6 +115,17 @@ let playerSeq = 0;
 
 const newToken = (): string => randomBytes(16).toString('hex');
 
+/** Drop C0/C1 control characters (newlines and tabs included) instead of storing them. */
+function stripControl(value: unknown): string {
+  let out = '';
+  for (const ch of String(value ?? '')) {
+    const code = ch.charCodeAt(0);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) continue;
+    out += ch;
+  }
+  return out;
+}
+
 function newCode(): string {
   for (;;) {
     let code = '';
@@ -117,6 +141,13 @@ const SEAT_COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a7
 function nextColor(room: Room): string {
   const used = new Set(room.players.map((p) => p.color));
   return SEAT_COLORS.find((c) => !used.has(c)) ?? SEAT_COLORS[room.players.length % SEAT_COLORS.length];
+}
+
+/** Stable display color for a spectator, drawn from the named palette. */
+function spectatorColor(name: string): string {
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return SEAT_COLORS[hash % SEAT_COLORS.length];
 }
 
 /**
@@ -190,7 +221,13 @@ function lobbyOf(room: Room): LobbySnapshot {
 }
 
 function snapshot(room: Room): RoomSnapshot {
-  return { lobby: lobbyOf(room), state: room.state, events: room.events, version: room.version };
+  return {
+    lobby: lobbyOf(room),
+    state: room.state,
+    events: room.events,
+    chat: room.chat,
+    version: room.version,
+  };
 }
 
 function broadcast(room: Room): void {
@@ -212,6 +249,8 @@ function cleanupRoom(room: Room): void {
   if (room.botTimer) clearTimeout(room.botTimer);
   if (room.auctionTimer) clearTimeout(room.auctionTimer);
   for (const p of room.players) clearAway(room, p);
+  room.chat = [];
+  room.spectators.clear();
   rooms.delete(room.code);
 }
 
@@ -440,6 +479,7 @@ io.on('connection', (socket) => {
 
   const data = socket.data as SocketData;
   let lastReactionAt = 0;
+  const chatTimes: number[] = [];
 
   const roomOf = (): Room | undefined => (data.code ? rooms.get(data.code) : undefined);
   const meOf = (room: Room): ServerPlayer | undefined => room.players.find((p) => p.id === data.playerId);
@@ -453,7 +493,8 @@ io.on('connection', (socket) => {
       code,
       hostId: '',
       players: [],
-      spectators: new Set(),
+      spectators: new Map(),
+      chat: [],
       started: false,
       houseRules: { ...DEFAULT_HOUSE_RULES },
       state: null,
@@ -576,10 +617,11 @@ io.on('connection', (socket) => {
     if (room.spectators.size >= MAX_SPECTATORS && !room.spectators.has(socket.id)) {
       return fail(ack, 'Too many spectators in this room');
     }
+    const name = stripControl(payload?.name).trim().slice(0, 20) || 'Spectator';
     data.code = code;
     data.playerId = undefined;
     data.spectator = true;
-    room.spectators.add(socket.id);
+    room.spectators.set(socket.id, { name, color: spectatorColor(name) });
     touchHuman(room);
     void socket.join(code);
     ack({ ok: true, code, spectator: true });
@@ -712,6 +754,41 @@ io.on('connection', (socket) => {
       touchHuman(room);
       io.to(room.code).emit('reaction', { playerId: me?.id ?? 'spectator', emoji });
     }
+  });
+
+  socket.on('chat:send', (payload: ChatSendPayload, ack) => {
+    const room = roomOf();
+    if (!room) return fail(ack, 'Not in a room');
+    const me = meOf(room);
+    const spectator = me ? undefined : room.spectators.get(socket.id);
+    if (!me && !spectator) return fail(ack, 'Not in a room');
+
+    const text = stripControl(payload?.text).trim();
+    if (!text) return fail(ack, 'Message cannot be empty');
+    if (text.length > CHAT_MAX_LENGTH) return fail(ack, `Message is too long (${CHAT_MAX_LENGTH} characters max)`);
+
+    const now = Date.now();
+    while (chatTimes.length > 0 && now - chatTimes[0] >= CHAT_WINDOW_MS) chatTimes.shift();
+    if (chatTimes.length >= CHAT_MAX_PER_WINDOW) {
+      return fail(ack, "You're sending messages too fast");
+    }
+    chatTimes.push(now);
+
+    const message: ChatMessage = {
+      id: randomBytes(8).toString('hex'),
+      at: now,
+      // Never trust a client-sent name/color: identity comes from the server's own records.
+      senderId: me?.id ?? socket.id,
+      name: me?.name ?? spectator!.name,
+      color: me?.color ?? spectator!.color,
+      role: me ? 'player' : 'spectator',
+      text,
+    };
+    room.chat.push(message);
+    if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+    touchHuman(room);
+    io.to(room.code).emit('chat:message', message);
+    ack({ ok: true });
   });
 
   socket.on('room:leave', () => {

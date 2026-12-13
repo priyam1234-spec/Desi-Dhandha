@@ -5,11 +5,32 @@ import type { FeedEntry } from '../ui/eventText.ts';
 import { describeEvent } from '../ui/eventText.ts';
 import { canSendReaction, playSoundCue } from '../utils/soundEffects.ts';
 import { DESI_TOKENS } from '../data/boardData.ts';
-import type { Ack, LobbySnapshot, RoomSnapshot } from './protocol.ts';
+import type { Ack, ChatMessage, LobbySnapshot, RoomSnapshot } from './protocol.ts';
 import { socket } from './socket.ts';
 
 const MAX_FEED = 80;
+const MAX_CHAT = 50;
 const SESSION_KEY = 'dd-session';
+const MUTED_KEY = 'dd-muted';
+
+function loadMutedSenders(): Set<string> {
+  try {
+    const raw = localStorage.getItem(MUTED_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((id): id is string => typeof id === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Merge two chat lists by id, newest last, capped like the server history. */
+function mergeChat(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>();
+  for (const message of current) byId.set(message.id, message);
+  for (const message of incoming) byId.set(message.id, message);
+  return [...byId.values()].sort((a, b) => a.at - b.at).slice(-MAX_CHAT);
+}
 
 export interface SavedSession {
   code: string;
@@ -74,14 +95,46 @@ export function useOnlineGame() {
   const [role, setRole] = useState<'player' | 'spectator' | null>(null);
   const [tokenNotice, setTokenNotice] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<boolean>(() => readSession() !== null);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [unreadChat, setUnreadChat] = useState(0);
+  const [mutedSenders, setMutedSenders] = useState<Set<string>>(loadMutedSenders);
+  const [chatRateLimited, setChatRateLimited] = useState(false);
   const versionRef = useRef(-1);
   const feedIdRef = useRef(0);
   const sessionRef = useRef<SavedSession | null>(readSession());
+  const chatVisibleRef = useRef(false);
+  const selfChatIdRef = useRef<string | null>(null);
+  const chatRateTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    selfChatIdRef.current = playerId ?? (role === 'spectator' ? socket.id ?? null : null);
+  }, [playerId, role]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MUTED_KEY, JSON.stringify([...mutedSenders]));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [mutedSenders]);
+
+  useEffect(
+    () => () => {
+      if (chatRateTimer.current !== null) window.clearTimeout(chatRateTimer.current);
+    },
+    [],
+  );
 
   const resetFeed = useCallback(() => {
     versionRef.current = -1;
     feedIdRef.current = 0;
     setFeed([]);
+  }, []);
+
+  const resetChat = useCallback(() => {
+    setChat([]);
+    setUnreadChat(0);
+    chatVisibleRef.current = false;
   }, []);
 
   const persist = useCallback((s: SavedSession) => {
@@ -146,6 +199,7 @@ export function useOnlineGame() {
       setLobby(snap.lobby);
       setState(snap.state);
       setRestoring(false);
+      if (snap.chat) setChat((old) => mergeChat(old, snap.chat));
       if (snap.state && snap.version !== versionRef.current) {
         versionRef.current = snap.version;
         const entries: FeedEntry[] = [];
@@ -158,6 +212,12 @@ export function useOnlineGame() {
       }
     };
     const onError = (msg: string) => setError(msg);
+    const onChatMessage = (message: ChatMessage) => {
+      setChat((old) => mergeChat(old, [message]));
+      if (message.senderId !== selfChatIdRef.current && !chatVisibleRef.current) {
+        setUnreadChat((n) => n + 1);
+      }
+    };
     const onReaction = (payload: { playerId: string; emoji: string }) => {
       const id = Date.now() + Math.random();
       setReactions((old) => [...old, { id, ...payload }].slice(-8));
@@ -173,6 +233,7 @@ export function useOnlineGame() {
     socket.on('disconnect', onDisconnect);
     socket.on('room:snapshot', onSnapshot);
     socket.on('room:error', onError);
+    socket.on('chat:message', onChatMessage);
     socket.on('reaction', onReaction);
     socket.on('room:kicked', onKicked);
     if (!socket.connected) socket.connect();
@@ -183,6 +244,7 @@ export function useOnlineGame() {
       socket.off('disconnect', onDisconnect);
       socket.off('room:snapshot', onSnapshot);
       socket.off('room:error', onError);
+      socket.off('chat:message', onChatMessage);
       socket.off('reaction', onReaction);
       socket.off('room:kicked', onKicked);
     };
@@ -272,6 +334,40 @@ export function useOnlineGame() {
     socket.emit('reaction', { emoji });
   }, []);
 
+  const sendChat = useCallback(async (text: string): Promise<boolean> => {
+    const code = sessionRef.current?.code ?? '';
+    const res = await emitAck('chat:send', { code, text });
+    if (!res.ok && res.error === "You're sending messages too fast") {
+      setChatRateLimited(true);
+      if (chatRateTimer.current !== null) window.clearTimeout(chatRateTimer.current);
+      chatRateTimer.current = window.setTimeout(() => setChatRateLimited(false), 10_000);
+    }
+    return res.ok;
+  }, []);
+
+  const setChatVisible = useCallback((visible: boolean) => {
+    chatVisibleRef.current = visible;
+    if (visible) setUnreadChat(0);
+  }, []);
+
+  const muteSender = useCallback((id: string) => {
+    setMutedSenders((old) => {
+      if (old.has(id)) return old;
+      const next = new Set(old);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
+  const unmuteSender = useCallback((id: string) => {
+    setMutedSenders((old) => {
+      if (!old.has(id)) return old;
+      const next = new Set(old);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
   const leave = useCallback(() => {
     socket.emit('room:leave');
     sessionRef.current = null;
@@ -283,8 +379,14 @@ export function useOnlineGame() {
     setTokenNotice(null);
     setRestoring(false);
     setFeed([]);
+    resetChat();
+    setChatRateLimited(false);
+    if (chatRateTimer.current !== null) {
+      window.clearTimeout(chatRateTimer.current);
+      chatRateTimer.current = null;
+    }
     versionRef.current = -1;
-  }, []);
+  }, [resetChat]);
 
   const spectate = async (code: string, name?: string) => {
     const res = await emitAck('room:spectate', { code, name });
@@ -302,6 +404,7 @@ export function useOnlineGame() {
   };
 
   const snapAt = Date.now();
+  const selfChatId = playerId ?? (role === 'spectator' ? socket.id ?? null : null);
 
   return {
     connected,
@@ -313,6 +416,15 @@ export function useOnlineGame() {
     role,
     tokenNotice,
     reactions,
+    chat,
+    selfChatId,
+    unreadChat,
+    chatRateLimited,
+    mutedSenders,
+    sendChat,
+    setChatVisible,
+    muteSender,
+    unmuteSender,
     createRoom,
     joinRoom,
     addBot,

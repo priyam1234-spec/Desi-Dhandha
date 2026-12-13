@@ -26,12 +26,29 @@ export interface LobbySnapshot {
   spectators: number;
 }
 
+export interface ChatMessage {
+  id: string;
+  at: number;
+  senderId: string;
+  name: string;
+  color: string;
+  role: 'player' | 'spectator';
+  text: string;
+}
+
 export interface RoomSnapshot {
   lobby: LobbySnapshot;
   state: GameState | null;
   events: GameEvent[];
+  /** Recent chat history (newest last, at most 50) so rejoins and spectators see context. */
+  chat: ChatMessage[];
   /** Increments on every applied action; clients use it to avoid duplicating feed entries. */
   version: number;
+}
+
+export interface ChatSendPayload {
+  code: string;
+  text: string;
 }
 
 export interface Ack {
@@ -91,6 +108,7 @@ export interface ServerToClientEvents {
   'room:error': (message: string) => void;
   'room:kicked': (payload: KickedPayload) => void;
   reaction: (payload: { playerId: string; emoji: string }) => void;
+  'chat:message': (message: ChatMessage) => void;
 }
 
 export interface ClientToServerEvents {
@@ -106,4 +124,5 @@ export interface ClientToServerEvents {
   'room:start': (ack: (res: Ack) => void) => void;
   action: (action: Action) => void;
   reaction: (payload: { emoji: string }) => void;
+  'chat:send': (payload: ChatSendPayload, ack: (res: Ack) => void) => void;
 }

@@ -84,6 +84,16 @@ function OnlineMode({ onBack }: { onBack: () => void }) {
         }}
         reactions={online.reactions}
         onReact={online.react}
+        chat={online.chat}
+        selfChatId={online.selfChatId}
+        mutedChatSenders={online.mutedSenders}
+        chatUnread={online.unreadChat}
+        chatConnected={online.connected}
+        chatRateLimited={online.chatRateLimited}
+        onSendChat={online.sendChat}
+        onMuteChat={online.muteSender}
+        onUnmuteChat={online.unmuteSender}
+        onChatVisibilityChange={online.setChatVisible}
       />
     );
   }
