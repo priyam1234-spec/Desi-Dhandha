@@ -10,12 +10,21 @@ import { Home } from './ui/Home.tsx';
 import { useLocalGame } from './ui/useLocalGame.ts';
 import { loadSession, useOnlineGame } from './net/useOnlineGame.ts';
 import { loadMutePreference, playSound, unlockAudio } from './utils/soundEffects.ts';
+import { trackEvent } from './utils/analytics.ts';
 import { initialScreenForSearch } from './utils/roomCode.ts';
 
 type Screen = 'menu' | 'local-setup' | 'local-game' | 'online';
 
 function LocalGame({ config, onExit, fixtureState }: { config: LocalConfig; onExit: () => void; fixtureState?: GameState }) {
   const { state, feed, events, eventBatchId, error, dispatch, thinking } = useLocalGame(config, onExit, fixtureState);
+
+  useEffect(() => {
+    if (fixtureState) return;
+    trackEvent('local_game_started', {
+      players: config.seats.length,
+      bots: config.seats.filter((seat) => seat.isBot).length,
+    });
+  }, [config, fixtureState]);
   const currentId = state.players[state.currentIdx].id;
   const debtorId = state.phase.kind === 'DEBT' ? state.debtQueue[0]?.debtorId : undefined;
   const viewerId = debtorId ?? currentId;

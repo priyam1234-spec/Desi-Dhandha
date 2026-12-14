@@ -4,6 +4,7 @@ import { DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.
 import { getLegalActions } from '../engine/legal.ts';
 import type { Action, GameEvent, GameState, PlayerId } from '../engine/types.ts';
 import { isMuted, playSound, queueSound, setMuted } from '../utils/soundEffects.ts';
+import { trackEvent } from '../utils/analytics.ts';
 import { roomCodeFromLocation } from '../utils/roomCode.ts';
 import { ActivityFeed, TONE } from './ActivityFeed.tsx';
 import { ActionBar } from './ActionBar.tsx';
@@ -238,6 +239,7 @@ export function GameScreen({
       setView3D(next);
       saveView3DPreference(next);
       setViewNotice(null);
+      trackEvent('view_mode_changed', { mode: next ? '3d' : '2d' });
     },
     [],
   );
@@ -246,6 +248,7 @@ export function GameScreen({
     setView3D(false);
     saveView3DPreference(false);
     setViewNotice('3D view stopped (graphics context lost) — switched back to 2D.');
+    trackEvent('view_mode_changed', { mode: '2d' });
   }, []);
   const [muted, setMutedState] = useState(isMuted());
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
@@ -260,6 +263,7 @@ export function GameScreen({
   const lockRef = useRef(false);
   const unlockTimer = useRef<number | null>(null);
   const baseTitle = useRef(document.title);
+  const gameFinishedRef = useRef(false);
 
   useEffect(() => {
     const card = [...feed].reverse().find((entry) => entry.card);
@@ -380,6 +384,17 @@ export function GameScreen({
   const rollKey = `${state.turnNumber}-${state.currentIdx}-${state.turn.doubles}-${JSON.stringify(state.turn.lastDice)}`;
   const diceKey = diceKeyFor(state);
   const winner = phase.kind === 'GAME_OVER' ? state.players.find((p) => p.id === phase.winnerId) : null;
+
+  const gameMode: 'local' | 'online' = chat !== undefined ? 'online' : 'local';
+  useEffect(() => {
+    if (phase.kind !== 'GAME_OVER') {
+      gameFinishedRef.current = false;
+      return;
+    }
+    if (gameFinishedRef.current) return;
+    gameFinishedRef.current = true;
+    trackEvent('game_finished', { turns: state.turnNumber, mode: gameMode });
+  }, [phase.kind, state.turnNumber, gameMode]);
   const selectedTile = selectedTileId !== null ? getTile(selectedTileId) : null;
 
   const hud = spectator ? (

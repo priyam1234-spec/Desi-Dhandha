@@ -354,7 +354,9 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
     setCodeError(null);
     setPending('join');
     try {
-      const result = await online.joinRoom(joinCode, name.trim() || 'Player', tokenId, COLORS[0]);
+      const urlCode = roomCodeFromLocation();
+      const via = urlCode && urlCode === joinCode ? 'link' : 'code';
+      const result = await online.joinRoom(joinCode, name.trim() || 'Player', tokenId, COLORS[0], via);
       if (!result.ok) {
         setCodeError(result.error ?? 'Could not join room');
         online.clearError();

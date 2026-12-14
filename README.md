@@ -20,6 +20,19 @@ Note: WhatsApp and other apps cache link previews aggressively. If you change th
 
 - `?dice=3,3` forces the **displayed** 3D dice values (e.g. `?fixture=polish&dice=3,3` settles on double 3s). Dev/preview only: it works in `npm run dev` and in a localhost `vite preview`, and is ignored on deployed production hosts. It changes only what the 3D dice show — never engine state, token movement, or rent. Invalid values (outside 1–6) are ignored.
 
+## Analytics
+
+The production build sends a small set of privacy-friendly custom events via Vercel Analytics (`src/utils/analytics.ts`). Nothing is sent in dev builds or tests, and no personal data is collected — no names, room codes, or chat text are ever included; only counts and coarse enum values:
+
+- `local_game_started` `{ players, bots }`
+- `online_room_created`
+- `online_room_joined` `{ via: 'code' | 'link' | 'spectate' }`
+- `online_game_started` `{ players, bots }`
+- `invite_opened`
+- `invite_shared` `{ method: 'share' | 'whatsapp' | 'copy' }`
+- `view_mode_changed` `{ mode: '2d' | '3d' }`
+- `game_finished` `{ turns, mode: 'local' | 'online' }`
+
 ## Author
 
 Made by [Priyam](https://www.instagram.com/priyam_7.exe/) · [GitHub](https://github.com/priyam1234-spec)

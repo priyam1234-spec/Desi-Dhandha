@@ -4,6 +4,7 @@ import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import type { FeedEntry } from '../ui/eventText.ts';
 import { describeEvent } from '../ui/eventText.ts';
 import { canSendReaction, playSoundCue } from '../utils/soundEffects.ts';
+import { trackEvent } from '../utils/analytics.ts';
 import { DESI_TOKENS } from '../data/boardData.ts';
 import type { Ack, ChatMessage, LobbySnapshot, RoomSnapshot } from './protocol.ts';
 import { socket } from './socket.ts';
@@ -104,6 +105,7 @@ export function useOnlineGame() {
   const versionRef = useRef(-1);
   const feedIdRef = useRef(0);
   const sessionRef = useRef<SavedSession | null>(readSession());
+  const lobbyRef = useRef<LobbySnapshot | null>(null);
   const chatVisibleRef = useRef(false);
   const selfChatIdRef = useRef<string | null>(null);
   const chatRateTimer = useRef<number | null>(null);
@@ -199,6 +201,7 @@ export function useOnlineGame() {
     const onDisconnect = () => setConnected(false);
     const onSnapshot = (snap: RoomSnapshot) => {
       setLobby(snap.lobby);
+      lobbyRef.current = snap.lobby;
       setState(snap.state);
       setRestoring(false);
       if (snap.chat) setChat((old) => mergeChat(old, snap.chat));
@@ -269,12 +272,13 @@ export function useOnlineGame() {
         token: res.token,
       });
       resetFeed();
+      trackEvent('online_room_created');
     }
     if (!res.ok) setError(res.error ?? 'Could not create room');
     return res;
   }, [noteTokenSwap, persist, resetFeed]);
 
-  const joinRoom = useCallback(async (code: string, name: string, tokenId: string, color: string) => {
+  const joinRoom = useCallback(async (code: string, name: string, tokenId: string, color: string, via: 'code' | 'link' = 'code') => {
     const res = await emitAck('room:join', { code, name, tokenId, color });
     noteTokenSwap(res);
     if (res.ok && res.playerId) {
@@ -290,6 +294,7 @@ export function useOnlineGame() {
         token: res.token,
       });
       resetFeed();
+      trackEvent('online_room_joined', { via });
     }
     if (!res.ok) setError(res.error ?? 'Could not join room');
     return res;
@@ -325,6 +330,13 @@ export function useOnlineGame() {
   const start = useCallback(async () => {
     const res = await emitAck('room:start', {});
     if (!res.ok) setError(res.error ?? 'Could not start');
+    if (res.ok) {
+      const players = lobbyRef.current?.players ?? [];
+      trackEvent('online_game_started', {
+        players: players.length,
+        bots: players.filter((player) => player.isBot).length,
+      });
+    }
     return res;
   }, []);
 
@@ -374,6 +386,7 @@ export function useOnlineGame() {
   const leave = useCallback(() => {
     socket.emit('room:leave');
     sessionRef.current = null;
+    lobbyRef.current = null;
     saveSession(null);
     setLobby(null);
     setState(null);
@@ -396,6 +409,7 @@ export function useOnlineGame() {
     if (!res.ok) throw new Error(res.error ?? 'Could not spectate');
     setRole('spectator');
     persist({ code: res.code ?? code, name: name ?? '', role: 'spectator', tokenId: '' });
+    trackEvent('online_room_joined', { via: 'spectate' });
   };
 
   const cancelRestore = () => {

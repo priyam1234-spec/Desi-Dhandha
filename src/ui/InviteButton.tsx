@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from './Modal.tsx';
+import { trackEvent } from '../utils/analytics.ts';
 
 const COPIED_MS = 1500;
 
@@ -132,6 +133,7 @@ export function InviteButton({
   const copyLink = async () => {
     const ok = await copyText(link);
     if (!ok) return;
+    trackEvent('invite_shared', { method: 'copy' });
     setLinkCopied(true);
     if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
     copiedTimer.current = window.setTimeout(() => setLinkCopied(false), COPIED_MS);
@@ -148,6 +150,7 @@ export function InviteButton({
         text: `Join my Desi Dhandha room: ${code}`,
         url: link,
       });
+      trackEvent('invite_shared', { method: 'share' });
       close();
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) void copyLink();
@@ -166,7 +169,10 @@ export function InviteButton({
         className={triggerClass}
         aria-haspopup="dialog"
         aria-label={variant === 'header' ? 'Invite friends' : undefined}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          trackEvent('invite_opened');
+          setOpen(true);
+        }}
       >
         <ShareIcon />
         {variant === 'primary' || variant === 'link' ? (
@@ -202,6 +208,7 @@ export function InviteButton({
               href={buildWhatsAppUrl(code, link)}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackEvent('invite_shared', { method: 'whatsapp' })}
             >
               <ChatIcon />
               WhatsApp
