@@ -16,25 +16,26 @@ export function Home({ onLocal, onOnline }: { onLocal: () => void; onOnline: () 
 
   return (
     <div className="relative flex min-h-[100dvh] w-full select-none flex-col overflow-x-clip">
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-8 text-center sm:px-6 sm:py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 pb-8 pt-12 text-center sm:px-6 sm:pb-10 sm:pt-16">
         <div className="home-enter w-full min-w-0 max-w-md">
-          <div className="signboard mx-auto w-full max-w-[22rem] px-5 py-5 sm:max-w-md sm:px-8 sm:py-7">
-            <span aria-hidden="true" className="signboard-rivet left-3" />
-            <span aria-hidden="true" className="signboard-rivet right-3" />
+          <div className="signboard-hang mx-auto w-full max-w-[22rem] sm:max-w-md">
+            <span aria-hidden="true" className="signboard-chain left-[16%]" />
+            <span aria-hidden="true" className="signboard-chain right-[16%]" />
 
-            <div className="flex items-center justify-center gap-3">
-              <span aria-hidden="true" className="h-px w-7 bg-gold/40" />
-              <p className="text-[10px] font-bold uppercase tracking-[0.32em] text-gold/90">Chaos Edition</p>
-              <span aria-hidden="true" className="h-px w-7 bg-gold/40" />
+            <div className="signboard w-full py-5 sm:py-7">
+              <span aria-hidden="true" className="signboard-rivet left-3" />
+              <span aria-hidden="true" className="signboard-rivet right-3" />
+
+              <div className="flex items-center justify-center gap-3">
+                <span aria-hidden="true" className="h-px w-7 bg-gold/40" />
+                <p className="text-[10px] font-bold uppercase tracking-[0.32em] text-gold/90">Chaos Edition</p>
+                <span aria-hidden="true" className="h-px w-7 bg-gold/40" />
+              </div>
+
+              <div className="flex h-14 items-center justify-center sm:h-[4.5rem]">
+                <h1 className="signboard-title whitespace-nowrap leading-none">Desi Dhandha</h1>
+              </div>
             </div>
-
-            <div className="flex h-14 items-center justify-center sm:h-[4.5rem]">
-              <h1 className="signboard-title whitespace-nowrap text-[clamp(1.75rem,7.5vw,4.1rem)] leading-none">
-                Desi Dhandha
-              </h1>
-            </div>
-
-            <p className="mt-2 text-[10px] font-bold uppercase tracking-[0.28em] text-ink/60">Buy · Build · Bankrupt</p>
           </div>
         </div>
 

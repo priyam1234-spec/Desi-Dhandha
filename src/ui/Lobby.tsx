@@ -129,48 +129,40 @@ function SeatCard({
   const token = DESI_TOKENS.find((item) => item.id === seat.tokenId);
   const canRemove = seats.length > 2;
   const typeValue = seat.isBot ? seat.level : 'HUMAN';
+  const labelClass = 'block text-[11px] font-semibold text-ink/60 lg:sr-only';
+  const fieldClass =
+    'mt-1 min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-black/35 px-2 text-[11px] text-ink sm:px-2.5 sm:text-sm';
 
   return (
-    <div className="rounded-xl border border-white/10 bg-black/25 p-3">
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden="true"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-2xl"
-        >
-          {token?.emoji ?? '?'}
-        </span>
-        <div className="min-w-0 flex-1">
-          <label htmlFor={`seat-name-${seat.id}`} className="block text-[10px] font-bold uppercase tracking-[0.18em] text-ink/55">
-            Name
-          </label>
-          <input
-            id={`seat-name-${seat.id}`}
-            value={seat.name}
-            onChange={(event) => onUpdate({ name: event.target.value })}
-            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-black/35 px-3 text-sm text-ink"
-            maxLength={20}
-          />
-          <p className="mt-1 truncate text-[11px] italic text-ink/55">{token?.tagline}</p>
-        </div>
-        <button
-          type="button"
-          className="btn-ghost h-11 w-11 shrink-0 !rounded-full !p-0 text-lg leading-none"
-          onClick={onRemove}
-          disabled={!canRemove}
-          aria-label={`Remove ${seat.name || `player ${index + 1}`}`}
-          title={canRemove ? `Remove ${seat.name || `player ${index + 1}`}` : 'Keep at least 2 players'}
-        >
-          ×
-        </button>
+    <div className="seat-card rounded-xl border border-white/10 bg-black/25 p-3 lg:p-2">
+      <span
+        aria-hidden="true"
+        className="seat-avatar flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-2xl"
+      >
+        {token?.emoji ?? '?'}
+      </span>
+
+      <div className="seat-name min-w-0">
+        <label htmlFor={`seat-name-${seat.id}`} className={labelClass}>
+          Name
+        </label>
+        <input
+          id={`seat-name-${seat.id}`}
+          value={seat.name}
+          onChange={(event) => onUpdate({ name: event.target.value })}
+          className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-black/35 px-2.5 text-sm text-ink"
+          maxLength={20}
+        />
+        <p className="mt-1 truncate text-[11px] italic text-ink/55 lg:hidden">{token?.tagline}</p>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <label className="block">
-          <span className="block text-[10px] font-bold uppercase tracking-[0.16em] text-ink/55">Token</span>
+      <div className="seat-fields">
+        <label className="seat-field-token block min-w-0">
+          <span className={labelClass}>Token</span>
           <select
             value={seat.tokenId}
             onChange={(event) => onUpdate({ tokenId: event.target.value })}
-            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-black/35 px-3 text-sm text-ink"
+            className={fieldClass}
             aria-label={`Token for ${seat.name || `player ${index + 1}`}`}
           >
             {DESI_TOKENS.map((item) => (
@@ -179,19 +171,19 @@ function SeatCard({
                 value={item.id}
                 disabled={seats.some((other, otherIndex) => otherIndex !== index && other.tokenId === item.id)}
               >
-                {item.emoji} {item.name}
+                {item.name}
               </option>
             ))}
           </select>
         </label>
 
-        <div>
-          <label htmlFor={`seat-color-${seat.id}`} className="block text-[10px] font-bold uppercase tracking-[0.16em] text-ink/55">
-            Colour
+        <div className="seat-field-color min-w-0">
+          <label htmlFor={`seat-color-${seat.id}`} className={labelClass}>
+            Color
           </label>
-          <div className="mt-1 flex items-center gap-2">
+          <div className="mt-1 flex items-center gap-1">
             <span
-              className="h-5 w-5 shrink-0 rounded-full border border-white/30"
+              className="h-4 w-4 shrink-0 rounded-full border border-white/30 lg:h-5 lg:w-5"
               style={{ background: seat.color }}
               role="img"
               aria-label={colorLabel(seat.color)}
@@ -201,9 +193,9 @@ function SeatCard({
               id={`seat-color-${seat.id}`}
               value={seat.color}
               onChange={(event) => onUpdate({ color: event.target.value })}
-              className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/15 bg-black/35 px-3 text-sm text-ink"
-              title={`Colour: ${colorLabel(seat.color)}`}
-              aria-label={`Colour for ${seat.name || `player ${index + 1}`}`}
+              className={`${fieldClass} flex-1`}
+              title={`Color: ${colorLabel(seat.color)}`}
+              aria-label={`Color for ${seat.name || `player ${index + 1}`}`}
             >
               {COLORS.map((color) => (
                 <option
@@ -218,8 +210,8 @@ function SeatCard({
           </div>
         </div>
 
-        <label className="block">
-          <span className="block text-[10px] font-bold uppercase tracking-[0.16em] text-ink/55">Type</span>
+        <label className="seat-field-type block min-w-0">
+          <span className={labelClass}>Type</span>
           <select
             value={typeValue}
             onChange={(event) => {
@@ -227,18 +219,43 @@ function SeatCard({
               if (value === 'HUMAN') onUpdate({ isBot: false });
               else onUpdate({ isBot: true, level: value as BotLevel });
             }}
-            className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-black/35 px-3 text-sm text-ink"
+            className={fieldClass}
             aria-label={`Type for ${seat.name || `player ${index + 1}`}`}
           >
             <option value="HUMAN">Human</option>
             {BOT_LEVELS.map((level) => (
               <option key={level} value={level}>
-                Bot · {botLabel(level)}
+                {botLabel(level)}
               </option>
             ))}
           </select>
         </label>
       </div>
+
+      <button
+        type="button"
+        className="seat-remove btn-ghost h-11 w-11 shrink-0 !rounded-full !p-0"
+        onClick={onRemove}
+        disabled={!canRemove}
+        aria-label={`Remove ${seat.name || `player ${index + 1}`}`}
+        title={canRemove ? `Remove ${seat.name || `player ${index + 1}`}` : 'Keep at least 2 players'}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="h-5 w-5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M3 6h18" />
+          <path d="M8 6V4h8v2" />
+          <path d="M19 6l-1 14H6L5 6" />
+          <path d="M10 11v5M14 11v5" />
+        </svg>
+      </button>
     </div>
   );
 }
@@ -303,28 +320,62 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
   const rulesSummary =
     changedRules === 0 ? 'Standard table rules' : `${changedRules} custom rule${changedRules === 1 ? '' : 's'}`;
 
+  const startGame = () => {
+    if (!canStart) return;
+    onStart({
+      seats,
+      houseRules: {
+        requireFullSetForBuilding,
+        oneBuildPerTurn,
+        evenBuilding,
+        sellRefundPct,
+        startingCash,
+        freeParkingJackpot: DEFAULT_HOUSE_RULES.freeParkingJackpot,
+        tradingAnytime,
+      },
+    });
+  };
+
   return (
     <div className="relative min-h-[100dvh] w-full overflow-x-clip">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
-        <header className="panel p-4 sm:p-5">
-          <button type="button" className="btn-ghost min-h-11 px-3" onClick={onBack}>
-            ← Back
-          </button>
-          <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-gold/90">Local table</p>
-              <h1 className="mt-1 font-signboard text-2xl leading-tight text-cream sm:text-3xl">Set up your table</h1>
-              <p className="mt-1 max-w-xl text-sm leading-6 text-ink/70">
-                Pick seats, tokens and table rules before you roll.
-              </p>
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-4 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-6">
+        <header className="panel p-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={onBack}>
+              ← Back
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-ink/60">Local table</p>
+              <h1 className="mt-0.5 font-signboard text-2xl leading-tight text-cream sm:text-3xl">Set up your table</h1>
             </div>
-            <span className="chip border border-gold/30 bg-gold/10 text-gold">
-              {seats.length}/{SEAT_LIMIT} players
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="chip border border-gold/30 bg-gold/10 text-gold">
+                {seats.length}/{SEAT_LIMIT} players
+              </span>
+              <div className="hidden items-center gap-2 lg:flex">
+                {startReason ? (
+                  <p id="start-reason-header" role="status" className="max-w-48 text-right text-xs leading-5 text-ink/75">
+                    {startReason}
+                  </p>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn-primary min-h-11 px-5 text-sm"
+                  disabled={!canStart}
+                  aria-describedby={startReason ? 'start-reason-header' : undefined}
+                  onClick={startGame}
+                >
+                  Start game
+                </button>
+              </div>
+            </div>
           </div>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-ink/70">
+            Pick seats, tokens and table rules before you roll.
+          </p>
         </header>
 
-        <section className="panel p-4 sm:p-5">
+        <section className="panel p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-ink">Players</h2>
@@ -332,7 +383,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
             </div>
           </div>
 
-          <div className="mt-4 space-y-3">
+          <div className="mt-3 space-y-2">
             {seats.map((seat, index) => (
               <SeatCard
                 key={seat.id}
@@ -391,7 +442,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
             <div id="house-rules" className="border-t border-white/10 px-4 py-4 sm:px-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <RuleSwitch
-                  label="Require full colour set"
+                  label="Require full color set"
                   description="On: only build after completing a set. Off: build on any owned city."
                   checked={requireFullSetForBuilding}
                   onChange={setRequireFullSetForBuilding}
@@ -443,38 +494,24 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
           )}
         </section>
 
-        <footer className="flex flex-col-reverse gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <p className="text-xs leading-5 text-ink/65">Seats and house rules apply to this local game only.</p>
-          <div className="sm:text-right">
+        <div className="sticky bottom-0 z-20 -mx-4 border-t border-white/10 bg-feltdark/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:hidden">
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-2">
             {startReason ? (
-              <p id="start-reason" role="status" className="mb-2 text-xs leading-5 text-ink/75">
+              <p id="start-reason-sticky" role="status" className="text-center text-xs leading-5 text-ink/75">
                 {startReason}
               </p>
             ) : null}
             <button
               type="button"
-              className="btn-primary min-h-12 w-full px-8 py-3 text-base sm:w-auto"
+              className="btn-primary min-h-12 w-full text-base"
               disabled={!canStart}
-              aria-describedby={startReason ? 'start-reason' : undefined}
-              onClick={() =>
-                onStart({
-                  seats,
-                  houseRules: {
-                    requireFullSetForBuilding,
-                    oneBuildPerTurn,
-                    evenBuilding,
-                    sellRefundPct,
-                    startingCash,
-                    freeParkingJackpot: DEFAULT_HOUSE_RULES.freeParkingJackpot,
-                    tradingAnytime,
-                  },
-                })
-              }
+              aria-describedby={startReason ? 'start-reason-sticky' : undefined}
+              onClick={startGame}
             >
               Start game
             </button>
           </div>
-        </footer>
+        </div>
       </div>
     </div>
   );
