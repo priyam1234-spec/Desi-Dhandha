@@ -16,7 +16,7 @@ The engine takes a `HouseRules` object at game start. Defaults:
 | `maxBuildsPerTurn` | `1` | Custom rule: a player may place at most this many houses or hotels per turn; `null` = unlimited (build as many as cash/supply allow). Replaces the old `oneBuildPerTurn` boolean (`true` → `1`, `false` → `null`); saved/lobby data with the legacy key is migrated automatically. |
 | `evenBuilding` | `true` | Standard rule: build and sell evenly across a complete set. `false` = custom rule: build/sell on any owned property, in any order. |
 | `sellRefundPct` | `50` | Buildings sell back at 50% of `houseCost` (configurable, e.g. 80%). |
-| `freeParkingJackpot` | `false` | ⚙️ **Not yet implemented** (parsed/stored only; Free Parking pays nothing). When implemented: Free Parking does nothing. `true` = taxes and bank fees fill a pot, paid out to whoever lands there. |
+| `freeParkingJackpot` | `false` | ⚙️ **Not yet implemented** (parsed/stored only; Chai Tapri pays nothing). When implemented: Chai Tapri does nothing. `true` = taxes and bank fees fill a pot, paid out to whoever lands there. |
 | `tradingAnytime` | `false` | Trades can only be proposed by the player whose turn it is (see §7). `true` = any time. |
 | `turnTimerSec` | `0` | ⚙️ **Not yet implemented** (parsed/stored only; the server ignores it). `0` = off. Otherwise an AFK player's turn is auto-played by a bot after this many seconds. |
 | `startingCash` | `1500` | |
@@ -30,31 +30,31 @@ The server validates every lobby rules patch: unknown keys and out-of-range/wron
 
 ## 1. Setup & economy
 
-- Each player starts with **M1500**. GO salary **M200**, collected when **passing or landing** on GO — never when sent to Jail, and never when moving **backwards**.
+- Each player starts with **M1500**. GO salary **M200**, collected when **passing or landing** on GO — never when sent to Thana, and never when moving **backwards**.
 - Turn order: everyone rolls two dice; highest total goes first, then clockwise. ⚙️ Ties re-roll among the tied players only.
 - Money is conserved: the only sources and sinks are the Bank (salary, taxes, card amounts, building purchases and sales, mortgages, auctions won). The test suite asserts this invariant.
 
-## 2. Turn flow, dice & jail
+## 2. Turn flow, dice & thana
 
 1. Roll two dice, move, resolve the tile.
-2. **Doubles** grant another roll after the tile resolves. **3 consecutive doubles** send the player straight to Jail without resolving the tile and without collecting GO.
-3. Landing on **Go To Jail**, or drawing a Jail card, sends the player to Jail and **ends the turn immediately**, even on doubles.
+2. **Doubles** grant another roll after the tile resolves. **3 consecutive doubles** send the player straight to Thana without resolving the tile and without collecting GO.
+3. Landing on **Go to Thana**, or drawing a Zamanat Card, sends the player to Thana and **ends the turn immediately**, even on doubles.
 
-### Jail
-Landing on Jail normally is *Just Visiting*. A jailed player can still collect rent, build, trade and bid in auctions. They get out by:
-- **(a) Rolling doubles** (up to 3 turns). That same doubles roll is the move: they leave Jail and move the dice total from the Jail tile. Example: rolling 1+1 moves them 2 spaces, from tile 10 to tile 12 (Electric Company), and the tile resolves normally. ⚙️ That roll does **not** also give an extra roll.
-- **(b) Playing a Get Out of Jail Free card**, or **(c) paying M50 bail**, before rolling. They then roll and move normally, and ⚙️ doubles **do** give an extra roll.
-- On the **3rd failed turn** bail is mandatory: pay M50 (or play a card) and move by the roll just made. If they can't pay, the debt flow in §8 starts.
+### Thana
+Landing on Thana normally is *Just Visiting*. A player in Thana can still collect rent, build, trade and bid in auctions. They get out by:
+- **(a) Rolling doubles** (up to 3 turns). That same doubles roll is the move: they leave Thana and move the dice total from the Thana tile. Example: rolling 1+1 moves them 2 spaces, from tile 10 to tile 12 (Electric Company), and the tile resolves normally. ⚙️ That roll does **not** also give an extra roll.
+- **(b) Playing a Zamanat Card**, or **(c) paying M50 zamanat**, before rolling. They then roll and move normally, and ⚙️ doubles **do** give an extra roll.
+- On the **3rd failed turn** zamanat is mandatory: pay M50 (or play a card) and move by the roll just made. If they can't pay, the debt flow in §8 starts.
 
 ## 3. Buying, auctions, rent
 
 - Landing on an unowned property/station/utility: **Buy** at list price, or **Pass**, which starts an **Auction**.
-- **Auction:** all non-bankrupt players (including jailed ones) may bid. ⚙️ Opens at M10, minimum raise M10, bids can't exceed the bidder's cash on hand. Ends `auctionTimerSec` after the last bid. No bids = the tile stays with the Bank, and the next player to land there can buy it again.
-- **Rent** is charged automatically. Mortgaged tiles collect nothing. Owners in Jail still collect.
+- **Auction:** all non-bankrupt players (including players in Thana) may bid. ⚙️ Opens at M10, minimum raise M10, bids can't exceed the bidder's cash on hand. Ends `auctionTimerSec` after the last bid. No bids = the tile stays with the Bank, and the next player to land there can buy it again.
+- **Rent** is charged automatically. Mortgaged tiles collect nothing. Owners in Thana still collect.
   - **Property:** the ladder on the tile. With a full colour set, none mortgaged, and **no buildings**: **2× base rent**.
   - **Railway:** M25 / M50 / M100 / M200 for 1 / 2 / 3 / 4 owned.
   - **Utility:** 4× dice total (1 owned), 10× (both).
-- **Taxes:** Income Tax M200, Luxury Tax M100, paid to the Bank (the Free Parking jackpot — when implemented, see §0 — would take them instead).
+- **Taxes:** Income Tax M200, Luxury Tax M100, paid to the Bank (the Chai Tapri jackpot — when implemented, see §0 — would take them instead).
 
 ## 4. Building
 
@@ -78,12 +78,12 @@ Requirements: own the property and it must not be mortgaged. With `requireFullSe
 ## 6. Cards
 
 - Each deck is shuffled at game start (server RNG), with a draw pile and a discard pile; when the draw pile is empty, shuffle the discards back in.
-- **Get Out of Jail Free** (one per deck) leaves the deck while held and goes to the **bottom of its deck** when played. If a player goes bankrupt, their cards go to the creditor, or back to the bottom of their decks if the creditor is the Bank.
+- **Zamanat Card** (one per deck) leaves the deck while held and goes to the **bottom of its deck** when played. If a player goes bankrupt, their cards go to the creditor, or back to the bottom of their decks if the creditor is the Bank.
 - **Placeholders:** `{player}`, `{target}` (random *other* non-bankrupt player), `{amount}`, `{houseRepairCost}`, `{hotelRepairCost}`. Never hardcode money in card text.
 - **Card actions:**
   - `MOVE_TO`: move forward to the tile. If `collectGo` is true, collect salary when the move wraps past GO or lands on it. Then resolve the tile.
   - `MOVE_TO_NEAREST`: move forward to the nearest railway/utility. Unowned → may buy (else auction). Owned by another player → `DOUBLE_RAILWAY_RENT` pays 2× the owner's normal railway rent, `TEN_TIMES_DICE` rolls and pays 10× the total. Owned by you → nothing. Wrapping past GO collects salary.
-  - `MOVE_BACK`: move back N tiles, **never collecting GO**, and **resolve the tile you land on**. From Chance at tile 7 you land on Income Tax; from tile 36 you land on Community Chest and draw again. Chains always terminate: the only card tile `MOVE_BACK` can reach is Community Chest (tile 33), and no Community Chest card moves a player onto another card tile.
+  - `MOVE_BACK`: move back N tiles, **never collecting GO**, and **resolve the tile you land on**. From Kismat at tile 7 you land on Income Tax; from tile 36 you land on Chanda and draw again. Chains always terminate: the only card tile `MOVE_BACK` can reach is Chanda (tile 33), and no Chanda card moves a player onto another card tile.
   - `COLLECT_FROM_ALL` / `PAY_TO_ALL`: each other non-bankrupt player pays or is paid. A player who can't pay enters the debt flow (§8) owing the drawer.
   - `REPAIRS`: per house and per hotel on the drawer's properties.
 - **Custom cards:** **Not yet implemented.** The data limits (`CUSTOM_CARD_LIMITS`) and engine deck-merge exist, but there is no creator UI, no server wiring, and no host-removal flow yet. When implemented: text is escaped when rendered; the host can remove any card before the game starts; custom cards are shuffled into the matching deck.
@@ -91,7 +91,7 @@ Requirements: own the property and it must not be mortgaged. With `requireFullSe
 ## 7. Trading
 
 - **Trades can only be proposed by the player whose turn it is** (`tradingAnytime: false`), so waiting players can't slow the game down. Other players can still open the opponent drawer to inspect portfolios at any time; only the **Propose Trade** button is disabled off-turn. Proposals are also blocked during an auction or while a debt is unresolved.
-- A trade can include **cash, unimproved properties, and Get Out of Jail Free cards**. A property can't be traded if *any* property in its colour group has buildings.
+- A trade can include **cash, unimproved properties, and Zamanat Cards**. A property can't be traded if *any* property in its colour group has buildings.
 - The recipient accepts, declines, or counters. A player has at most one outgoing offer at a time. ⚙️ An offer expires after 60 seconds, when the proposer's turn ends, or when the proposer or recipient goes bankrupt.
 - Execution is **atomic**: it fails entirely if either side can't cover the cash.
 - **Receiving a mortgaged property:** pay the **10% interest immediately** (rounded up, see §5) and keep it mortgaged, or pay the full unmortgage cost now to clear it.
@@ -102,8 +102,8 @@ When a player owes more cash than they have, they enter the **debt flow**: they 
 
 A player is **bankrupt** when their cash plus everything they could liquidate (buildings sold at the refund rate, plus mortgage values of all properties) can't cover the debt.
 
-- **Owed to one player:** all buildings are sold to the Bank at the refund rate and that cash joins their cash. The creditor receives all remaining cash, all properties (still mortgaged) and Jail cards. The creditor pays **only the 10% interest** on each received mortgaged property and keeps it for themselves (still mortgaged; they can unmortgage later at the normal cost). ⚙️ If they're short on cash, the unpaid interest becomes a debt to the Bank, resolved before their turn ends.
-- **Owed to the Bank:** properties return **unmortgaged** and are auctioned immediately, buildings return to the supply, and Jail cards go to the bottom of their decks.
+- **Owed to one player:** all buildings are sold to the Bank at the refund rate and that cash joins their cash. The creditor receives all remaining cash, all properties (still mortgaged) and Zamanat Cards. The creditor pays **only the 10% interest** on each received mortgaged property and keeps it for themselves (still mortgaged; they can unmortgage later at the normal cost). ⚙️ If they're short on cash, the unpaid interest becomes a debt to the Bank, resolved before their turn ends.
+- **Owed to the Bank:** properties return **unmortgaged** and are auctioned immediately, buildings return to the supply, and Zamanat Cards go to the bottom of their decks.
 - ⚙️ **Owed to several players at once** (`PAY_TO_ALL`, a pile of card payments): if cash + liquidation value covers the full total, the player must raise it and pay everyone. If not, they're bankrupt and their remaining cash is split **equally among the creditors**, with any remainder to the first creditor in turn order. Their properties and cards go to the Bank (auction).
 - **Last solvent player wins.**
 
@@ -132,10 +132,10 @@ All bots sell buildings back at the configured refund rate when raising cash, an
 
 ## 11. UI/UX requirements
 
-- **Desktop 3-column layout (stacks on mobile):** left = My HUD (cash, token, Jail cards, owned properties grouped by colour with Build / Sell / Mortgage actions); centre = 11×11 board, dice, activity feed, Title Deed preview, Owner Overlay/Heatmap toggle; right = opponent strip.
+- **Desktop 3-column layout (stacks on mobile):** left = My HUD (cash, token, Zamanat Cards, owned properties grouped by colour with Build / Sell / Mortgage actions); centre = 11×11 board, dice, activity feed, Title Deed preview, Owner Overlay/Heatmap toggle; right = opponent strip.
 - **Home Turf:** golden badge and highlight on Kolkata and Howrah Railway Station (`isHomeTurf`).
 - **Ownership display:** owner-coloured border + corner token badge, striped overlay if mortgaged. Heatmap mode tints the tile background with the owner's colour.
 - **Accessibility:** never rely on colour alone. The token badge or a letter must always show ownership, and heatmap mode adds a pattern per player. Mobile gets a pan/zoom board plus a list view.
-- **Opponent drawer:** click an opponent → all their properties, buildings, mortgages, and **Propose Trade** (enabled only on your own turn; the drawer itself opens any time) → side-by-side Trade Builder modal (properties, Jail cards, cash sliders) without leaving the board.
+- **Opponent drawer:** click an opponent → all their properties, buildings, mortgages, and **Propose Trade** (enabled only on your own turn; the drawer itself opens any time) → side-by-side Trade Builder modal (properties, Zamanat Cards, cash sliders) without leaving the board.
 - **Deed preview** shows rent ladder, `houseCost`, "Hotel = houseCost + 4 houses", mortgage value and unmortgage cost, derived from the data (never typed by hand).
 - **Sound:** `src/utils/soundEffects.ts` synthesises cues with the Web Audio API. Unlock the AudioContext on the first user click, persist mute in `localStorage`, and rate-limit the floating reaction buttons (about 1 per second per player).

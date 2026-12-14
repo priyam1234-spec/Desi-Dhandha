@@ -14,8 +14,8 @@ const STEPS = [
     text: 'Complete a color set, then add houses and hotels. More buildings mean bigger rent.',
   },
   {
-    title: 'Watch the jail',
-    text: 'Three doubles in a row send you to jail. Pay the fine or roll for a double to get out.',
+    title: 'Watch the thana',
+    text: 'Three doubles in a row send you to Thana. Pay zamanat or roll for a double to get out.',
   },
   {
     title: 'Make deals',

@@ -13,9 +13,6 @@ import { getTile } from '../data/boardData.ts';
 const DISPLAY_NAME_OVERRIDES: Readonly<Record<number, string>> = {
   1: 'Guwa\u00ADhati',
   9: 'Vado\u00ADdara',
-  2: 'Comm. Chest',
-  17: 'Comm. Chest',
-  33: 'Comm. Chest',
   3: 'Bhubanesh\u00ADwar',
   23: 'Chandi\u00ADgarh',
   27: 'Hyder\u00ADabad',
@@ -32,4 +29,18 @@ const DISPLAY_NAME_OVERRIDES: Readonly<Record<number, string>> = {
 
 export function tileDisplayName(tileId: number): string {
   return DISPLAY_NAME_OVERRIDES[tileId] ?? getTile(tileId).name;
+}
+
+/** Player-visible label for a tile's category (Kismat, Chanda, Chai Tapri…). */
+const TILE_TYPE_LABELS: Readonly<Record<string, string>> = {
+  GO: 'GO',
+  CHANCE: 'Kismat',
+  COMMUNITY_CHEST: 'Chanda',
+  JAIL: 'Thana',
+  FREE_PARKING: 'Chai Tapri',
+  GO_TO_JAIL: 'Go to Thana',
+};
+
+export function tileTypeLabel(type: string): string {
+  return TILE_TYPE_LABELS[type] ?? type.replaceAll('_', ' ');
 }

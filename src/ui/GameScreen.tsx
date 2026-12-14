@@ -6,6 +6,7 @@ import type { Action, GameEvent, GameState, PlayerId } from '../engine/types.ts'
 import { isMuted, playSound, queueSound, setMuted } from '../utils/soundEffects.ts';
 import { trackEvent } from '../utils/analytics.ts';
 import { roomCodeFromLocation } from '../utils/roomCode.ts';
+import { tileTypeLabel } from '../utils/tileDisplayName.ts';
 import { ActivityFeed, TONE } from './ActivityFeed.tsx';
 import { ActionBar, AuctionPanel, DebtPanel } from './ActionBar.tsx';
 import { BuyDeedCard } from './BuyDeedCard.tsx';
@@ -88,7 +89,7 @@ function describePhase(state: GameState, viewerId: PlayerId): string {
   switch (ph.kind) {
     case 'AWAIT_ROLL':
       if (current.inJail) {
-        return yourTurn ? 'Roll for doubles, or pay bail to get out' : `${current.name} is stuck in Jail…`;
+        return yourTurn ? 'Roll for doubles, or pay zamanat to get out' : `${current.name} is stuck in Thana…`;
       }
       return yourTurn ? 'Your turn to roll' : `${current.name} is rolling…`;
     case 'AWAIT_BUY': {
@@ -911,7 +912,7 @@ export function GameScreen({
             ) : (
               <div className="panel max-w-xs p-4">
                 <div className="text-lg font-bold">{selectedTile.name}</div>
-                <div className="text-xs text-white/50">{selectedTile.type.replaceAll('_', ' ')}</div>
+                <div className="text-xs text-white/50">{tileTypeLabel(selectedTile.type)}</div>
                 {selectedTile.type === 'TAX' && <div className="mt-2 text-sm">Pay {formatMoney(selectedTile.amount)}.</div>}
                 {selectedTile.isHomeTurf && <div className="mt-2 text-gold">🏠 Home Turf</div>}
                 <button className="btn-ghost mt-3 w-full" onClick={() => setSelectedTileId(null)}>

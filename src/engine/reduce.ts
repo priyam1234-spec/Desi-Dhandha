@@ -112,10 +112,10 @@ function validateTrade(s: GameState, fromId: PlayerId, offer: TradeProposal, che
 
   const giveCards = offer.giveJailCardIds;
   const getCards = offer.getJailCardIds;
-  if (new Set(giveCards).size !== giveCards.length || new Set(getCards).size !== getCards.length) return 'Duplicate jail cards in the trade';
-  if (giveCards.some((id) => getCards.includes(id))) return 'A jail card cannot move both ways';
-  if (giveCards.some((id) => !from.jailCards.includes(id))) return `${from.name} does not hold that jail card`;
-  if (getCards.some((id) => !to.jailCards.includes(id))) return `${to.name} does not hold that jail card`;
+  if (new Set(giveCards).size !== giveCards.length || new Set(getCards).size !== getCards.length) return 'Duplicate Zamanat Cards in the trade';
+  if (giveCards.some((id) => getCards.includes(id))) return 'A Zamanat Card cannot move both ways';
+  if (giveCards.some((id) => !from.jailCards.includes(id))) return `${from.name} does not hold that Zamanat Card`;
+  if (getCards.some((id) => !to.jailCards.includes(id))) return `${to.name} does not hold that Zamanat Card`;
 
   const empty =
     give.length === 0 &&
@@ -223,15 +223,15 @@ function apply(c: Ctx, a: Action): string | null {
       return null;
 
     case 'PAY_BAIL':
-      if (ph.kind !== 'AWAIT_ROLL' || !isCur || !player.inJail) return 'You cannot pay bail right now';
-      if (player.cash < JAIL_BAIL) return 'Not enough cash for bail';
+      if (ph.kind !== 'AWAIT_ROLL' || !isCur || !player.inJail) return 'You cannot pay zamanat right now';
+      if (player.cash < JAIL_BAIL) return 'Not enough cash for zamanat';
       transfer(c, player.id, 'BANK', JAIL_BAIL, 'BAIL');
       leaveJail(c, player, 'BAIL');
       return null;
 
     case 'USE_JAIL_CARD':
       if (ph.kind !== 'AWAIT_ROLL' || !isCur || !player.inJail) return 'You cannot use a card right now';
-      if (player.jailCards.length === 0) return 'You have no Get Out of Jail Free card';
+      if (player.jailCards.length === 0) return 'You have no Zamanat Card';
       returnJailCard(c, player);
       leaveJail(c, player, 'CARD');
       return null;

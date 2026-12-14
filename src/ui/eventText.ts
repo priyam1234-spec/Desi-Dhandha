@@ -16,11 +16,13 @@ export interface FeedEntry {
 
 const nameOf = (s: GameState, id: string): string => s.players.find((p) => p.id === id)?.name ?? id;
 
+const LEFT_JAIL_HOW_LABELS = { DOUBLES: 'doubles', BAIL: 'zamanat', CARD: 'Zamanat Card', FORCED: 'forced' } as const;
+
 const PAYMENT_LABELS: Record<PaymentReason, string> = {
   RENT: 'rent',
   TAX: 'tax',
   CARD: 'card',
-  BAIL: 'bail',
+  BAIL: 'zamanat',
   INTEREST: 'mortgage interest',
   GO: 'GO salary',
   BUY: 'property purchase',
@@ -112,13 +114,13 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
       const name = nameOf(s, event.playerId);
       return {
         id: index,
-        text: name === 'You' ? 'You were sent to Jail.' : `${name} was sent to Jail.`,
+        text: name === 'You' ? 'You were sent to Thana.' : `${name} was sent to Thana.`,
         tone: 'jail',
         sound: 'jail',
       };
     }
     case 'LEFT_JAIL':
-      return { id: index, text: `${nameOf(s, event.playerId)} left Jail (${event.how.toLowerCase()}).`, tone: 'good', sound: 'free' };
+      return { id: index, text: `${nameOf(s, event.playerId)} left Thana (${LEFT_JAIL_HOW_LABELS[event.how]}).`, tone: 'good', sound: 'free' };
     case 'BUILT':
       return {
         id: index,

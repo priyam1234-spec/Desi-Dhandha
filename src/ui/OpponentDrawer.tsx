@@ -46,7 +46,7 @@ export function OpponentDrawer({
               {partner.name} {partner.isBot ? '🤖' : ''}
             </div>
             <div className="text-xs text-white/50">
-              {formatMoney(partner.cash)} · {owned.length} properties{partner.inJail ? ' · 🚔 In Jail' : ''}
+              {formatMoney(partner.cash)} · {owned.length} properties{partner.inJail ? ' · 🚔 In Thana' : ''}
             </div>
           </div>
           <button className="text-white/50 hover:text-white" onClick={onClose} aria-label="Close opponent panel">

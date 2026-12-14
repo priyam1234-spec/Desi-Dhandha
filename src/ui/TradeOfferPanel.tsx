@@ -32,12 +32,12 @@ export function TradeOfferPanel({
         <div>
           <b>{from.name}</b> gives: {names(offer.giveTileIds)}
           {offer.giveCash > 0 ? ` + ${formatMoney(offer.giveCash)}` : ''}
-          {offer.giveJailCardIds.length ? ` + ${offer.giveJailCardIds.length} jail card(s)` : ''}
+          {offer.giveJailCardIds.length ? ` + ${offer.giveJailCardIds.length} Zamanat Card${offer.giveJailCardIds.length === 1 ? '' : 's'}` : ''}
         </div>
         <div>
           <b>{to.name}</b> gives: {names(offer.getTileIds)}
           {offer.getCash > 0 ? ` + ${formatMoney(offer.getCash)}` : ''}
-          {offer.getJailCardIds.length ? ` + ${offer.getJailCardIds.length} jail card(s)` : ''}
+          {offer.getJailCardIds.length ? ` + ${offer.getJailCardIds.length} Zamanat Card${offer.getJailCardIds.length === 1 ? '' : 's'}` : ''}
         </div>
         {offer.clearMortgages && <div className="text-white/50">Mortgages cleared on receipt.</div>}
       </div>

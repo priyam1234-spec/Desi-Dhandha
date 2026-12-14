@@ -387,12 +387,12 @@ export function ActionBar({
         </button>
         {current.inJail && has('PAY_BAIL') && (
           <button className={secondary} disabled={locked} onClick={() => dispatch({ type: 'PAY_BAIL', playerId: current.id })}>
-            Pay bail {formatMoney(JAIL_BAIL)}
+            Pay zamanat {formatMoney(JAIL_BAIL)}
           </button>
         )}
         {current.inJail && has('USE_JAIL_CARD') && (
           <button className={secondary} disabled={locked} onClick={() => dispatch({ type: 'USE_JAIL_CARD', playerId: current.id })}>
-            Use jail card
+            Use Zamanat Card
           </button>
         )}
       </div>

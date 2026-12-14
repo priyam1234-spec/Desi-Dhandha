@@ -4,7 +4,7 @@ import type { BoardTile } from '../data/boardData.ts';
 import type { GameState } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
 import { groupMarkers, tokens } from '../theme/tokens.ts';
-import { tileDisplayName } from '../utils/tileDisplayName.ts';
+import { tileDisplayName, tileTypeLabel } from '../utils/tileDisplayName.ts';
 
 const ICONS: Record<string, string> = {
   go: '➡️',
@@ -26,8 +26,8 @@ const ICONS: Record<string, string> = {
 const CORNER_LABEL: Record<number, string[]> = {
   0: ['GO'],
   10: ['Just', 'Visiting'],
-  20: ['Free', 'Parking'],
-  30: ['Go To', 'Jail'],
+  20: ['Chai', 'Tapri'],
+  30: ['Go To', 'Thana'],
 };
 
 const RENT_LABELS = ['Rent', '1 house', '2 houses', '3 houses', '4 houses', 'Hotel'];
@@ -104,7 +104,7 @@ export function TipBody({ tile }: { tile: BoardTile }) {
     );
   }
   if (tile.type === 'TAX') return <div className="text-white/80">Pay {formatMoney(tile.amount)}</div>;
-  return <div className="text-white/60">{tile.type.replaceAll('_', ' ')}</div>;
+  return <div className="text-white/60">{tileTypeLabel(tile.type)}</div>;
 }
 
 /** Plain ivory house (single pentagon; reads clearly on the dark tile body). */

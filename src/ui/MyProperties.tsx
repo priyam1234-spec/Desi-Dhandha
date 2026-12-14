@@ -228,7 +228,7 @@ export function MyProperties({
             {me.name} {me.isBot ? '🤖' : ''}
           </div>
           <div className="text-[11px] text-white/50">
-            {me.inJail ? 'In Jail' : 'Free'} · {me.jailCards.length} jail card(s)
+            {me.inJail ? 'In Thana' : 'Free'} · {me.jailCards.length} Zamanat Card{me.jailCards.length === 1 ? '' : 's'}
           </div>
         </div>
       </div>

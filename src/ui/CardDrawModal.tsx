@@ -50,7 +50,7 @@ export function CardDrawModal({ entry, onClose }: { entry: FeedEntry; onClose: (
   if (!card) return null;
 
   const isChance = card.deck === 'CHANCE';
-  const deckLabel = isChance ? 'Chance' : 'Community Chest';
+  const deckLabel = isChance ? 'Kismat' : 'Chanda';
   const icon = isChance ? '❓' : '🎁';
   const accentBorder = isChance ? 'border-amber-400/70' : 'border-sky-400/70';
   const accentBg = isChance ? 'from-amber-500/30 to-amber-950/50' : 'from-sky-500/30 to-indigo-950/50';

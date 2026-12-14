@@ -5,19 +5,19 @@ step	Token hops tile by tile
 click	Any button/link press
 turn	Your turn begins (humans only)
 coin	Payment received (rent, trade, card payout)
-pay	Payment to the Bank (tax, bail, interest)
+pay	Payment to the Bank (tax, zamanat, interest)
 go	Passing GO / GO salary
 buy	Property bought or auction won
 build	House/hotel built
 sell	Building sold
 mortgage	Property mortgaged
-free	Left jail / mortgage cleared
+free	Left Thana / mortgage cleared
 auction	Auction started
 bid	Bid placed
 decline	Trade declined / auction no-sale
 trade	Trade proposed or completed
 card	Card drawn (swipe)
-jail	Sent to Jail
+jail	Sent to Thana
 debt	Debt must be raised
 bankrupt	Player goes bankrupt
 win	Game over / winner
