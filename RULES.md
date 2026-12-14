@@ -18,7 +18,7 @@ The engine takes a `HouseRules` object at game start. Defaults:
 | `sellRefundPct` | `50` | Buildings sell back at 50% of `houseCost` (configurable, e.g. 80%). |
 | `freeParkingJackpot` | `false` | ⚙️ **Not yet implemented** (parsed/stored only; Free Parking pays nothing). When implemented: Free Parking does nothing. `true` = taxes and bank fees fill a pot, paid out to whoever lands there. |
 | `tradingAnytime` | `false` | Trades can only be proposed by the player whose turn it is (see §7). `true` = any time. |
-| `turnTimerSec` | `0` | ⚙️ **Not yet implemented** (parsed/stored only; the server ignores it). `0` = off. Otherwise an AFK player's turn is auto-played by a bot after this many seconds. |
+| `turnTimerSec` | `0` | **Online AFK turn timer** (server-enforced, see §9). `0` = off. Allowed values: `0, 30, 60, 90, 120`. |
 | `startingCash` | `1500` | |
 | `auctionTimerSec` | `15` | ⚙️ Auction ends this long after the last bid. |
 
@@ -116,6 +116,15 @@ A player is **bankrupt** when their cash plus everything they could liquidate (b
 - **Reconnect:** ⚙️ a dropped player keeps their seat for 60 seconds, then a Casual bot takes over. They can reclaim the seat by rejoining with the same nickname and room code. If the host drops, host rights pass to the next-joined human.
 - **Lobby:** nickname, token (`DESI_TOKENS`, unique per player), theme colour (unique), house rules (host only), custom cards (**not yet implemented** — see §6), bots.
 
+### AFK turn timer (`turnTimerSec`, online only)
+
+- **Scope:** online games only, human-controlled seats only (never bot seats). Default `0` = off; the host picks `0/30/60/90/120` in the lobby before the game starts.
+- **What's timed:** the pending decision of whoever must act — rolling (incl. jail bail/card choices, which are part of `AWAIT_ROLL`), buying (`AWAIT_BUY`), ending the turn (`AWAIT_END`), resolving debt (`DEBT` — the debtor), and responding to an open trade offer (the recipient; the proposer waits). **Excluded:** auctions keep their own `auctionTimerSec`; bot turns are timed by the bot loop's 1 s delay instead.
+- **Server-owned deadline:** the server tracks a deadline per decision and sends it in every snapshot (`turnDeadline {playerId, phase, atMs}` plus `serverNow`), so clients render a skew-corrected countdown from server time. The deadline resets whenever the acting player, the phase, or the applied-action version changes — any completed action starts a fresh deadline for the next decision.
+- **On expiry** the server plays one *safe* Casual-bot action for that player (from `getLegalActions` only): roll, pass on buy (never buys), liquidate debt (sell → mortgage → bankruptcy), end turn, or decline an open trade. It never builds, bids, proposes trades or uses jail cards/bail on the player's behalf. The resulting feed entries are tagged **Auto-played**. If a manual action races the expiry, the first valid action wins and the stale timer is cancelled.
+- **Strikes:** each auto-play adds an AFK strike; any manual action resets the count to 0. At **2 consecutive strikes** the seat converts to Casual bot cover (same mechanism as a disconnect after the 60 s grace) and the room is notified — the player sees a toast and can reclaim the seat instantly with "Take your seat back" (the normal rejoin flow, which also clears strikes); their manual actions are ignored while covered.
+- **Pauses:** the timer freezes while the acting player's socket is disconnected (the grace period and bot-cover flow own the seat then), while the room is idle-paused, and in a room with no humans connected. Local (hot-seat) games have no turn timer.
+
 ## 10. Bots
 
 Bots are plain functions: `chooseAction(state, playerId, legalActions, rng) → action`. They only pick from `getLegalActions(...)`, so they can't break the rules.
@@ -139,3 +148,4 @@ All bots sell buildings back at the configured refund rate when raising cash, an
 - **Opponent drawer:** click an opponent → all their properties, buildings, mortgages, and **Propose Trade** (enabled only on your own turn; the drawer itself opens any time) → side-by-side Trade Builder modal (properties, Jail cards, cash sliders) without leaving the board.
 - **Deed preview** shows rent ladder, `houseCost`, "Hotel = houseCost + 4 houses", mortgage value and unmortgage cost, derived from the data (never typed by hand).
 - **Sound:** `src/utils/soundEffects.ts` synthesises cues with the Web Audio API. Unlock the AudioContext on the first user click, persist mute in `localStorage`, and rate-limit the floating reaction buttons (about 1 per second per player).
+- **Turn-timer countdown (online):** shown for the timed player in their player row, above the action buttons, and inside the debt/mobile decision sheets. The last 10 s are urgent — colour **plus** ⏰ icon and bold "Hurry" text (never colour alone), no pulsing under reduced-motion, and one tick sound at 5 s that respects the persisted mute.
