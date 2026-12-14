@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import { getLegalActions } from '../engine/legal.ts';
@@ -19,6 +19,41 @@ import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
+import { isWebGLAvailable } from '../render3d/webgl.ts';
+
+const Board3D = lazy(() => import('../render3d/Board3D.tsx'));
+
+const VIEW3D_KEY = 'desi-3d-view';
+
+function loadView3DPreference(): boolean {
+  try {
+    return localStorage.getItem(VIEW3D_KEY) === '3d';
+  } catch {
+    return false;
+  }
+}
+
+function saveView3DPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(VIEW3D_KEY, enabled ? '3d' : '2d');
+  } catch {
+    // storage unavailable (private mode etc.) — toggle just won't persist
+  }
+}
+
+/** If the 3D view throws at runtime, fall back to 2D instead of losing the game screen. */
+class Board3DErrorBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  componentDidCatch(): void {
+    this.props.onError();
+  }
+  render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 const EMPTY_MUTED_SENDERS: ReadonlySet<string> = new Set();
@@ -158,6 +193,31 @@ export function GameScreen({
 }) {
   const [heatmap, setHeatmap] = useState(false);
   const [listView, setListView] = useState(false);
+  const [view3D, setView3D] = useState<boolean>(() => loadView3DPreference());
+  const [webglUnavailable] = useState<boolean>(() => !isWebGLAvailable());
+  const [viewNotice, setViewNotice] = useState<string | null>(null);
+  const use3D = view3D && !webglUnavailable;
+
+  const toggleView3D = useCallback(
+    (next: boolean) => {
+      if (next && !isWebGLAvailable()) {
+        setView3D(false);
+        saveView3DPreference(false);
+        setViewNotice('3D is not available on this device — showing the 2D board.');
+        return;
+      }
+      setView3D(next);
+      saveView3DPreference(next);
+      setViewNotice(null);
+    },
+    [],
+  );
+
+  const handleContextLost = useCallback(() => {
+    setView3D(false);
+    saveView3DPreference(false);
+    setViewNotice('3D view stopped (graphics context lost) — switched back to 2D.');
+  }, []);
   const [muted, setMutedState] = useState(isMuted());
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const [opponentId, setOpponentId] = useState<PlayerId | null>(null);
@@ -378,6 +438,64 @@ export function GameScreen({
     return () => window.removeEventListener('keydown', onKey);
   }, [state, viewerId, spectator, isYourTurn, buyModalOpen, activeCard, opponentId, selectedTileId, phase, dispatchOnce]);
 
+  const boardCenter = (
+    <div className="relative flex h-full w-full flex-col items-center overflow-hidden">
+      {/* EventToast stays as the top overlay of the board. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center">
+        <EventToast feed={feed} />
+      </div>
+
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-y-auto">
+        <div className="my-auto flex w-full flex-col items-center gap-1.5 px-1 sm:gap-2">
+          <div className="text-center">
+            <div className="font-display text-base font-extrabold tracking-wide text-gold sm:text-2xl">Desi Dhandha</div>
+            <div className="text-[8px] uppercase tracking-[0.3em] text-white/45 sm:text-[10px]">Chaos Edition</div>
+          </div>
+
+          <div
+            key={current.id}
+            className="animate-pop flex items-center gap-2 rounded-full border bg-black/30 px-3 py-0.5 text-[11px] font-semibold sm:py-1 sm:text-sm"
+            style={{ borderColor: current.color, boxShadow: `0 0 14px -2px ${current.color}` }}
+          >
+            <span className="text-sm sm:text-xl">{TOKEN_EMOJI[current.tokenId]}</span>
+            {turnText}
+          </div>
+
+          <div className="dice-slot">
+            <Dice dice={state.turn.lastDice} rollKey={rollKey} diceKey={diceKey} />
+          </div>
+
+          <div
+            role="status"
+            aria-live="polite"
+            className="min-h-[1.5rem] px-2 text-center text-[11px] leading-snug text-white/75 sm:text-sm"
+          >
+            {describePhase(state, viewerId)}
+          </div>
+
+          <div className="flex min-h-[52px] w-full items-center justify-center">
+            {!spectator && (
+              <ActionBar
+                state={state}
+                viewerId={viewerId}
+                allowAll={allowAll}
+                dispatch={dispatchOnce}
+                thinking={thinking}
+                locked={locked}
+              />
+            )}
+          </div>
+
+          {!spectator && state.tradeOffer && (
+            <div className="max-h-[26dvh] w-full overflow-y-auto">
+              <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
       <header className="z-20 flex shrink-0 flex-col items-center justify-between gap-2 border-b border-white/10 bg-black/60 p-2 sm:flex-row sm:px-4">
@@ -389,6 +507,16 @@ export function GameScreen({
         <div className="flex flex-wrap items-center gap-1">
           <button className="btn-ghost !py-1" onClick={() => setHeatmap((v) => !v)}>
             {heatmap ? '🎨 Owner colors on' : '🎨 Owner colors'}
+          </button>
+          <button
+            type="button"
+            className="btn-ghost !py-1"
+            aria-pressed={use3D}
+            aria-label={use3D ? 'Switch to 2D board' : 'Switch to 3D board'}
+            title={use3D ? 'Switch to 2D board' : 'Switch to 3D board'}
+            onClick={() => toggleView3D(!view3D)}
+          >
+            {use3D ? '🧊 3D' : '▦ 2D'}
           </button>
           <button className="btn-ghost !py-1 lg:hidden" onClick={() => setListView((v) => !v)}>
             {listView ? '🔲 Board' : '📋 List'}
@@ -427,6 +555,18 @@ export function GameScreen({
 
       {banner}
 
+      {viewNotice ? (
+        <div
+          role="status"
+          className="relative z-20 flex items-center justify-center gap-2 bg-amber-600/90 px-3 py-1.5 text-center text-xs font-semibold text-white"
+        >
+          <span>{viewNotice}</span>
+          <button type="button" aria-label="Dismiss" className="shrink-0 rounded px-1" onClick={() => setViewNotice(null)}>
+            ✕
+          </button>
+        </div>
+      ) : null}
+
       <main className="grid flex-1 gap-3 p-2 sm:p-3 lg:min-h-0 lg:grid-cols-[minmax(320px,1fr)_minmax(0,calc(100dvh-170px))_minmax(320px,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* LEFT: My Properties */}
         <aside className="order-2 flex min-h-[300px] flex-col lg:order-1 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
@@ -437,6 +577,25 @@ export function GameScreen({
         <section className="order-1 flex min-w-0 items-center justify-center lg:order-2 lg:min-h-0">
           {listView ? (
             <TileList state={state} onSelect={setSelectedTileId} />
+          ) : use3D ? (
+            <div
+              ref={boardRef}
+              className="relative mx-auto"
+              style={{ width: 'min(100%, calc(100dvh - 130px))', aspectRatio: '1 / 1' }}
+            >
+              {/* Canvas is display-only (pointer-events-none) behind the HUD/centre
+                  overlay, so taps, buttons and scrolling keep working. */}
+              <div className="pointer-events-none absolute inset-0">
+                <Board3DErrorBoundary onError={handleContextLost}>
+                  <Suspense
+                    fallback={<div className="flex h-full items-center justify-center text-sm text-white/70">Loading 3D board…</div>}
+                  >
+                    <Board3D state={state} smallScreen={boardWidth > 0 && boardWidth < 520} onContextLost={handleContextLost} />
+                  </Suspense>
+                </Board3DErrorBoundary>
+              </div>
+              <div className="absolute inset-0 z-10">{boardCenter}</div>
+            </div>
           ) : (
             <GameBoard
               state={state}
@@ -446,63 +605,7 @@ export function GameScreen({
               diceKey={diceKey}
               containerRef={boardRef}
               overlay={undefined}
-              center={
-                <div className="relative flex h-full w-full flex-col items-center overflow-hidden">
-                  {/* EventToast stays as the top overlay of the board. */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center">
-                    <EventToast feed={feed} />
-                  </div>
-
-                  <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-y-auto">
-                    <div className="my-auto flex w-full flex-col items-center gap-1.5 px-1 sm:gap-2">
-                      <div className="text-center">
-                        <div className="font-display text-base font-extrabold tracking-wide text-gold sm:text-2xl">Desi Dhandha</div>
-                        <div className="text-[8px] uppercase tracking-[0.3em] text-white/45 sm:text-[10px]">Chaos Edition</div>
-                      </div>
-
-                      <div
-                        key={current.id}
-                        className="animate-pop flex items-center gap-2 rounded-full border bg-black/30 px-3 py-0.5 text-[11px] font-semibold sm:py-1 sm:text-sm"
-                        style={{ borderColor: current.color, boxShadow: `0 0 14px -2px ${current.color}` }}
-                      >
-                        <span className="text-sm sm:text-xl">{TOKEN_EMOJI[current.tokenId]}</span>
-                        {turnText}
-                      </div>
-
-                      <div className="dice-slot">
-                        <Dice dice={state.turn.lastDice} rollKey={rollKey} diceKey={diceKey} />
-                      </div>
-
-                      <div
-                        role="status"
-                        aria-live="polite"
-                        className="min-h-[1.5rem] px-2 text-center text-[11px] leading-snug text-white/75 sm:text-sm"
-                      >
-                        {describePhase(state, viewerId)}
-                      </div>
-
-                      <div className="flex min-h-[52px] w-full items-center justify-center">
-                        {!spectator && (
-                          <ActionBar
-                            state={state}
-                            viewerId={viewerId}
-                            allowAll={allowAll}
-                            dispatch={dispatchOnce}
-                            thinking={thinking}
-                            locked={locked}
-                          />
-                        )}
-                      </div>
-
-                      {!spectator && state.tradeOffer && (
-                        <div className="max-h-[26dvh] w-full overflow-y-auto">
-                          <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              }
+              center={boardCenter}
             />
           )}
         </section>
