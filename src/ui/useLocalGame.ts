@@ -30,26 +30,29 @@ function appendEvents(
   return { feed, nextId: id };
 }
 
-export function useLocalGame(config: LocalConfig, onExit: () => void) {
+export function useLocalGame(config: LocalConfig, onExit: () => void, initialState?: GameState) {
   const rngRef = useRef(createRng(Math.floor(Math.random() * 2 ** 31)));
   const botIds = useRef<Set<string>>(new Set(config.seats.filter((s) => s.isBot).map((s) => s.id)));
   const levelOf = useRef<(id: string) => BotLevel>((id) => config.seats.find((s) => s.id === id)?.level ?? 'BALANCED');
   const idRef = useRef(0);
   const initialRef = useRef<{ state: GameState; events: GameEvent[] } | null>(null);
   if (!initialRef.current) {
-    initialRef.current = createGame(
-      {
-        players: config.seats.map((s) => ({
-          id: s.id,
-          name: s.name,
-          tokenId: s.tokenId,
-          color: s.color,
-          isBot: s.isBot,
-        })),
-        houseRules: config.houseRules,
-      },
-      rngRef.current,
-    );
+    // Dev visual-check fixtures pass a hand-built state; normal games create one.
+    initialRef.current = initialState
+      ? { state: initialState, events: [] }
+      : createGame(
+          {
+            players: config.seats.map((s) => ({
+              id: s.id,
+              name: s.name,
+              tokenId: s.tokenId,
+              color: s.color,
+              isBot: s.isBot,
+            })),
+            houseRules: config.houseRules,
+          },
+          rngRef.current,
+        );
   }
 
   const [state, setState] = useState<GameState>(initialRef.current.state);

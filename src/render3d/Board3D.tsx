@@ -3,8 +3,8 @@
  * GameState as a prop (same prop GameBoard gets) and never dispatches actions.
  * The whole board face — tile colours, names, prices, ownership, buildings,
  * mortgages — is drawn into ONE CanvasTexture from boardData (no drei <Text>,
- * no CDN fonts). Player tokens are simple coloured cylinders positioned from
- * state. Loaded lazily via React.lazy so the 2D bundle stays small.
+ * no CDN fonts). Player tokens are pawn-style pieces positioned from
+ * state (with a fake ground shadow). Loaded lazily via React.lazy so the 2D bundle stays small.
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
@@ -14,7 +14,8 @@ import type { BoardTile, TileIcon } from '../data/boardData.ts';
 import type { GameEvent, GameState, Player } from '../engine/types.ts';
 import { prefersReducedMotion } from '../ui/motion.ts';
 import { BOARD_UNITS, sideFor, tileIndexToPosition } from './layout.ts';
-import type { BoardSide } from './layout.ts';
+import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
+import { tileLabelLines } from './tileLabels.ts';
 import { TokenTracker } from './tokenAnimation.ts';
 import type { TokenRenderState } from './tokenAnimation.ts';
 
@@ -32,23 +33,15 @@ const ICON_GLYPH: Record<TileIcon, string> = {
   luxury: '💎',
 };
 
-/** Text rotation (canvas, y-down) so tiles read correctly from the +Z camera. */
-const SIDE_ANGLE: Record<BoardSide, number> = {
-  bottom: 0,
-  left: -Math.PI / 2,
-  top: Math.PI,
-  right: Math.PI / 2,
-};
-
-const CORNER_ANGLE: Record<number, number> = {
-  0: 0,
-  10: 0,
-  20: Math.PI,
-  30: Math.PI,
-};
-
-/** Local +y (strip edge) points outward on bottom/top, inward on left/right. */
-const STRIP_SIGN: Record<BoardSide, 1 | -1> = { bottom: 1, top: 1, left: -1, right: -1 };
+function fitFont(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, startPx: number): number {
+  let px = startPx;
+  ctx.font = `700 ${px}px system-ui, sans-serif`;
+  while (px > 8 && ctx.measureText(text).width > maxWidth) {
+    px -= 2;
+    ctx.font = `700 ${px}px system-ui, sans-serif`;
+  }
+  return px;
+}
 
 function tileBackground(tile: BoardTile): string {
   switch (tile.type) {
@@ -82,15 +75,6 @@ function tileStripColor(tile: BoardTile): string | null {
   return null;
 }
 
-function fitFont(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, startPx: number): void {
-  let px = startPx;
-  ctx.font = `700 ${px}px system-ui, sans-serif`;
-  while (px > 8 && ctx.measureText(text).width > maxWidth) {
-    px -= 2;
-    ctx.font = `700 ${px}px system-ui, sans-serif`;
-  }
-}
-
 /** Draws the whole board face into a canvas and wraps it in a CanvasTexture. */
 function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -109,89 +93,119 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
     const ry = (pos.z + BOARD_UNITS / 2 - pos.depth / 2) * scale;
     const rw = pos.width * scale;
     const rh = pos.depth * scale;
-    const cx = rx + rw / 2;
-    const cy = ry + rh / 2;
     const ps = state.props[tile.id] ?? { ownerId: null, mortgaged: false, buildings: 0 };
     const side = sideFor(tile.id);
-    const angle = CORNER_ANGLE[tile.id] ?? SIDE_ANGLE[side];
-    const stripSign = tile.id === 0 || tile.id === 10 || tile.id === 20 || tile.id === 30 ? 1 : STRIP_SIGN[side];
+    const isCorner = tile.id === 0 || tile.id === 10 || tile.id === 20 || tile.id === 30;
     const darkText = !(tile.type === 'GO' || tile.type === 'FREE_PARKING' || tile.type === 'GO_TO_JAIL');
     const ink = darkText ? '#2a2118' : '#f5efe2';
+    const localW = rw;
+    const localH = rh;
 
     ctx.fillStyle = tileBackground(tile);
     ctx.fillRect(rx, ry, rw, rh);
 
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
+    ctx.translate(rx + rw / 2, ry + rh / 2);
 
-    // Colour strip on the outer edge (local +y scaled by stripSign).
     const strip = tileStripColor(tile);
-    if (strip) {
+    const isSideStrip = side === 'left' || side === 'right';
+    const stripH = isSideStrip || isCorner ? 0 : localH * 0.22;
+    const stripW = isSideStrip && !isCorner ? localW * 0.16 : 0;
+    if (strip && !isCorner) {
       ctx.fillStyle = strip;
-      const localH = rh;
-      const h = localH * 0.24;
-      const y = stripSign > 0 ? localH / 2 - h : -localH / 2;
-      ctx.fillRect(-rw / 2, y, rw, h);
+      if (side === 'bottom') ctx.fillRect(-localW / 2, localH / 2 - stripH, localW, stripH);
+      else if (side === 'top') ctx.fillRect(-localW / 2, -localH / 2, localW, stripH);
+      else if (side === 'left') ctx.fillRect(-localW / 2, -localH / 2, stripW, localH);
+      else ctx.fillRect(localW / 2 - stripW, -localH / 2, stripW, localH);
+    }
+
+    if (ps.mortgaged) {
+      ctx.fillStyle = 'rgba(45,45,45,0.42)';
+      ctx.fillRect(-localW / 2, -localH / 2, localW, localH);
     }
 
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // Name (shrunk to fit), then icon, then price.
-    const localW = rw;
-    const localH = rh;
-    fitFont(ctx, tile.name, localW * 0.92, Math.min(localW, localH) * 0.17);
-    ctx.fillText(tile.name, 0, -localH * 0.27, localW * 0.92);
+    const zoneTopY = -localH / 2 + (side === 'top' && !isCorner ? stripH + localH * 0.05 : localH * 0.04);
+    const zoneBottomY = localH / 2 - (side === 'bottom' && !isCorner ? stripH + localH * 0.05 : localH * 0.04);
+    const zoneH = Math.max(1, zoneBottomY - zoneTopY);
+    const zoneCenterX = side === 'left' && !isCorner ? stripW / 2 : side === 'right' && !isCorner ? -stripW / 2 : 0;
+    const maxTextW = (localW - stripW) * 0.9;
+
+    const lines = tileLabelLines(tile.name);
+    const minDim = Math.min(localW, localH);
+    let nameFontPx = minDim * (lines.length > 1 ? 0.23 : 0.24);
+    for (const line of lines) nameFontPx = Math.min(nameFontPx, fitFont(ctx, line, maxTextW, nameFontPx));
+    // Cap the name block height so a two-line name never runs into the icon/price rows.
+    const maxNameBlockH = zoneH * (tile.icon ? 0.42 : 0.6);
+    let lineH = nameFontPx * 1.14;
+    let nameBlockH = lineH * lines.length;
+    if (nameBlockH > maxNameBlockH) {
+      nameFontPx *= maxNameBlockH / nameBlockH;
+      lineH = nameFontPx * 1.14;
+      nameBlockH = lineH * lines.length;
+    }
+    ctx.font = `700 ${nameFontPx}px system-ui, sans-serif`;
+    const nameCenterY = zoneTopY + zoneH * 0.06 + nameBlockH / 2;
+    const nameBottomY = nameCenterY + nameBlockH / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(line, zoneCenterX, nameCenterY - nameBlockH / 2 + lineH * (i + 0.5));
+    });
 
     if (tile.icon) {
-      ctx.font = `${localH * 0.34}px system-ui, sans-serif`;
-      ctx.fillText(ICON_GLYPH[tile.icon], 0, localH * 0.02);
+      const limitY = zoneTopY + zoneH * 0.8;
+      const iconPx = Math.max(6, Math.min(localH * 0.3, zoneH * 0.34, (limitY - nameBottomY) * 1.5));
+      const iconY = Math.min(limitY - iconPx * 0.4, nameBottomY + iconPx * 0.62);
+      ctx.font = `${iconPx}px system-ui, sans-serif`;
+      ctx.fillText(ICON_GLYPH[tile.icon], zoneCenterX, iconY);
     }
 
-    if ('price' in tile) {
-      fitFont(ctx, formatMoney(tile.price), localW * 0.8, localH * 0.15);
-      ctx.fillText(formatMoney(tile.price), 0, localH * 0.3);
-    } else if (tile.type === 'TAX') {
-      fitFont(ctx, formatMoney(tile.amount), localW * 0.8, localH * 0.15);
-      ctx.fillText(formatMoney(tile.amount), 0, localH * 0.3);
+    const priceText = 'price' in tile ? formatMoney(tile.price) : tile.type === 'TAX' ? formatMoney(tile.amount) : null;
+    if (priceText) {
+      const priceFontPx = fitFont(ctx, priceText, maxTextW * 0.82, minDim * 0.17);
+      ctx.font = `700 ${priceFontPx}px system-ui, sans-serif`;
+      ctx.fillText(priceText, zoneCenterX, zoneTopY + zoneH * (tile.icon ? 0.84 : 0.68));
     }
 
-    // Buildings: small squares along the inner edge (hotel = one red block).
     if (ps.buildings > 0) {
-      const sq = localH * 0.11;
+      const sq = Math.min(localW, localH) * 0.11;
       const gap = sq * 1.35;
-      const totalW = ps.buildings === 5 ? sq * 2 : gap * (ps.buildings - 1) + sq;
+      const count = ps.buildings === 5 ? 1 : ps.buildings;
+      const each = ps.buildings === 5 ? sq * 2 : sq;
+      const total = ps.buildings === 5 ? sq * 2 : gap * (count - 1) + sq;
       ctx.fillStyle = ps.buildings === 5 ? '#c0392b' : '#2e7d46';
-      const by = stripSign > 0 ? -localH / 2 + sq : localH / 2 - sq * 2;
-      for (let i = 0; i < (ps.buildings === 5 ? 1 : ps.buildings); i++) {
-        const w = ps.buildings === 5 ? sq * 2 : sq;
-        ctx.fillRect(-totalW / 2 + i * gap, by, w, sq);
+      if (isCorner || side === 'bottom') {
+        const y = -localH / 2 + sq * 0.35;
+        for (let i = 0; i < count; i++) ctx.fillRect(-total / 2 + i * gap, y, each, sq);
+      } else if (side === 'top') {
+        const y = localH / 2 - sq * 1.35;
+        for (let i = 0; i < count; i++) ctx.fillRect(-total / 2 + i * gap, y, each, sq);
+      } else if (side === 'left') {
+        const x = localW / 2 - sq * 1.35;
+        for (let i = 0; i < count; i++) ctx.fillRect(x, -total / 2 + i * gap, sq, each);
+      } else {
+        const x = -localW / 2 + sq * 0.35;
+        for (let i = 0; i < count; i++) ctx.fillRect(x, -total / 2 + i * gap, sq, each);
       }
       ctx.fillStyle = ink;
     }
 
-    // Mortgaged: hatch + badge.
     if (ps.mortgaged) {
-      ctx.save();
+      const r = Math.min(localW, localH) * 0.16;
+      const bx = -localW / 2 + r * 1.15;
+      const by = localH / 2 - r * 1.15;
       ctx.beginPath();
-      ctx.rect(-localW / 2, -localH / 2, localW, localH);
-      ctx.clip();
-      ctx.fillStyle = 'rgba(45,45,45,0.42)';
-      ctx.fillRect(-localW / 2, -localH / 2, localW, localH);
-      ctx.strokeStyle = 'rgba(30,30,30,0.5)';
-      ctx.lineWidth = Math.max(1, localH * 0.02);
-      for (let x = -localW; x < localW; x += localH * 0.22) {
-        ctx.beginPath();
-        ctx.moveTo(x, -localH / 2);
-        ctx.lineTo(x + localH * 0.5, localH / 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-      ctx.font = `800 ${localH * 0.16}px system-ui, sans-serif`;
-      ctx.fillStyle = '#ffd9d9';
-      ctx.fillText('MORTGAGED', 0, localH * 0.18);
+      ctx.arc(bx, by, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#8f2d26';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,245,245,0.8)';
+      ctx.lineWidth = Math.max(1, r * 0.14);
+      ctx.stroke();
+      ctx.font = `800 ${r * 1.15}px system-ui, sans-serif`;
+      ctx.fillStyle = '#fff5f5';
+      ctx.fillText('M', bx, by);
       ctx.fillStyle = ink;
     }
 
@@ -259,26 +273,28 @@ function boardSignature(state: GameState): string {
   return sig;
 }
 
-const TOKEN_OFFSETS: ReadonlyArray<readonly [number, number]> = [
-  [-0.24, -0.24],
-  [0.24, -0.24],
-  [-0.24, 0.24],
-  [0.24, 0.24],
-  [0, -0.24],
-  [0, 0.24],
-  [-0.24, 0],
-  [0.24, 0],
-];
-
-const TOKEN_BASE_Y = 0.27;
-const HOP_HEIGHT = 0.22;
+const TOKEN_RADIUS = 0.23;
+const BOARD_TOP_Y = 0.185;
+const TOKEN_BASE_Y = BOARD_TOP_Y + 0.18;
+const SHADOW_Y = 0.192;
+const HOP_HEIGHT = 0.3;
 const EMPTY_EVENTS: GameEvent[] = [];
 
 function tokenWorldPosition(tile: number, playerIndex: number): { x: number; z: number } {
   const pos = tileIndexToPosition(tile);
-  const [ox, oz] = TOKEN_OFFSETS[playerIndex % TOKEN_OFFSETS.length];
-  const step = Math.min(pos.width, pos.depth);
-  return { x: pos.x + ox * step, z: pos.z + oz * step };
+  const maxOx = Math.max(0, pos.width / 2 - TOKEN_RADIUS - 0.07);
+  const maxOz = Math.max(0, pos.depth / 2 - TOKEN_RADIUS - 0.07);
+  const i = ((playerIndex % 6) + 6) % 6;
+  let ox = 0;
+  let oz = 0;
+  if (pos.width >= pos.depth) {
+    ox = ((i % 3) - 1) * maxOx;
+    oz = (Math.floor(i / 3) - 0.5) * 2 * maxOz;
+  } else {
+    ox = (i % 2 === 0 ? -1 : 1) * maxOx;
+    oz = (Math.floor(i / 2) - 1) * maxOz;
+  }
+  return { x: pos.x + ox, z: pos.z + oz };
 }
 
 function tokenRenderPosition(
@@ -304,14 +320,30 @@ function tokenRenderPosition(
   ];
 }
 
-/** Builds one player token. Kept behind a factory so a GLB model can replace the primitive later. */
+/** Builds one player token (pawn-like stacked primitive + fake shadow disc). Kept behind a factory so a GLB model can replace the primitive later. */
 export function createTokenMesh(player: Pick<Player, 'color'>): THREE.Group {
   const group = new THREE.Group();
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.17, 0.19, 0.16, 20),
-    new THREE.MeshStandardMaterial({ color: player.color, roughness: 0.35, metalness: 0.05 }),
+  const material = new THREE.MeshStandardMaterial({ color: player.color, roughness: 0.35, metalness: 0.05 });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, TOKEN_RADIUS, 0.18, 24), material);
+  base.position.y = -0.09;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.2, 20), material);
+  stem.position.y = 0.08;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 16), material);
+  head.position.y = 0.24;
+  head.scale.y = 0.85;
+
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.3, 24),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }),
   );
-  group.add(mesh);
+  shadow.name = 'token-shadow';
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = SHADOW_Y - TOKEN_BASE_Y;
+  shadow.renderOrder = 1;
+
+  group.add(base, stem, head, shadow);
+  group.userData.shadow = shadow;
   return group;
 }
 
@@ -336,6 +368,13 @@ function applyTokenPositions(
     if (!mesh) return;
     const [x, y, z] = tokenRenderPosition(tracker.getRenderState(player.id), player.position, index);
     mesh.position.set(x, y, z);
+    const shadow = mesh.userData.shadow as THREE.Mesh | undefined;
+    if (shadow) {
+      shadow.position.y = SHADOW_Y - y;
+      const lift = Math.max(0, y - TOKEN_BASE_Y);
+      const s = Math.max(0.62, 1 - lift * 0.22);
+      shadow.scale.set(s, s, s);
+    }
   });
 }
 
@@ -429,11 +468,17 @@ function DemandRefresh({ signature }: { signature: string }) {
 
 function CameraRig() {
   const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
-    camera.lookAt(0, 0, 0);
+    const aspect = size.width / Math.max(1, size.height);
+    const perspective = camera as THREE.PerspectiveCamera;
+    perspective.fov = BOARD_CAMERA_FOV_DEG;
+    perspective.position.set(...cameraPositionForAspect(aspect));
+    perspective.lookAt(0, 0, 0);
+    perspective.updateProjectionMatrix();
     invalidate();
-  }, [camera, invalidate]);
+  }, [camera, size, invalidate]);
   return null;
 }
 
@@ -443,7 +488,7 @@ export interface Board3DProps {
   events?: GameEvent[];
   /** Monotonically increasing batch id; each batch is processed at most once. */
   eventBatchId?: number;
-  /** Use a 1024px texture instead of 2048px (small screens). */
+  /** Use a 1536px texture instead of 2048px (small screens). */
   smallScreen?: boolean;
   /** Called when the WebGL context is lost so the parent can fall back to 2D. */
   onContextLost?: () => void;
@@ -459,7 +504,7 @@ export default function Board3D({
   const stateRef = useRef(state);
   stateRef.current = state;
   const signature = useMemo(() => boardSignature(state), [state]);
-  const size = smallScreen ? 1024 : 2048;
+  const size = smallScreen ? 1536 : 2048;
 
   const texture = useMemo(
     () => createBoardTexture(stateRef.current, size),
@@ -478,7 +523,7 @@ export default function Board3D({
       frameloop="demand"
       dpr={[1, 2]}
       shadows={false}
-      camera={{ position: [0, 14.5, 10.2], fov: 42, near: 0.1, far: 100 }}
+      camera={{ position: cameraPositionForAspect(1), fov: BOARD_CAMERA_FOV_DEG, near: 0.5, far: 120 }}
       onCreated={(s) => {
         s.camera.lookAt(0, 0, 0);
         s.gl.domElement.addEventListener(

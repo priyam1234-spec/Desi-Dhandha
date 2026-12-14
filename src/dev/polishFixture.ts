@@ -1,0 +1,47 @@
+import { DESI_TOKENS } from '../data/boardData.ts';
+import { createRng } from '../engine/rng.ts';
+import { createGame } from '../engine/setup.ts';
+import type { GameState } from '../engine/types.ts';
+import type { LocalConfig } from '../ui/types.ts';
+
+/**
+ * Hand-built state for deterministic visual checks of the board views.
+ * Dev-only: loaded by App.tsx via dynamic import behind `import.meta.env.DEV`
+ * when the URL has `?fixture=polish`, so it stays out of the production bundle.
+ *
+ * Shows, in one frame: two tokens sharing a tile (Panaji (Goa), bottom row),
+ * a mortgaged property (Chennai Central Railway Station), a hotel
+ * (Mumbai) and houses (Ludhiana, Patna). Both seats are human so the
+ * state never advances on its own.
+ */
+export function createPolishFixture(): { config: LocalConfig; state: GameState } {
+  const config: LocalConfig = {
+    seats: [
+      { id: 'you', name: 'You', tokenId: DESI_TOKENS[0].id, color: '#f2c14e', isBot: false, level: 'BALANCED' },
+      { id: 'guest', name: 'Guest', tokenId: DESI_TOKENS[1].id, color: '#4ade80', isBot: false, level: 'BALANCED' },
+    ],
+  };
+  const { state } = createGame(
+    {
+      players: config.seats.map((s) => ({ id: s.id, name: s.name, tokenId: s.tokenId, color: s.color, isBot: s.isBot })),
+      keepOrder: true,
+    },
+    createRng(42),
+  );
+
+  const fixture = structuredClone(state);
+  const [you, guest] = fixture.players;
+  you.position = 6;
+  guest.position = 6;
+  you.cash = 840;
+  guest.cash = 430;
+
+  fixture.props[5] = { ownerId: guest.id, mortgaged: true, buildings: 0 };
+  fixture.props[39] = { ownerId: you.id, mortgaged: false, buildings: 5 };
+  fixture.props[11] = { ownerId: you.id, mortgaged: false, buildings: 2 };
+  fixture.props[12] = { ownerId: you.id, mortgaged: false, buildings: 3 };
+  fixture.houseSupply = Math.max(0, fixture.houseSupply - 5);
+  fixture.hotelSupply = Math.max(0, fixture.hotelSupply - 1);
+
+  return { config, state: fixture };
+}

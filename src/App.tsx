@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LocalConfig } from './ui/types.ts';
+import type { GameState } from './engine/types.ts';
 import { ConnectionBanner } from './ui/ConnectionBanner.tsx';
 import { GameScreen } from './ui/GameScreen.tsx';
 import { Lobby } from './ui/Lobby.tsx';
@@ -13,8 +14,8 @@ import { initialScreenForSearch } from './utils/roomCode.ts';
 
 type Screen = 'menu' | 'local-setup' | 'local-game' | 'online';
 
-function LocalGame({ config, onExit }: { config: LocalConfig; onExit: () => void }) {
-  const { state, feed, events, eventBatchId, error, dispatch, thinking } = useLocalGame(config, onExit);
+function LocalGame({ config, onExit, fixtureState }: { config: LocalConfig; onExit: () => void; fixtureState?: GameState }) {
+  const { state, feed, events, eventBatchId, error, dispatch, thinking } = useLocalGame(config, onExit, fixtureState);
   const currentId = state.players[state.currentIdx].id;
   const debtorId = state.phase.kind === 'DEBT' ? state.debtQueue[0]?.debtorId : undefined;
   const viewerId = debtorId ?? currentId;
@@ -92,6 +93,25 @@ export default function App() {
     return initialScreenForSearch(search, Boolean(loadSession()));
   });
   const [config, setConfig] = useState<LocalConfig | null>(null);
+  const [fixture, setFixture] = useState<{ config: LocalConfig; state: GameState } | null>(null);
+
+  // Dev-only visual-check fixture (?fixture=polish): dynamically imported
+  // behind import.meta.env.DEV so it stays out of the production bundle.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (new URLSearchParams(window.location.search).get('fixture') !== 'polish') return;
+    let live = true;
+    void import('./dev/polishFixture.ts').then((mod) => {
+      if (!live) return;
+      const created = mod.createPolishFixture();
+      setFixture(created);
+      setConfig(created.config);
+      setScreen('local-game');
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     loadMutePreference();
@@ -122,6 +142,7 @@ export default function App() {
         <Lobby
           onBack={() => setScreen('menu')}
           onStart={(c) => {
+            setFixture(null);
             setConfig(c);
             setScreen('local-game');
           }}
@@ -130,6 +151,7 @@ export default function App() {
       {screen === 'local-game' && config && (
         <LocalGame
           config={config}
+          fixtureState={fixture?.state}
           onExit={() => {
             setConfig(null);
             setScreen('menu');

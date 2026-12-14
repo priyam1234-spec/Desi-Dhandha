@@ -291,7 +291,7 @@ export function GameScreen({
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [listView]);
+  }, [listView, use3D]);
 
   // Sound effects: play a sound for each new feed entry (works for local, bots and online opponents)
   const lastSoundId = useRef<number | null>(null);
@@ -445,15 +445,23 @@ export function GameScreen({
     return () => window.removeEventListener('keydown', onKey);
   }, [state, viewerId, spectator, isYourTurn, buyModalOpen, activeCard, opponentId, selectedTileId, phase, dispatchOnce]);
 
+  const overlayScale =
+    !use3D || boardWidth <= 0
+      ? 1
+      : Math.min(1, Math.max(0.42, Math.min(boardWidth / 640, (boardWidth * 0.52 - 34) / 285)));
+
   const boardCenter = (
     <div className="relative flex h-full w-full flex-col items-center overflow-hidden">
-      {/* EventToast stays as the top overlay of the board. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center">
+      {/* EventToast sits in flow above the centred column so it reserves space. */}
+      <div className="pointer-events-none relative z-10 flex shrink-0 justify-center pb-1">
         <EventToast feed={feed} />
       </div>
 
       <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-y-auto">
-        <div className="my-auto flex w-full flex-col items-center gap-1.5 px-1 sm:gap-2">
+        <div
+          className="my-auto flex w-full flex-col items-center gap-1.5 px-1 sm:gap-2"
+          style={{ zoom: overlayScale }}
+        >
           <div className="text-center">
             <div className="font-display text-base font-extrabold tracking-wide text-gold sm:text-2xl">Desi Dhandha</div>
             <div className="text-[8px] uppercase tracking-[0.3em] text-white/45 sm:text-[10px]">Chaos Edition</div>
@@ -607,7 +615,12 @@ export function GameScreen({
                   </Suspense>
                 </Board3DErrorBoundary>
               </div>
-              <div className="absolute inset-0 z-10">{boardCenter}</div>
+              <div
+                className="absolute z-10 overflow-hidden"
+                style={{ left: '23%', right: '23%', top: '26%', bottom: '22%' }}
+              >
+                {boardCenter}
+              </div>
             </div>
           ) : (
             <GameBoard
