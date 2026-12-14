@@ -8,6 +8,7 @@ import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
 import type { LobbyPlayer } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
 import { SeatRow } from './SeatRow.tsx';
+import { CreditFooter } from './CreditFooter.tsx';
 import { normalizeRoomCode, roomCodeFromLocation } from '../utils/roomCode.ts';
 
 const COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'];
@@ -615,6 +616,8 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
             </section>
           </div>
         </div>
+
+        <CreditFooter className="pb-[max(0.5rem,env(safe-area-inset-bottom))]" />
       </div>
     );
   }
@@ -965,6 +968,8 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
             </div>
           ) : null}
         </section>
+
+        <CreditFooter />
 
         <div className="sticky bottom-0 z-20 -mx-4 border-t border-white/10 bg-feltdark/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:hidden">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { AboutModal } from './AboutModal.tsx';
+import { CreditFooter } from './CreditFooter.tsx';
 import { HowToPlayModal } from './HowToPlayModal.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
 import { isMuted, setMuted } from '../utils/soundEffects.ts';
@@ -6,6 +8,7 @@ import { isMuted, setMuted } from '../utils/soundEffects.ts';
 export function Home({ onLocal, onOnline }: { onLocal: () => void; onOnline: () => void }) {
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [muted, setMutedState] = useState(isMuted);
 
   const toggleMuted = () => {
@@ -76,6 +79,19 @@ export function Home({ onLocal, onOnline }: { onLocal: () => void; onOnline: () 
           </span>
           <button
             type="button"
+            className="min-h-11 rounded-lg px-2 font-semibold transition hover:text-ink"
+            onClick={() => setShowAbout(true)}
+          >
+            <span aria-hidden="true" className="mr-1">
+              ⓘ
+            </span>
+            About
+          </button>
+          <span aria-hidden="true" className="text-ink/30">
+            ·
+          </span>
+          <button
+            type="button"
             aria-pressed={muted}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 font-semibold transition hover:text-ink"
             onClick={toggleMuted}
@@ -87,10 +103,14 @@ export function Home({ onLocal, onOnline }: { onLocal: () => void; onOnline: () 
       </main>
 
       <footer className="mx-auto w-full max-w-2xl px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center text-xs leading-5 text-ink/70 sm:px-6">
-        Fan-made game. “Monopoly” is a Hasbro trademark; art, names and sounds here are original.
+        <CreditFooter />
+        <p className="mt-1 text-[11px] leading-5 text-ink/55">
+          Fan-made game; all art, names and sounds here are original.
+        </p>
       </footer>
 
       <HowToPlayModal open={showHowToPlay} onClose={() => setShowHowToPlay(false)} />
+      <AboutModal open={showAbout} onClose={() => setShowAbout(false)} />
       <SettingsModal
         open={showSettings}
         onClose={() => setShowSettings(false)}
