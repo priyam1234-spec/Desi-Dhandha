@@ -47,5 +47,33 @@ export function createPolishFixture(): { config: LocalConfig; state: GameState }
   fixture.houseSupply = Math.max(0, fixture.houseSupply - 10);
   fixture.hotelSupply = Math.max(0, fixture.hotelSupply - 1);
 
+  // Decision-panel variants for visual checks: ?fixture=polish&panel=auction|debt|trade
+  const panel =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('panel') : null;
+  if (panel === 'auction') {
+    fixture.props[39] = { ownerId: null, mortgaged: false, buildings: 0 };
+    fixture.phase = { kind: 'AUCTION' };
+    fixture.auction = { tileId: 39, highBid: 50, highBidderId: guest.id, passed: [] };
+    fixture.auctionQueue = [];
+  } else if (panel === 'debt') {
+    fixture.phase = { kind: 'DEBT' };
+    fixture.debtQueue = [{ debtorId: you.id, payments: [{ to: 'BANK', amount: 200 }], reason: 'RENT' }];
+    you.cash = 120;
+  } else if (panel === 'trade') {
+    fixture.phase = { kind: 'AWAIT_END' };
+    fixture.tradeOffer = {
+      id: 1,
+      fromId: guest.id,
+      toId: you.id,
+      giveTileIds: [5],
+      getTileIds: [11],
+      giveCash: 50,
+      getCash: 0,
+      giveJailCardIds: [],
+      getJailCardIds: [],
+      clearMortgages: false,
+    };
+  }
+
   return { config, state: fixture };
 }

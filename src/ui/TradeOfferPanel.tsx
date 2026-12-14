@@ -26,9 +26,9 @@ export function TradeOfferPanel({
   const canCancel = allowAll || viewerId === offer.fromId;
 
   return (
-    <div className="panel border-gold/40 bg-gold/10 p-3 text-xs">
-      <div className="mb-1 font-bold text-gold">Open trade offer</div>
-      <div className="space-y-0.5 text-white/80">
+    <div className="panel flex min-h-0 flex-1 flex-col border-gold/40 bg-gold/10 p-3 text-xs">
+      <div className="shrink-0 font-bold text-gold">Open trade offer</div>
+      <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto py-1 text-white/80">
         <div>
           <b>{from.name}</b> gives: {names(offer.giveTileIds)}
           {offer.giveCash > 0 ? ` + ${formatMoney(offer.giveCash)}` : ''}
@@ -41,19 +41,19 @@ export function TradeOfferPanel({
         </div>
         {offer.clearMortgages && <div className="text-white/50">Mortgages cleared on receipt.</div>}
       </div>
-      <div className="mt-2 flex gap-2">
+      <div className="mt-2 flex shrink-0 gap-2 border-t border-white/10 pt-2">
         {canRespond && (
           <>
-            <button className="btn-primary flex-1 !py-1" onClick={() => dispatch({ type: 'ACCEPT_TRADE', playerId: offer.toId })}>
+            <button className="btn-primary min-h-11 flex-1" onClick={() => dispatch({ type: 'ACCEPT_TRADE', playerId: offer.toId })}>
               Accept
             </button>
-            <button className="btn-ghost flex-1 !py-1" onClick={() => dispatch({ type: 'DECLINE_TRADE', playerId: offer.toId })}>
+            <button className="btn-ghost min-h-11 flex-1" onClick={() => dispatch({ type: 'DECLINE_TRADE', playerId: offer.toId })}>
               Decline
             </button>
           </>
         )}
         {!canRespond && canCancel && (
-          <button className="btn-ghost flex-1 !py-1" onClick={() => dispatch({ type: 'CANCEL_TRADE', playerId: offer.fromId })}>
+          <button className="btn-ghost min-h-11 flex-1" onClick={() => dispatch({ type: 'CANCEL_TRADE', playerId: offer.fromId })}>
             Cancel offer
           </button>
         )}

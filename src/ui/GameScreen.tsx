@@ -7,7 +7,7 @@ import { isMuted, playSound, queueSound, setMuted } from '../utils/soundEffects.
 import { trackEvent } from '../utils/analytics.ts';
 import { roomCodeFromLocation } from '../utils/roomCode.ts';
 import { ActivityFeed, TONE } from './ActivityFeed.tsx';
-import { ActionBar } from './ActionBar.tsx';
+import { ActionBar, AuctionPanel, DebtPanel } from './ActionBar.tsx';
 import { BuyDeedCard } from './BuyDeedCard.tsx';
 import { CardDrawModal } from './CardDrawModal.tsx';
 import { ChatPanel } from './ChatPanel.tsx';
@@ -416,6 +416,33 @@ export function GameScreen({
   const buyAction = buyLegal.find((a) => a.type === 'BUY');
   const passBuyAction = buyLegal.find((a) => a.type === 'PASS_BUY');
 
+  // Decision panels (auction / debt / trade) get the whole centre height:
+  // the title, dice slot and status line collapse so the panel's own pinned
+  // footer (bid input + Bid/Pass) is always visible without scrolling.
+  const decisionKind =
+    phase.kind === 'AUCTION'
+      ? 'auction'
+      : phase.kind === 'DEBT'
+        ? 'debt'
+        : state.tradeOffer && !spectator
+          ? 'trade'
+          : null;
+  const decisionActive = decisionKind !== null && !spectator;
+  // On a small board the centre is too short, so the decision opens as a
+  // bottom sheet instead — but only for a viewer who actually has to act
+  // (allowAll hotseat: always). Others keep the compact centre panel.
+  const viewerCanActOnDecision =
+    allowAll ||
+    (decisionKind === 'auction' &&
+      !!state.auction &&
+      !state.auction.passed.includes(viewerId) &&
+      state.auction.highBidderId !== viewerId) ||
+    (decisionKind === 'debt' && state.debtQueue[0]?.debtorId === viewerId) ||
+    (decisionKind === 'trade' &&
+      !!state.tradeOffer &&
+      (state.tradeOffer.toId === viewerId || state.tradeOffer.fromId === viewerId));
+  const panelSheetOpen = !spectator && smallBoard && decisionActive && viewerCanActOnDecision;
+
   useEffect(() => {
     const base = baseTitle.current;
     const sync = () => {
@@ -440,7 +467,7 @@ export function GameScreen({
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') {
-        if (buyModalOpen || activeCard) return;
+        if (buyModalOpen || panelSheetOpen || activeCard) return;
         if (opponentId) {
           e.preventDefault();
           setOpponentId(null);
@@ -453,7 +480,7 @@ export function GameScreen({
         return;
       }
       if (e.repeat || spectator || !isYourTurn) return;
-      if (buyModalOpen || activeCard || opponentId || selectedTileId !== null) return;
+      if (buyModalOpen || panelSheetOpen || activeCard || opponentId || selectedTileId !== null) return;
       const legal = getLegalActions(state, viewerId);
       if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Enter') {
         const type =
@@ -480,7 +507,7 @@ export function GameScreen({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state, viewerId, spectator, isYourTurn, buyModalOpen, activeCard, opponentId, selectedTileId, phase, dispatchOnce]);
+  }, [state, viewerId, spectator, isYourTurn, buyModalOpen, panelSheetOpen, activeCard, opponentId, selectedTileId, phase, dispatchOnce]);
 
   const overlayScale =
     !use3D || boardWidth <= 0
@@ -488,25 +515,38 @@ export function GameScreen({
       : Math.min(1, Math.max(0.42, Math.min(boardWidth / 640, (boardWidth * 0.52 - 34) / 285)));
 
   const boardCenter = (
-    <div className="relative flex h-full w-full flex-col items-center overflow-hidden">
+    <div className="relative flex h-full w-full flex-col overflow-hidden">
       {/* EventToast sits in flow above the centred column so it reserves space. */}
       <div className="pointer-events-none relative z-10 flex shrink-0 justify-center pb-1">
         <EventToast feed={feed} />
       </div>
 
-      <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-y-auto">
+      <div
+        className={`flex min-h-0 w-full flex-1 ${
+          decisionActive ? 'overflow-hidden' : 'items-center justify-center overflow-y-auto'
+        }`}
+      >
         <div
-          className="my-auto flex w-full flex-col items-center gap-1.5 px-1 sm:gap-2"
-          style={{ zoom: overlayScale }}
+          className={
+            decisionActive
+              ? 'flex h-full min-h-0 w-full flex-col items-center gap-1 px-1 sm:gap-1.5'
+              : 'my-auto flex w-full flex-col items-center gap-1.5 px-1 sm:gap-2'
+          }
+          // Decision panels fill the centre at natural size (their inner
+          // lists scroll instead); the zoom shrink only applies to the
+          // compact roll/buy/end layout, as before.
+          style={{ zoom: decisionActive ? 1 : overlayScale }}
         >
-          <div className="text-center">
-            <div className="font-display text-base font-extrabold tracking-wide text-gold sm:text-2xl">Desi Dhandha</div>
-            <div className="text-[8px] uppercase tracking-[0.3em] text-white/45 sm:text-[10px]">Chaos Edition</div>
-          </div>
+          {!decisionActive && (
+            <div className="text-center">
+              <div className="font-display text-base font-extrabold tracking-wide text-gold sm:text-2xl">Desi Dhandha</div>
+              <div className="text-[8px] uppercase tracking-[0.3em] text-white/45 sm:text-[10px]">Chaos Edition</div>
+            </div>
+          )}
 
           <div
             key={current.id}
-            className="animate-pop flex items-center gap-2 rounded-full border bg-black/30 px-3 py-0.5 text-[11px] font-semibold sm:py-1 sm:text-sm"
+            className="animate-pop flex shrink-0 items-center gap-2 rounded-full border bg-black/30 px-3 py-0.5 text-[11px] font-semibold sm:py-1 sm:text-sm"
             style={{ borderColor: current.color, boxShadow: `0 0 14px -2px ${current.color}` }}
           >
             <span className="text-sm sm:text-xl">{TOKEN_EMOJI[current.tokenId]}</span>
@@ -514,8 +554,9 @@ export function GameScreen({
           </div>
 
           {/* During the buy decision the deed card needs the centre height;
-              the dice have already been rolled, so the slot collapses. */}
-          {buyPhase ? null : use3D ? (
+              the dice have already been rolled, so the slot collapses. The
+              same goes for auction/debt/trade decisions. */}
+          {decisionActive || buyPhase ? null : use3D ? (
             // 3D dice live in the centre of the 3D board; keep the slot's
             // space so the centre panel layout does not jump between modes.
             <div className="dice-slot" aria-hidden="true" />
@@ -525,31 +566,64 @@ export function GameScreen({
             </div>
           )}
 
-          <div
-            role="status"
-            aria-live="polite"
-            className="min-h-[1.5rem] px-2 text-center text-[11px] leading-snug text-white/75 sm:text-sm"
-          >
-            {describePhase(state, viewerId)}
-          </div>
-
-          <div className="flex min-h-[52px] w-full items-center justify-center">
-            {!spectator && (
-              <ActionBar
-                state={state}
-                viewerId={viewerId}
-                allowAll={allowAll}
-                dispatch={dispatchOnce}
-                thinking={thinking}
-                locked={locked}
-              />
-            )}
-          </div>
-
-          {!spectator && state.tradeOffer && (
-            <div className="max-h-[26dvh] w-full overflow-y-auto">
-              <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} />
+          {!decisionActive && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="min-h-[1.5rem] px-2 text-center text-[11px] leading-snug text-white/75 sm:text-sm"
+            >
+              {describePhase(state, viewerId)}
             </div>
+          )}
+
+          {decisionActive && !panelSheetOpen ? (
+            // The panel fills the remaining centre height: its header and
+            // footer (bid input, Bid/Pass, bankrupt) stay pinned, only the
+            // bidder/terms list in the middle scrolls.
+            <div className="flex min-h-0 w-full flex-1 flex-col">
+              {!spectator && (
+                <ActionBar
+                  state={state}
+                  viewerId={viewerId}
+                  allowAll={allowAll}
+                  dispatch={dispatchOnce}
+                  thinking={thinking}
+                  locked={locked}
+                />
+              )}
+              {!spectator && state.tradeOffer && (
+                <div className="flex min-h-0 flex-1 flex-col">
+                  <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} />
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="flex min-h-[52px] w-full items-center justify-center">
+                {!spectator && !panelSheetOpen && (
+                  <ActionBar
+                    state={state}
+                    viewerId={viewerId}
+                    allowAll={allowAll}
+                    dispatch={dispatchOnce}
+                    thinking={thinking}
+                    locked={locked}
+                  />
+                )}
+              </div>
+
+              {!spectator && state.tradeOffer && !panelSheetOpen && (
+                <div className="max-h-[26dvh] w-full overflow-y-auto">
+                  <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} />
+                </div>
+              )}
+
+              {panelSheetOpen && (
+                <div className="rounded-full bg-black/40 px-3 py-1 text-[11px] font-semibold text-white/80">
+                  {decisionKind === 'auction' ? 'Auction' : decisionKind === 'debt' ? 'Debt decision' : 'Trade offer'} — see panel below
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -790,6 +864,37 @@ export function GameScreen({
             >
               Pass → Auction
             </button>
+          </div>
+        </div>
+      )}
+
+      {panelSheetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            decisionKind === 'auction'
+              ? 'Auction'
+              : decisionKind === 'debt'
+                ? 'Debt decision'
+                : 'Trade offer'
+          }
+          className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-3"
+        >
+          <div className="animate-modal-in panel flex h-[min(88dvh,42rem)] w-full max-w-sm flex-col overflow-hidden">
+            <div className="flex min-h-0 flex-1 flex-col">
+              {decisionKind === 'auction' && state.auction && (
+                <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} />
+              )}
+              {decisionKind === 'debt' && (
+                <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} />
+              )}
+              {decisionKind === 'trade' && state.tradeOffer && (
+                <div className="flex min-h-0 flex-1 flex-col p-3">
+                  <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} />
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
