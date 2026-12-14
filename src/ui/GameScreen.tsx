@@ -41,6 +41,24 @@ function saveView3DPreference(enabled: boolean): void {
   }
 }
 
+const GROUP_LABELS_KEY = 'desi-group-labels';
+
+function loadGroupLabelsPreference(): boolean {
+  try {
+    return localStorage.getItem(GROUP_LABELS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveGroupLabelsPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(GROUP_LABELS_KEY, enabled ? '1' : '0');
+  } catch {
+    // storage unavailable — toggle just won't persist
+  }
+}
+
 /** If the 3D view throws at runtime, fall back to 2D instead of losing the game screen. */
 class Board3DErrorBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -201,6 +219,7 @@ export function GameScreen({
   const [heatmap, setHeatmap] = useState(false);
   const [listView, setListView] = useState(false);
   const [view3D, setView3D] = useState<boolean>(() => loadView3DPreference());
+  const [groupLabels, setGroupLabels] = useState<boolean>(() => loadGroupLabelsPreference());
   const [webglUnavailable] = useState<boolean>(() => !isWebGLAvailable());
   const [viewNotice, setViewNotice] = useState<string | null>(null);
   const use3D = view3D && !webglUnavailable;
@@ -526,6 +545,19 @@ export function GameScreen({
           <button
             type="button"
             className="btn-ghost !py-1"
+            aria-pressed={groupLabels}
+            title="Show short group labels in tile bands"
+            onClick={() => {
+              const next = !groupLabels;
+              setGroupLabels(next);
+              saveGroupLabelsPreference(next);
+            }}
+          >
+            {groupLabels ? '🏷️ Group labels on' : '🏷️ Group labels'}
+          </button>
+          <button
+            type="button"
+            className="btn-ghost !py-1"
             aria-pressed={use3D}
             aria-label={use3D ? 'Switch to 2D board' : 'Switch to 3D board'}
             title={use3D ? 'Switch to 2D board' : 'Switch to 3D board'}
@@ -610,6 +642,7 @@ export function GameScreen({
                       events={events}
                       eventBatchId={eventBatchId}
                       smallScreen={boardWidth > 0 && boardWidth < 520}
+                      showGroupLabels={groupLabels}
                       onContextLost={handleContextLost}
                     />
                   </Suspense>
@@ -626,6 +659,7 @@ export function GameScreen({
             <GameBoard
               state={state}
               heatmap={heatmap}
+              showGroupLabels={groupLabels}
               selectedTileId={selectedTileId}
               onSelect={setSelectedTileId}
               diceKey={diceKey}

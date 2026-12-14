@@ -88,5 +88,7 @@ export function tileColor(tile: BoardTile): string | undefined {
   if (tile.type === 'PROPERTY') return groupColors[tile.colorGroup];
   if (tile.type === 'RAILWAY') return tokens.texture.railwayStrip;
   if (tile.type === 'UTILITY') return tokens.texture.utilityStrip;
+  if (tile.type === 'CHANCE') return tokens.texture.chanceStrip;
+  if (tile.type === 'COMMUNITY_CHEST') return tokens.texture.chestStrip;
   return undefined;
 }

@@ -203,6 +203,7 @@ function AnimatedToken({
 export function GameBoard({
   state,
   heatmap,
+  showGroupLabels = false,
   selectedTileId,
   onSelect,
   diceKey,
@@ -212,6 +213,7 @@ export function GameBoard({
 }: {
   state: GameState;
   heatmap: boolean;
+  showGroupLabels?: boolean;
   selectedTileId: number | null;
   onSelect: (tileId: number) => void;
   diceKey: string;
@@ -246,8 +248,12 @@ export function GameBoard({
       }}
     >
       <div
-        className="animate-board-in grid h-full w-full gap-[2px] rounded-xl bg-feltdark/80 p-[3px] shadow-2xl ring-1 ring-white/10"
-        style={{ gridTemplateColumns: tracks, gridTemplateRows: tracks }}
+        className="animate-board-in grid h-full w-full gap-[2px] rounded-xl bg-feltdark/80 p-[3px] shadow-2xl"
+        style={{
+          gridTemplateColumns: tracks,
+          gridTemplateRows: tracks,
+          border: `1px solid ${withAlpha(tokens.colors.goldTrim, 0.6)}`,
+        }}
       >
         {Array.from({ length: 40 }, (_, id) => {
           const { row, col } = cellFor(id);
@@ -257,6 +263,7 @@ export function GameBoard({
                 tileId={id}
                 state={state}
                 heatmap={heatmap}
+                showGroupLabels={showGroupLabels}
                 onSelect={onSelect}
                 style={selectedTileId === id ? { outline: `2px solid ${tokens.colors.gold}`, outlineOffset: '1px' } : undefined}
               />

@@ -1,12 +1,9 @@
 import type { CSSProperties } from 'react';
-import { DESI_TOKENS, RAILWAY_RENT, UTILITY_MULTIPLIERS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
-import { colorName } from '../data/colorNames.ts';
+import { RAILWAY_RENT, UTILITY_MULTIPLIERS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { BoardTile } from '../data/boardData.ts';
 import type { GameState } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
-import { groupMarkers, tokens, withAlpha } from '../theme/tokens.ts';
-
-const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
+import { groupMarkers, tokens } from '../theme/tokens.ts';
 
 const ICONS: Record<string, string> = {
   go: '➡️',
@@ -25,6 +22,8 @@ const ICONS: Record<string, string> = {
 // UI-only display names (board data is untouched).
 // \u00AD is a "soft hyphen": the hyphen only appears if the name actually has to wrap.
 const SHORT_NAMES: Record<number, string> = {
+  1: 'Vado\u00ADdara',
+  9: 'Guwa\u00ADhati',
   2: 'Comm. Chest',
   17: 'Comm. Chest',
   33: 'Comm. Chest',
@@ -35,9 +34,11 @@ const SHORT_NAMES: Record<number, string> = {
   34: 'Benga\u00ADluru',
   5: 'Chennai Central',
   15: 'Howrah Jn',
-  25: 'New Delhi Stn',
+  25: 'Delhi Stn',
   35: 'CST Mumbai',
   12: 'Electric Co.',
+  31: 'Kol\u00ADkata',
+  39: 'Mum\u00ADbai',
 };
 
 const CORNER_LABEL: Record<number, string[]> = {
@@ -52,13 +53,13 @@ const RENT_LABELS = ['Rent', '1 house', '2 houses', '3 houses', '4 houses', 'Hot
 // Band marker text is dark on the light groups, ivory on the dark ones.
 const LIGHT_MARKER_GROUPS = new Set(['LIGHT_BLUE', 'YELLOW', 'ORANGE']);
 
-// Text sizes (all scale with the board width)
-const NAME_FS = 'clamp(8px, 1.5cqw, 17px)';
-const PRICE_FS = 'clamp(8px, 1.45cqw, 16px)';
-const ICON_FS = 'clamp(11px, 1.9cqw, 22px)';
-const BIG_ICON_FS = 'clamp(18px, 4.5cqw, 42px)';
-const CORNER_ICON_FS = 'clamp(22px, 5cqw, 54px)';
-const CORNER_FS = 'clamp(12px, 2.5cqw, 27px)';
+// Text sizes (all scale with the board width); at most two on a tile: name + price.
+const NAME_FS = 'clamp(6px, 1.35cqw, 16px)';
+const PRICE_FS = 'clamp(6.5px, 1.4cqw, 15px)';
+const ICON_FS = 'clamp(7px, 1.8cqw, 20px)';
+const BIG_ICON_FS = 'clamp(15px, 4cqw, 40px)';
+const CORNER_ICON_FS = 'clamp(16px, 4.2cqw, 48px)';
+const CORNER_FS = 'clamp(9px, 2.1cqw, 24px)';
 
 type Side = 'corner' | 'bottom' | 'left' | 'top' | 'right';
 
@@ -124,22 +125,21 @@ function TipBody({ tile }: { tile: BoardTile }) {
   return <div className="text-white/60">{tile.type.replaceAll('_', ' ')}</div>;
 }
 
-/** Ivory house with a dark outline (two layered pentagons), visible on every group color. */
+/** Plain ivory house (single pentagon; reads clearly on the dark tile body). */
 function HouseIcon() {
   return (
     <svg viewBox="0 0 20 18" style={{ width: 'clamp(6px, 1.5cqw, 13px)', height: 'auto' }} aria-hidden="true">
-      <polygon points="10,0 20,9 17.4,9 17.4,18 2.6,18 2.6,9 0,9" fill={tokens.texture.houseOutline} />
-      <polygon points="10,2.8 16.8,9.6 15,9.6 15,16 5,16 5,9.6 3.2,9.6" fill={tokens.texture.house} />
+      <polygon points="10,0 20,9 17.4,9 17.4,18 2.6,18 2.6,9 0,9" fill={tokens.texture.house} />
     </svg>
   );
 }
 
-/** One wider hotel: dark body with a gold edge. */
+/** One wider gold hotel block. */
 function HotelIcon() {
   return (
     <svg viewBox="0 0 26 20" style={{ width: 'clamp(14px, 3.2cqw, 26px)', height: 'auto' }} aria-hidden="true">
-      <polygon points="13,1 25,9 1,9" fill={tokens.texture.hotel} stroke={tokens.colors.goldTrim} strokeWidth="1.6" />
-      <rect x="3" y="9" width="20" height="10" fill={tokens.texture.hotel} stroke={tokens.colors.goldTrim} strokeWidth="1.6" />
+      <polygon points="13,1 25,9 1,9" fill={tokens.texture.hotel} />
+      <rect x="3" y="9" width="20" height="10" fill={tokens.texture.hotel} />
     </svg>
   );
 }
@@ -148,12 +148,14 @@ export function Tile({
   tileId,
   state,
   heatmap,
+  showGroupLabels = false,
   onSelect,
   style,
 }: {
   tileId: number;
   state: GameState;
   heatmap: boolean;
+  showGroupLabels?: boolean;
   onSelect: (tileId: number) => void;
   style?: CSSProperties;
 }) {
@@ -166,30 +168,13 @@ export function Tile({
   const isCorner = side === 'corner';
   const label = SHORT_NAMES[tileId] ?? tile.name;
 
-  const bg =
-    heatmap && owner
-      ? `${owner.color}55`
-      : isCorner || tile.type === 'CHANCE' || tile.type === 'COMMUNITY_CHEST'
-        ? tokens.texture.byType[tile.type]
-        : 'var(--tile-base)';
-  const textColor =
-    heatmap && owner
-      ? tokens.tile.textLight
-      : isCorner
-        ? tile.type === 'JAIL'
-          ? tokens.tile.text
-          : tokens.tile.textLight
-        : tokens.tile.text;
+  const bg = heatmap && owner ? `${owner.color}55` : tokens.tile.base;
+  const textColor = tokens.tile.text;
 
-  const priceChip = isOwnable(tile) ? (
+  const priceEl = isOwnable(tile) ? (
     <span
-      className="inline-block rounded-full border px-[6px] py-[1px] font-semibold leading-none"
-      style={{
-        fontSize: PRICE_FS,
-        backgroundColor: withAlpha(tokens.tile.text, 0.08),
-        borderColor: withAlpha(tokens.tile.text, 0.18),
-        color: tokens.tile.text,
-      }}
+      className="font-semibold leading-none"
+      style={{ fontSize: PRICE_FS, color: tokens.colors.goldTrim }}
     >
       {formatMoney(tile.price)}
     </span>
@@ -217,11 +202,10 @@ export function Tile({
 
   const stripEl = buildingsEl ? (
     <div
-      className={`flex shrink-0 items-center justify-center ${sideways ? 'h-full flex-col border-x' : 'w-full flex-row border-y'}`}
+      className={`flex shrink-0 items-center justify-center ${sideways ? 'h-full flex-col' : 'w-full flex-row'}`}
       style={{
         flexBasis: 'clamp(9px, 2cqw, 17px)',
         background: tokens.tile.buildingStrip,
-        borderColor: withAlpha(tokens.tile.text, 0.18),
       }}
     >
       {buildingsEl}
@@ -232,17 +216,16 @@ export function Tile({
     <div
       className="relative flex shrink-0 items-center justify-center overflow-hidden"
       style={{
-        flexBasis: 'clamp(11px, 2.4cqw, 22px)',
+        flexBasis: 'clamp(7px, 1.7cqw, 15px)',
         background: color,
-        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.28)',
       }}
     >
-      {tile.type === 'PROPERTY' && (
+      {showGroupLabels && tile.type === 'PROPERTY' && (
         <span
           className="font-extrabold leading-none"
           style={{
-            fontSize: 'clamp(6px, 1.15cqw, 11px)',
-            color: LIGHT_MARKER_GROUPS.has(tile.colorGroup) ? tokens.tile.text : tokens.tile.textLight,
+            fontSize: PRICE_FS,
+            color: LIGHT_MARKER_GROUPS.has(tile.colorGroup) ? '#141414' : tokens.tile.textLight,
           }}
         >
           {groupMarkers[tile.colorGroup]}
@@ -251,21 +234,34 @@ export function Tile({
     </div>
   ) : null;
 
+  // Band/strip sit on the inner edge (baseline wrap trick): DOM order is
+  // price(outer) → body → building strip → band(inner), reversed per side.
+  const wrapClass =
+    side === 'top' ? 'flex-col' : side === 'bottom' ? 'flex-col-reverse' : side === 'left' ? 'flex-row' : 'flex-row-reverse';
+
   const bodyEl = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col px-[3px] py-[2px] text-center">
-      <span className="font-bold leading-[1.1]" style={{ fontSize: NAME_FS, overflowWrap: 'normal', hyphens: 'manual' }}>
-        {label}
-      </span>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center px-[2px] text-center">
       {tile.icon && (
         <span
-          className="flex flex-1 items-center justify-center leading-none"
-          style={{ fontSize: tile.type === 'CHANCE' || tile.type === 'COMMUNITY_CHEST' ? BIG_ICON_FS : ICON_FS }}
+          className="shrink-0 leading-none"
+          style={{ fontSize: !sideways && (tile.type === 'CHANCE' || tile.type === 'COMMUNITY_CHEST') ? BIG_ICON_FS : ICON_FS }}
         >
           {ICONS[tile.icon] ?? '•'}
         </span>
       )}
-      {!tile.icon && <span className="flex-1" />}
-      {priceChip && <span className="shrink-0 pb-[1px]">{priceChip}</span>}
+      {/* Name gets the remaining body height (flex-1, min-h-0) so a 2-line wrap
+          can never spill into the band or price rows. */}
+      <span
+        className="flex min-h-0 w-full flex-1 items-center justify-center font-bold leading-[1.05]"
+        style={{ fontSize: NAME_FS, overflowWrap: 'anywhere', hyphens: 'manual' }}
+      >
+        {label}
+      </span>
+      {sideways && priceEl && (
+        <span className="shrink-0 pb-[2px] leading-none" style={{ fontSize: PRICE_FS }}>
+          {priceEl}
+        </span>
+      )}
     </div>
   );
 
@@ -278,10 +274,8 @@ export function Tile({
         style={{
           ...style,
           background: bg,
-          backgroundImage: `repeating-linear-gradient(135deg, ${withAlpha(tokens.tile.text, 0.035)} 0 1px, transparent 1px 3px)`,
-          borderColor: owner ? owner.color : withAlpha(tokens.tile.text, 0.18),
+          borderColor: owner ? owner.color : 'rgba(255,255,255,0.1)',
           color: textColor,
-          ...(isCorner ? { boxShadow: `inset 0 0 0 2px ${tokens.colors.goldTrim}` } : {}),
         }}
         className={`relative block h-full w-full overflow-hidden rounded-[5px] text-left transition duration-150 hover:brightness-125 active:scale-[0.97] ${
           owner ? 'border-2' : 'border'
@@ -303,20 +297,11 @@ export function Tile({
             </span>
           </div>
         ) : (
-          <div className={`absolute inset-0 flex ${sideways ? 'flex-row' : 'flex-col'}`}>
-            {(side === 'bottom' || side === 'right') && (
-              <>
-                {bandEl}
-                {stripEl}
-              </>
-            )}
+          <div className={`absolute inset-0 flex ${wrapClass}`}>
+            {!sideways && priceEl && <div className="shrink-0 py-[2px] text-center">{priceEl}</div>}
             {bodyEl}
-            {(side === 'top' || side === 'left') && (
-              <>
-                {stripEl}
-                {bandEl}
-              </>
-            )}
+            {stripEl}
+            {bandEl}
           </div>
         )}
 
@@ -324,36 +309,23 @@ export function Tile({
           <>
             <div className="pointer-events-none absolute inset-0" style={{ background: tokens.texture.mortgagedDim }} />
             <span
-              className="pointer-events-none absolute bottom-[2px] left-[2px] grid place-items-center rounded-full font-extrabold leading-none"
+              role="img"
+              aria-label="Mortgaged"
+              className="pointer-events-none absolute bottom-[2px] left-[2px] grid place-items-center rounded-full leading-none"
               style={{
                 width: 'clamp(11px, 1.9cqw, 19px)',
                 height: 'clamp(11px, 1.9cqw, 19px)',
-                fontSize: 'clamp(7px, 1.25cqw, 11px)',
+                fontSize: 'clamp(6px, 1.1cqw, 10px)',
                 background: tokens.texture.mortgagedBadge,
-                color: tokens.texture.mortgagedBadgeText,
                 border: `1px solid ${tokens.texture.mortgagedBadgeStroke}`,
               }}
             >
-              M
+              🔒
             </span>
           </>
         )}
 
-        {owner && (
-          <span
-            key={owner.id}
-            className="animate-pop absolute right-0 top-0 flex items-center justify-center rounded-bl leading-none"
-            style={{
-              background: owner.color,
-              width: 'clamp(13px, 2cqw, 22px)',
-              height: 'clamp(13px, 2cqw, 22px)',
-              fontSize: 'clamp(9px, 1.5cqw, 15px)',
-            }}
-            title={`${owner.name} (${colorName(owner.color)})`}
-          >
-            {TOKEN_EMOJI[owner.tokenId] ?? owner.name.charAt(0).toUpperCase()}
-          </span>
-        )}
+        {/* Owner signal is the colored border edge only (see button borderColor). */}
       </button>
 
       <div role="tooltip" className={`tile-tooltip hidden lg:block ${tipPosition(tileId)}`}>

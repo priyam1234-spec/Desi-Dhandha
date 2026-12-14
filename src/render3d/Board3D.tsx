@@ -52,29 +52,15 @@ function tileStripColor(tile: BoardTile): string | null {
   if (tile.type === 'PROPERTY') return groupColors[tile.colorGroup];
   if (tile.type === 'RAILWAY') return tokens.texture.railwayStrip;
   if (tile.type === 'UTILITY') return tokens.texture.utilityStrip;
+  if (tile.type === 'CHANCE') return tokens.texture.chanceStrip;
+  if (tile.type === 'COMMUNITY_CHEST') return tokens.texture.chestStrip;
   return null;
 }
 
 // Band marker text is dark on the light groups, ivory on the dark ones (mirrors 2D Tile).
 const MARKER_DARK_TEXT_GROUPS = new Set(['LIGHT_BLUE', 'YELLOW', 'ORANGE']);
 
-/** Traces a rounded-rectangle path (no reliance on ctx.roundRect). */
-function roundedRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const rad = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.lineTo(x + w - rad, y);
-  ctx.arcTo(x + w, y, x + w, y + rad, rad);
-  ctx.lineTo(x + w, y + h - rad);
-  ctx.arcTo(x + w, y + h, x + w - rad, y + h, rad);
-  ctx.lineTo(x + rad, y + h);
-  ctx.arcTo(x, y + h, x, y + h - rad, rad);
-  ctx.lineTo(x, y + rad);
-  ctx.arcTo(x, y, x + rad, y, rad);
-  ctx.closePath();
-}
-
-/** Pentagon house glyph pointing toward `angle` (canvas rotation). Ivory fill, dark outline layer behind. */
+/** Pentagon house glyph pointing toward `angle` (canvas rotation). Plain ivory fill. */
 function drawHouseGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, angle: number): void {
   const pts: [number, number][] = [
     [0, -0.5],
@@ -86,23 +72,18 @@ function drawHouseGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, s
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(angle);
-  for (const [fill, s] of [
-    [tokens.texture.houseOutline, size * 1.22],
-    [tokens.texture.house, size],
-  ] as const) {
-    ctx.beginPath();
-    pts.forEach(([px, py], i) => {
-      if (i === 0) ctx.moveTo(px * s, py * s);
-      else ctx.lineTo(px * s, py * s);
-    });
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-  }
+  ctx.beginPath();
+  pts.forEach(([px, py], i) => {
+    if (i === 0) ctx.moveTo(px * size, py * size);
+    else ctx.lineTo(px * size, py * size);
+  });
+  ctx.closePath();
+  ctx.fillStyle = tokens.texture.house;
+  ctx.fill();
   ctx.restore();
 }
 
-/** One wider hotel block: dark body, gold edge, roof pointing toward `angle`. */
+/** One wider hotel block: gold body with a dark edge, roof pointing toward `angle`. */
 function drawHotelGlyph(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -129,14 +110,14 @@ function drawHotelGlyph(
   ctx.closePath();
   ctx.fillStyle = tokens.texture.hotel;
   ctx.fill();
-  ctx.strokeStyle = tokens.colors.goldTrim;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.4)';
   ctx.lineWidth = Math.max(1.5, height * 0.12);
   ctx.stroke();
   ctx.restore();
 }
 
 /** Draws the whole board face into a canvas and wraps it in a CanvasTexture. */
-function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture {
+function createBoardTexture(state: GameState, size: number, showGroupLabels = false): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -164,20 +145,6 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
     ctx.fillStyle = tileBackground(tile);
     ctx.fillRect(rx, ry, rw, rh);
 
-    // Subtle deterministic grain so tiles don't read as flat fills.
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(rx, ry, rw, rh);
-    ctx.clip();
-    const dot = Math.max(1.5, scale * 0.02);
-    for (let i = 0; i < 42; i++) {
-      const r1 = Math.abs(Math.sin(tile.id * 127.1 + i * 311.7) * 43758.5453) % 1;
-      const r2 = Math.abs(Math.sin(tile.id * 269.5 + i * 183.3) * 28001.8384) % 1;
-      ctx.fillStyle = i % 2 === 0 ? withAlpha(tokens.tile.text, 0.045) : withAlpha(tokens.tile.textLight, 0.05);
-      ctx.fillRect(rx + r1 * rw, ry + r2 * rh, dot, dot);
-    }
-    ctx.restore();
-
     ctx.save();
     ctx.translate(rx + rw / 2, ry + rh / 2);
 
@@ -185,9 +152,9 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
     const isSideStrip = side === 'left' || side === 'right';
     // Fixed-size band on the INNER edge (toward board centre, matching 2D Tile);
     // it never thickens for buildings — those sit on a neutral strip beside it.
-    const bandT = isCorner ? 0 : isSideStrip ? localW * 0.24 : localH * 0.26;
+    const bandT = isCorner ? 0 : isSideStrip ? localW * 0.18 : localH * 0.18;
     const buildT =
-      !isCorner && ps.buildings > 0 ? (isSideStrip ? localW * 0.2 : localH * 0.2) : 0;
+      !isCorner && ps.buildings > 0 ? (isSideStrip ? localW * 0.16 : localH * 0.16) : 0;
     if (strip && !isCorner) {
       ctx.fillStyle = strip;
       if (side === 'bottom') ctx.fillRect(-localW / 2, -localH / 2, localW, bandT);
@@ -195,35 +162,11 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
       else if (side === 'left') ctx.fillRect(localW / 2 - bandT, -localH / 2, bandT, localH);
       else ctx.fillRect(-localW / 2, -localH / 2, bandT, localH);
 
-      // Bevel: bright line inside the band, shadow line on its body-side edge.
-      ctx.lineWidth = Math.max(1.5, scale * 0.025);
-      const bevel = (pts: [number, number][], style: string) => {
-        ctx.strokeStyle = style;
-        ctx.beginPath();
-        pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-        ctx.stroke();
-      };
-      const hi = 'rgba(255, 255, 255, 0.35)';
-      const sh = 'rgba(0, 0, 0, 0.28)';
       const hw = localW / 2;
       const hh = localH / 2;
-      const bo = Math.max(2, scale * 0.03);
-      if (side === 'bottom') {
-        bevel([[-hw, -hh + bo], [hw, -hh + bo]], hi);
-        bevel([[-hw, -hh + bandT], [hw, -hh + bandT]], sh);
-      } else if (side === 'top') {
-        bevel([[-hw, hh - bo], [hw, hh - bo]], hi);
-        bevel([[-hw, hh - bandT], [hw, hh - bandT]], sh);
-      } else if (side === 'left') {
-        bevel([[hw - bo, -hh], [hw - bo, hh]], hi);
-        bevel([[hw - bandT, -hh], [hw - bandT, hh]], sh);
-      } else {
-        bevel([[-hw + bo, -hh], [-hw + bo, hh]], hi);
-        bevel([[-hw + bandT, -hh], [-hw + bandT, hh]], sh);
-      }
 
-      // Group marker text inside the band (property tiles only).
-      if (tile.type === 'PROPERTY') {
+      // Optional group marker text inside the band (property tiles only).
+      if (showGroupLabels && tile.type === 'PROPERTY') {
         const marker = groupMarkers[tile.colorGroup];
         ctx.fillStyle = MARKER_DARK_TEXT_GROUPS.has(tile.colorGroup) ? tokens.tile.text : tokens.tile.textLight;
         ctx.textAlign = 'center';
@@ -247,7 +190,7 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
       }
     }
 
-    // Neutral building strip next to the band, with ivory houses / dark+gold hotel.
+    // Neutral building strip next to the band, with ivory houses / gold hotel.
     if (buildT > 0 && tile.type === 'PROPERTY') {
       ctx.fillStyle = tokens.tile.buildingStrip;
       if (side === 'bottom') ctx.fillRect(-localW / 2, -localH / 2 + bandT, localW, buildT);
@@ -280,14 +223,6 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
       }
     }
 
-    // Gold inset on corner tiles.
-    if (isCorner) {
-      const inset = Math.min(localW, localH) * 0.055;
-      ctx.strokeStyle = withAlpha(tokens.colors.goldTrim, 0.9);
-      ctx.lineWidth = Math.max(2, scale * 0.05);
-      ctx.strokeRect(-localW / 2 + inset, -localH / 2 + inset, localW - inset * 2, localH - inset * 2);
-    }
-
     if (ps.mortgaged) {
       ctx.fillStyle = tokens.texture.mortgagedDim;
       ctx.fillRect(-localW / 2, -localH / 2, localW, localH);
@@ -303,7 +238,7 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
     const zoneCenterX =
       !isCorner && side === 'left' ? -(bandT + buildT) / 2 : !isCorner && side === 'right' ? (bandT + buildT) / 2 : 0;
     const bodyW = localW - (isSideStrip && !isCorner ? bandT + buildT : 0);
-    const maxTextW = bodyW * 0.9;
+    const maxTextW = bodyW * 0.88;
 
     const lines = tileLabelLines(tile.name);
     const minDim = Math.min(localW, localH);
@@ -335,21 +270,11 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
 
     const priceText = 'price' in tile ? formatMoney(tile.price) : tile.type === 'TAX' ? formatMoney(tile.amount) : null;
     if (priceText) {
-      const priceFontPx = fitFont(ctx, priceText, maxTextW * 0.7, minDim * 0.17);
-      ctx.font = `700 ${priceFontPx}px system-ui, sans-serif`;
-      const textW = ctx.measureText(priceText).width;
-      const pillW = textW + priceFontPx * 1.1;
-      const pillH = priceFontPx * 1.55;
-      const pillCx = zoneCenterX;
-      const pillCy = zoneTopY + zoneH * (tile.icon ? 0.86 : 0.7);
-      roundedRectPath(ctx, pillCx - pillW / 2, pillCy - pillH / 2, pillW, pillH, pillH / 2);
-      ctx.fillStyle = withAlpha(ink === tokens.tile.text ? tokens.tile.text : tokens.tile.textLight, 0.08);
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(ink === tokens.tile.text ? tokens.tile.text : tokens.tile.textLight, 0.22);
-      ctx.lineWidth = Math.max(1, priceFontPx * 0.08);
-      ctx.stroke();
+      const priceFontPx = fitFont(ctx, priceText, maxTextW, minDim * 0.16);
+      ctx.font = `600 ${priceFontPx}px system-ui, sans-serif`;
+      ctx.fillStyle = tokens.colors.goldTrim;
+      ctx.fillText(priceText, zoneCenterX, zoneTopY + zoneH * (tile.icon ? 0.88 : 0.78));
       ctx.fillStyle = ink;
-      ctx.fillText(priceText, pillCx, pillCy);
     }
 
     // Buildings are drawn on the neutral strip above (next to the band).
@@ -365,30 +290,13 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
       ctx.strokeStyle = tokens.texture.mortgagedBadgeStroke;
       ctx.lineWidth = Math.max(1, r * 0.14);
       ctx.stroke();
-      ctx.font = `800 ${r * 1.15}px system-ui, sans-serif`;
+      ctx.font = `${r * 1.1}px system-ui, sans-serif`;
       ctx.fillStyle = tokens.texture.mortgagedBadgeText;
-      ctx.fillText('M', bx, by);
+      ctx.fillText('🔒', bx, by);
       ctx.fillStyle = ink;
     }
 
-    // Owner chip: coloured disc with the player's initial.
-    if (ps.ownerId) {
-      const owner = playerById.get(ps.ownerId);
-      if (owner) {
-        const r = Math.min(localW, localH) * 0.12;
-        ctx.beginPath();
-        ctx.arc(localW / 2 - r * 1.15, -localH / 2 + r * 1.15, r, 0, Math.PI * 2);
-        ctx.fillStyle = owner.color;
-        ctx.fill();
-        ctx.strokeStyle = tokens.texture.ownerChipStroke;
-        ctx.lineWidth = Math.max(1, r * 0.18);
-        ctx.stroke();
-        ctx.font = `800 ${r * 1.1}px system-ui, sans-serif`;
-        ctx.fillStyle = tokens.texture.ownerChipText;
-        ctx.fillText((owner.name || '?').charAt(0).toUpperCase(), localW / 2 - r * 1.15, -localH / 2 + r * 1.15);
-        ctx.fillStyle = ink;
-      }
-    }
+    // Owner signal is the thin coloured frame only (drawn below, unrotated).
 
     ctx.restore();
 
@@ -400,7 +308,7 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
       const owner = playerById.get(ps.ownerId);
       if (owner) {
         ctx.strokeStyle = owner.color;
-        ctx.lineWidth = Math.max(2, scale * 0.09);
+        ctx.lineWidth = Math.max(1.5, scale * 0.055);
         const inset = ctx.lineWidth / 2 + 1;
         ctx.strokeRect(rx + inset, ry + inset, rw - inset * 2, rh - inset * 2);
       }
@@ -461,6 +369,12 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
     centreSize - innerInset * 2,
   );
 
+  // Gold hairline frame around the whole board face.
+  const frameInset = scale * 0.045;
+  ctx.strokeStyle = withAlpha(tokens.colors.goldTrim, 0.75);
+  ctx.lineWidth = Math.max(1.5, scale * 0.03);
+  ctx.strokeRect(frameInset, frameInset, size - frameInset * 2, size - frameInset * 2);
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
@@ -469,14 +383,14 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
 }
 
 /** Signature of everything the texture/tokens depend on (regen only then). */
-function boardSignature(state: GameState): string {
+function boardSignature(state: GameState, showGroupLabels = false): string {
   let sig = state.players.map((p) => `${p.id}:${p.color}`).join(',');
   sig += '|';
   for (let id = 0; id < 40; id++) {
     const ps = state.props[id];
     if (ps && (ps.ownerId || ps.mortgaged || ps.buildings > 0)) sig += `${id}:${ps.ownerId ?? ''}:${ps.mortgaged ? 1 : 0}:${ps.buildings};`;
   }
-  sig += `|${state.players.map((p) => p.position).join(',')}`;
+  sig += `|${state.players.map((p) => p.position).join(',')}|labels:${showGroupLabels ? 1 : 0}`;
   return sig;
 }
 
@@ -720,6 +634,8 @@ export interface Board3DProps {
   eventBatchId?: number;
   /** Use a 1536px texture instead of 2048px (small screens). */
   smallScreen?: boolean;
+  /** Draw short group markers ("Or", "Ye", ...) inside property bands. */
+  showGroupLabels?: boolean;
   /** Called when the WebGL context is lost so the parent can fall back to 2D. */
   onContextLost?: () => void;
 }
@@ -729,15 +645,16 @@ export default function Board3D({
   events = EMPTY_EVENTS,
   eventBatchId = 0,
   smallScreen = false,
+  showGroupLabels = false,
   onContextLost,
 }: Board3DProps) {
   const stateRef = useRef(state);
   stateRef.current = state;
-  const signature = useMemo(() => boardSignature(state), [state]);
+  const signature = useMemo(() => boardSignature(state, showGroupLabels), [state, showGroupLabels]);
   const size = smallScreen ? 1536 : 2048;
 
   const texture = useMemo(
-    () => createBoardTexture(stateRef.current, size),
+    () => createBoardTexture(stateRef.current, size, showGroupLabels),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [signature, size],
   );
@@ -756,8 +673,9 @@ export default function Board3D({
     const geoTall = new THREE.BoxGeometry(1 - GAP, TILE_BOX_HEIGHT, 1.5 - GAP);
     const geoCorner = new THREE.BoxGeometry(1.5 - GAP, TILE_BOX_HEIGHT, 1.5 - GAP);
     const materials = new Map<string, THREE.MeshStandardMaterial>();
-    for (const [type, color] of Object.entries(tokens.texture.byType)) {
-      materials.set(type, new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0 }));
+    for (const type of Object.keys(tokens.texture.byType)) {
+      // Slightly lighter than the printed face so box sides/edges catch the key light.
+      materials.set(type, new THREE.MeshStandardMaterial({ color: '#23232c', roughness: 0.55, metalness: 0 }));
     }
     const fallback = new THREE.MeshStandardMaterial({ color: tokens.texture.slab, roughness: 0.85, metalness: 0 });
     return { geoWide, geoTall, geoCorner, materials, fallback };
