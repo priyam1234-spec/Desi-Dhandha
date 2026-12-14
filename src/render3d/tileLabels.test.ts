@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOARD_TILES } from '../data/boardData.ts';
 import { tileDisplayName } from '../utils/tileDisplayName.ts';
-import { TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines } from './tileLabels.ts';
+import { TILE_LABEL_SHORT_FORMS, TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines, tileLabelShortForm } from './tileLabels.ts';
 
 describe('tileLabelLines', () => {
   it('keeps short names on one line', () => {
@@ -54,6 +54,34 @@ describe('tileLabelLines', () => {
       const lines = tileLabelLines(tileDisplayName(tile.id), short);
       expect(lines.length, tile.name).toBeLessThanOrEqual(2);
       expect(lines.join(' '), tile.name).toBe(tileDisplayName(tile.id).replaceAll('\u00AD', ''));
+    }
+  });
+
+  it('3D short forms: the four squeezed tiles get a one-line form', () => {
+    expect(tileLabelShortForm(12)).toBe('Power Co.');
+    expect(tileLabelShortForm(15)).toBe('Howrah');
+    expect(tileLabelShortForm(35)).toBe('CST');
+    expect(tileLabelShortForm(38)).toBe('Lux. Tax');
+    // Full display names are untouched (cards/tooltips/feed keep them).
+    expect(tileDisplayName(12)).toBe('Electric Co.');
+    expect(tileDisplayName(15)).toBe('Howrah Jn');
+    expect(tileDisplayName(35)).toBe('CST Mumbai');
+    expect(tileDisplayName(38)).toBe('Luxury Tax');
+    // Only those four tiles have a short form.
+    for (const tile of BOARD_TILES) {
+      const expected = [12, 15, 35, 38].includes(tile.id);
+      expect(tileLabelShortForm(tile.id) !== null, `tile ${tile.id}`).toBe(expected);
+    }
+  });
+
+  it('every short form is unique, non-empty, and fits one default line', () => {
+    const forms = Object.values(TILE_LABEL_SHORT_FORMS);
+    expect(forms.length).toBeGreaterThan(0);
+    expect(new Set(forms).size).toBe(forms.length);
+    for (const form of forms) {
+      expect(form.trim().length).toBeGreaterThan(0);
+      expect(form.length).toBeLessThanOrEqual(9);
+      expect(form).not.toContain('\n');
     }
   });
 });

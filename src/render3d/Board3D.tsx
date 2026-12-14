@@ -16,7 +16,7 @@ import type { GameEvent, GameState, Player } from '../engine/types.ts';
 import { prefersReducedMotion } from '../ui/motion.ts';
 import { BOARD_UNITS, TOKEN_FOOTPRINT_RADIUS, rotatedSideTextLayout, sideFor, tileIdAtPoint, tileIndexToPosition, tileTextZoneRectWithStrips, tokenRadiusForCount, tokenSlotPosition } from './layout.ts';
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
-import { TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines } from './tileLabels.ts';
+import { TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines, tileLabelShortForm } from './tileLabels.ts';
 import { tileDisplayName } from '../utils/tileDisplayName.ts';
 import { groupColors, groupMarkers, tokens, withAlpha } from '../theme/tokens.ts';
 import { TokenTracker } from './tokenAnimation.ts';
@@ -259,10 +259,15 @@ function createBoardTexture(
     const bodyW = Math.max(1, zoneMaxX - zoneMinX);
     const maxTextW = bodyW * 0.88;
 
-    const lines = tileLabelLines(
-      tileDisplayName(tile.id),
-      smallScreen ? TILE_LABEL_SHORT_MAX_CHARS : undefined,
-    );
+    // Tiles with a 3D short form stay on one line at full fitted size;
+    // everything else wraps the shared 2D display name.
+    const shortForm = tileLabelShortForm(tile.id);
+    const lines = shortForm
+      ? [shortForm]
+      : tileLabelLines(
+          tileDisplayName(tile.id),
+          smallScreen ? TILE_LABEL_SHORT_MAX_CHARS : undefined,
+        );
     const minDim = Math.min(localW, localH);
     const priceText = 'price' in tile ? formatMoney(tile.price) : tile.type === 'TAX' ? formatMoney(tile.amount) : null;
     const rotLayout = rotatedSideTextLayout(
