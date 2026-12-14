@@ -18,7 +18,7 @@ export interface HouseRules {
   sellRefundPct: number;
   /** NOT IMPLEMENTED YET — reserved. */
   freeParkingJackpot: boolean;
-  /** NOT IMPLEMENTED YET (trades come in the next step). false = proposer's own turn only. */
+  /** false = a trade may only be proposed by the player whose turn it is. */
   tradingAnytime: boolean;
   /** Enforced by the server, not the engine. */
   turnTimerSec: number;

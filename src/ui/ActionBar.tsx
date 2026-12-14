@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AUCTION_MIN_INCREMENT, JAIL_BAIL, formatMoney, getTile } from '../data/boardData.ts';
+import { AUCTION_BID_STEP, AUCTION_MIN_INCREMENT, JAIL_BAIL, formatMoney, getTile } from '../data/boardData.ts';
 import type { OwnableTile } from '../data/boardData.ts';
 import { getLegalActions } from '../engine/legal.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
@@ -101,13 +101,15 @@ export function AuctionPanel({
         <div className="h-1 rounded-full" style={{ background: accent }} aria-hidden="true" />
         <div className="mt-1 flex items-baseline justify-between gap-2">
           <div className="font-bold text-gold">Auction: {tile.name}</div>
-          <button
-            className="btn-ghost shrink-0 !px-2 !py-0.5 text-[11px]"
-            disabled={locked}
-            onClick={() => dispatch({ type: 'END_AUCTION', playerId: viewerId })}
-          >
-            End now
-          </button>
+          {allowAll && (
+            <button
+              className="btn-ghost shrink-0 !px-2 !py-0.5 text-[11px]"
+              disabled={locked}
+              onClick={() => dispatch({ type: 'END_AUCTION', playerId: viewerId })}
+            >
+              End now
+            </button>
+          )}
         </div>
         <div className="text-white/60">
           High bid{' '}
@@ -179,7 +181,7 @@ export function AuctionPanel({
             className="btn-ghost min-h-11 !px-2"
             onClick={() => setAmount(bidPlusAmount(amount, primary?.cash ?? viewer?.cash ?? 0))}
           >
-            +50
+            +{AUCTION_BID_STEP}
           </button>
           <span className="ml-auto text-right text-[11px] text-white/60">
             You have {formatMoney(viewer?.cash ?? 0)}

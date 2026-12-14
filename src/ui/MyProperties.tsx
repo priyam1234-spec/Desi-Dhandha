@@ -1,8 +1,8 @@
-import { COLOR_GROUP_ORDER, COLOR_GROUPS, DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
+import { COLOR_GROUP_ORDER, COLOR_GROUPS, DESI_TOKENS, formatMoney, getTile } from '../data/boardData.ts';
 import type { ColorGroup } from '../data/boardData.ts';
 import { getLegalActions } from '../engine/legal.ts';
 import { checkManagePhase, manageBlockReason } from '../engine/manage.ts';
-import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
+import { netWorth, OWNABLE_TILE_IDS } from '../engine/rent.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { AnimatedCash } from './AnimatedCash.tsx';
 import { groupColors, tokens } from '../theme/tokens.ts';
@@ -212,15 +212,7 @@ export function MyProperties({
 
   const owned = OWNABLE_TILE_IDS.filter((id) => state.props[id].ownerId === viewerId);
 
-  const netWorth =
-    me.cash +
-    owned.reduce((n, id) => {
-      const tile = getTile(id);
-      if (!isOwnable(tile)) return n;
-      const ps = state.props[id];
-      const buildings = ps.buildings === 5 ? 5 : ps.buildings;
-      return n + (ps.mortgaged ? 0 : tile.mortgageValue * 2) + buildings * (tile.type === 'PROPERTY' ? tile.houseCost : 0);
-    }, 0);
+  const worth = netWorth(state, viewerId);
 
   const colorOf = (id: number) => (getTile(id) as { colorGroup: ColorGroup }).colorGroup;
   const groups = COLOR_GROUP_ORDER.filter((g) => owned.some((id) => getTile(id).type === 'PROPERTY' && colorOf(id) === g));
@@ -248,8 +240,8 @@ export function MyProperties({
         </div>
         <div className="rounded-xl bg-black/30 p-2">
           <div className="text-[10px] uppercase tracking-widest text-white/40">Net worth</div>
-          <div key={netWorth} className="animate-cash-flash text-lg font-extrabold text-emerald-300">
-            {formatMoney(netWorth)}
+          <div key={worth} className="animate-cash-flash text-lg font-extrabold text-emerald-300">
+            {formatMoney(worth)}
           </div>
         </div>
       </div>

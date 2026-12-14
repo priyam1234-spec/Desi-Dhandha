@@ -101,7 +101,6 @@ interface Room {
   paused: boolean;
   botTimer: NodeJS.Timeout | null;
   auctionTimer: NodeJS.Timeout | null;
-  seq: number;
   version: number;
 }
 
@@ -511,7 +510,6 @@ io.on('connection', (socket) => {
       paused: false,
       botTimer: null,
       auctionTimer: null,
-      seq: 0,
       version: 0,
     };
     const assignedTokenId = resolveTokenId(room, payload?.tokenId);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { calcRent, countOwned, ownsFullGroup } from './rent.ts';
-import { RAILWAY_TILE_IDS, UTILITY_TILE_IDS } from '../data/boardData.ts';
+import { calcRent, countOwned, netWorth, ownsFullGroup } from './rent.ts';
+import { RAILWAY_TILE_IDS, UTILITY_TILE_IDS, getTile } from '../data/boardData.ts';
 import { makeGame, own, P } from './testUtils.ts';
 
 describe('rent', () => {
@@ -70,5 +70,20 @@ describe('rent', () => {
   it('charges nothing on unowned tiles', () => {
     const s = makeGame(2);
     expect(calcRent(s, 1, 0)).toBe(0);
+  });
+});
+
+describe('netWorth', () => {
+  it('is cash plus unmortgaged property value plus buildings at houseCost', () => {
+    const s = makeGame(2);
+    const me = s.players[0];
+    const t1 = getTile(1);
+    const t3 = getTile(3);
+    if (t1.type !== 'PROPERTY' || t3.type !== 'PROPERTY') throw new Error('tile shape');
+    own(s, 1, P(0), 2);
+    own(s, 3, P(0), 0, true);
+    expect(netWorth(s, P(0))).toBe(me.cash + t1.price + 2 * t1.houseCost);
+    expect(netWorth(s, P(1))).toBe(s.players[1].cash);
+    expect(netWorth(s, 'no-such-player')).toBe(0);
   });
 });

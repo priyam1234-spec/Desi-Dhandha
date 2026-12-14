@@ -36,14 +36,14 @@ export function PlayerPanel({
           const turnIdx = order.findIndex((x) => x.id === p.id);
           const isTurn = state.players[state.currentIdx].id === p.id;
           const showYou = p.id === viewerId && p.name.trim().toLowerCase() !== 'you';
-          return (
-            <button
-              key={p.id}
-              onClick={() => onOpen(p.id)}
-              className={`rounded-xl border px-2 py-2 text-left transition duration-200 hover:-translate-y-0.5 hover:bg-white/10 active:scale-[0.98] ${
-                isTurn ? 'pulse-ring border-gold/70 bg-gold/10' : 'border-white/10 bg-black/20'
-              } ${p.bankrupt ? 'opacity-40' : ''}`}
-            >
+          const isSelf = p.id === viewerId;
+          const rowClass = `rounded-xl border px-2 py-2 text-left ${
+            isTurn ? 'pulse-ring border-gold/70 bg-gold/10' : 'border-white/10 bg-black/20'
+          } ${p.bankrupt ? 'opacity-40' : ''} ${
+            isSelf ? 'cursor-default' : 'transition duration-200 hover:-translate-y-0.5 hover:bg-white/10 active:scale-[0.98]'
+          }`;
+          const row = (
+            <>
               <div className="flex items-center justify-between gap-1">
                 <span className="flex min-w-0 items-center gap-1">
                   <span className="text-lg">{TOKEN_EMOJI[p.tokenId] ?? '🔘'}</span>
@@ -75,6 +75,15 @@ export function PlayerPanel({
                     />
                   ))}
               </div>
+            </>
+          );
+          return isSelf ? (
+            <div key={p.id} className={rowClass} aria-label={`${p.name} (you)`}>
+              {row}
+            </div>
+          ) : (
+            <button key={p.id} onClick={() => onOpen(p.id)} className={rowClass}>
+              {row}
             </button>
           );
         })}

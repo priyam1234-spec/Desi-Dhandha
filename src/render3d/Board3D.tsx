@@ -512,7 +512,7 @@ function boardSignature(state: GameState, showGroupLabels = false, smallScreen =
     const ps = state.props[id];
     if (ps && (ps.ownerId || ps.mortgaged || ps.buildings > 0)) sig += `${id}:${ps.ownerId ?? ''}:${ps.mortgaged ? 1 : 0}:${ps.buildings};`;
   }
-  sig += `|${state.players.map((p) => p.position).join(',')}|labels:${showGroupLabels ? 1 : 0}|small:${smallScreen ? 1 : 0}`;
+  sig += `|labels:${showGroupLabels ? 1 : 0}|small:${smallScreen ? 1 : 0}`;
   return sig;
 }
 
@@ -768,11 +768,11 @@ function Tokens({
 }
 
 /** Re-render a demand-frameloop canvas whenever the visible board state changes. */
-function DemandRefresh({ signature }: { signature: string }) {
+function DemandRefresh({ state }: { state: GameState }) {
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
     invalidate();
-  }, [signature, invalidate]);
+  }, [state, invalidate]);
   return null;
 }
 
@@ -1021,11 +1021,14 @@ export default function Board3D({
   }, [hoverTileId]);
 
   const onPickDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const tileId = pickTile(e.clientX, e.clientY);
+    // Dice3D's tap-to-skip reads this: tile taps must not skip the throw.
+    if (pickRef.current) pickRef.current.dataset.tileHit = tileId !== null ? '1' : '';
     downRef.current = {
       x: e.clientX,
       y: e.clientY,
       time: performance.now(),
-      tileId: pickTile(e.clientX, e.clientY),
+      tileId,
       diceBusy: diceQueueRef.current?.isBusy() ?? false,
     };
   };
@@ -1079,7 +1082,7 @@ export default function Board3D({
           <hemisphereLight args={['#fff2df', tokens.texture.felt, 0.35]} />
           <directionalLight position={[-6, 14, 7]} color="#ffd9a0" intensity={1.2} />
           <CameraRig cameraRef={cameraRef} />
-          <DemandRefresh signature={signature} />
+          <DemandRefresh state={state} />
           <group>
             <mesh position={[0, 0, 0]}>
               <boxGeometry args={[BOARD_UNITS + 0.5, 0.35, BOARD_UNITS + 0.5]} />
@@ -1116,6 +1119,7 @@ export default function Board3D({
           (a scroll gesture cancels the tap via pointercancel). */}
       <div
         ref={pickRef}
+        data-board-pick="true"
         className="absolute inset-0"
         style={{ touchAction: 'pan-y' }}
         onPointerDown={onPickDown}

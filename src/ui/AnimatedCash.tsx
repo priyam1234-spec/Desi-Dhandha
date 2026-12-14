@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatMoney } from '../data/boardData.ts';
+import { prefersReducedMotion } from './motion.ts';
 
 const COUNT_MS = 600;
 
@@ -24,7 +25,7 @@ export function AnimatedCash({ value, className = '' }: { value: number; classNa
       raf.current = null;
     }
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = prefersReducedMotion();
     const from = shown.current;
     if (reduced || from === value) {
       shown.current = value;

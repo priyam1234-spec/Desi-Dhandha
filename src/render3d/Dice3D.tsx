@@ -219,11 +219,17 @@ export function Dice3D({ state, events, eventBatchId, queue }: Dice3DProps) {
     if (queue.isBusy()) invalidate();
   }, [state, events, eventBatchId, queue, override, handleStarted, applyResting, invalidate]);
 
-  // Tap anywhere while rolling finishes the throw at once. (The canvas
-  // wrapper is pointer-events-none so the HUD keeps receiving taps; the
-  // mesh onPointerDown below covers direct dice taps if that ever changes.)
+  // Tap anywhere while rolling finishes the throw at once — except taps that
+  // land on board tiles (the picking layer marks those via data-tile-hit, set
+  // in its own pointerdown handler, which runs before this window listener).
+  // (The canvas wrapper is pointer-events-none so the HUD keeps receiving
+  // taps; the mesh onPointerDown below covers direct dice taps if that ever
+  // changes.)
   useEffect(() => {
-    const onPointerDown = () => {
+    const onPointerDown = (e: PointerEvent) => {
+      const layer =
+        e.target instanceof Element ? e.target.closest<HTMLElement>('[data-board-pick]') : null;
+      if (layer?.dataset.tileHit === '1') return;
       if (queue.isBusy()) skip();
     };
     window.addEventListener('pointerdown', onPointerDown);

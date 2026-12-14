@@ -1,4 +1,4 @@
-import { formatMoney, getTile } from '../data/boardData.ts';
+import { GO_SALARY, formatMoney, getTile } from '../data/boardData.ts';
 import type { DeckName, GameEvent, GameState, PaymentReason } from '../engine/types.ts';
 import type { SoundName } from '../utils/soundEffects.ts';
 
@@ -68,7 +68,7 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
     case 'MOVED':
       return {
         id: index,
-        text: `${nameOf(s, event.playerId)} moved to ${getTile(event.to).name}${event.passedGo ? ' (passed GO, +' + formatMoney(200) + ')' : ''}.`,
+        text: `${nameOf(s, event.playerId)} moved to ${getTile(event.to).name}${event.passedGo ? ' (passed GO, +' + formatMoney(GO_SALARY) + ')' : ''}.`,
         tone,
       };
     case 'PAYMENT':

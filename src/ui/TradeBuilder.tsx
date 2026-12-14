@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { COLOR_GROUPS, DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
+import { COLOR_GROUPS, DESI_TOKENS, MORTGAGE_INTEREST_RATE, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
 import type { Action, GameState, PlayerId, TradeProposal } from '../engine/types.ts';
 
@@ -74,13 +74,24 @@ export function TradeBuilder({
   const toggleCard = (list: string[], setList: (v: string[]) => void, id: string) =>
     setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
+  const giveCashClamped = Math.max(0, Math.min(me.cash, Math.floor(giveCash) || 0));
+  const getCashClamped = Math.max(0, Math.min(partner.cash, Math.floor(getCash) || 0));
+  const isEmpty =
+    give.length === 0 &&
+    get.length === 0 &&
+    giveCards.length === 0 &&
+    getCards.length === 0 &&
+    giveCashClamped === 0 &&
+    getCashClamped === 0;
+
   const submit = () => {
+    if (isEmpty) return;
     const offer: TradeProposal = {
       toId: partnerId,
       giveTileIds: give,
       getTileIds: get,
-      giveCash: Math.max(0, Math.min(me.cash, Math.floor(giveCash))),
-      getCash: Math.max(0, Math.min(partner.cash, Math.floor(getCash))),
+      giveCash: giveCashClamped,
+      getCash: getCashClamped,
       giveJailCardIds: giveCards,
       getJailCardIds: getCards,
       clearMortgages,
@@ -157,14 +168,14 @@ export function TradeBuilder({
 
         <label className="mt-3 flex items-center gap-2 text-xs text-white/70">
           <input type="checkbox" checked={clearMortgages} onChange={(e) => setClearMortgages(e.target.checked)} className="accent-yellow-400" />
-          Clear received mortgages now (pay full unmortgage cost instead of 10% interest)
+          Clear received mortgages now (pay full unmortgage cost instead of {Math.round(MORTGAGE_INTEREST_RATE * 100)}% interest)
         </label>
 
         <div className="mt-4 flex justify-end gap-2">
           <button className="btn-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn-primary" onClick={submit}>
+          <button className="btn-primary" disabled={isEmpty} onClick={submit}>
             Send offer
           </button>
         </div>

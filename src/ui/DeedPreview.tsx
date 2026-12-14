@@ -1,4 +1,4 @@
-import { COLOR_GROUPS, formatMoney, getTile, isOwnable, unmortgageCost } from '../data/boardData.ts';
+import { COLOR_GROUPS, RAILWAY_RENT, UTILITY_MULTIPLIERS, formatMoney, getTile, isOwnable, unmortgageCost } from '../data/boardData.ts';
 import type { BoardTile, OwnableTile, PropertyTile } from '../data/boardData.ts';
 import type { GameState } from '../engine/types.ts';
 import { groupColors, tokens } from '../theme/tokens.ts';
@@ -54,8 +54,8 @@ export function DeedPreview({ tileId, state, onClose }: { tileId: number; state:
             </div>
           </>
         )}
-        {tile.type === 'RAILWAY' && <div className="text-white/60">Rent: {money(25)} / {money(50)} / {money(100)} / {money(200)} for 1–4 stations.</div>}
-        {tile.type === 'UTILITY' && <div className="text-white/60">Rent: 4× dice (one owned) / 10× dice (both).</div>}
+        {tile.type === 'RAILWAY' && <div className="text-white/60">Rent: {RAILWAY_RENT.map((r) => money(r)).join(' / ')} for 1–4 stations.</div>}
+        {tile.type === 'UTILITY' && <div className="text-white/60">Rent: {UTILITY_MULTIPLIERS[0]}× dice (one owned) / {UTILITY_MULTIPLIERS[1]}× dice (both).</div>}
 
         <div className="mt-1 flex justify-between border-t border-white/10 pt-1">
           <span className="text-white/60">Price</span>

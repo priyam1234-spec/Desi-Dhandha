@@ -25,6 +25,26 @@ export function countOwned(state: GameState, playerId: PlayerId, ids: readonly n
   return ids.filter((id) => state.props[id].ownerId === playerId).length;
 }
 
+/**
+ * Display net worth: cash + full value of unmortgaged property
+ * (mortgageValue × 2 = list price) + buildings at houseCost
+ * (a hotel, level 5, counts as 5 × houseCost). Mortgaged property
+ * counts 0. Single definition shared by the UI panels.
+ */
+export function netWorth(state: GameState, playerId: PlayerId): number {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) return 0;
+  let total = player.cash;
+  for (const id of OWNABLE_TILE_IDS) {
+    const ps = state.props[id];
+    if (ps.ownerId !== playerId) continue;
+    const tile = getTile(id);
+    if (!isOwnable(tile)) continue;
+    total += (ps.mortgaged ? 0 : tile.mortgageValue * 2) + ps.buildings * (tile.type === 'PROPERTY' ? tile.houseCost : 0);
+  }
+  return total;
+}
+
 /** Rent owed for landing on tileId. Mortgaged / unowned tiles owe nothing. */
 export function calcRent(state: GameState, tileId: number, diceTotal: number): number {
   const tile = getTile(tileId);

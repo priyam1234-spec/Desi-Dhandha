@@ -362,16 +362,6 @@ body {
   opacity: 1;
 }
 
-/* ── Tile prices: hidden only on very small (phone) boards, where full names take the space ── */
-.tile-price {
-  display: none;
-}
-@container (min-width: 420px) {
-  .tile-price {
-    display: block;
-  }
-}
-
 /* ── Buy deed card: only on boards wide enough to read it ── */
 .buy-deed-card {
   display: none;

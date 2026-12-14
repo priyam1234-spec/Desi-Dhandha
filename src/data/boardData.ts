@@ -46,6 +46,8 @@ export const UTILITY_MULTIPLIERS = [4, 10] as const;
 
 export const AUCTION_START_BID = 10;
 export const AUCTION_MIN_INCREMENT = 10;
+/** Step added by the "+N" quick-bid button in the auction panel (UI convenience only). */
+export const AUCTION_BID_STEP = 50;
 
 /** Cost to unmortgage = mortgageValue + 10% interest, rounded UP to the next whole unit. */
 export function unmortgageCost(mortgageValue: number): number {
