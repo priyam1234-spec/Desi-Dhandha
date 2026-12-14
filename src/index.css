@@ -29,6 +29,7 @@
   --tile-base: #0e0e11;
   --tile-text: #f5f1e6;
   --danger-light: #ff9b9b;
+  --whatsapp: #157347;
   --btn-primary-text: #1a1200;
   --gradient-panel: linear-gradient(160deg, rgba(28, 28, 33, 0.7), rgba(8, 8, 10, 0.85));
   --gradient-primary: linear-gradient(180deg, #f7d06b, #f2c14e 55%, #e0a729);
@@ -131,6 +132,24 @@ body {
   }
   .btn-danger:hover {
     background: var(--gradient-danger-hover);
+  }
+  .btn-whatsapp {
+    @apply btn text-white;
+    background: var(--whatsapp);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+  .btn-whatsapp:hover {
+    filter: brightness(1.12);
+  }
+  .btn-quiet {
+    @apply btn;
+    color: var(--ink-dim);
+    background: transparent;
+    border: 1px solid transparent;
+  }
+  .btn-quiet:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--ink);
   }
   .chip {
     @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold;
@@ -558,6 +577,24 @@ body {
 }
 .animate-modal-in {
   animation: modalIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes modalFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-modal-in {
+    animation: modalFade 0.2s ease both;
+  }
+  .btn:active {
+    transform: none;
+  }
 }
 
 @keyframes toastIn {

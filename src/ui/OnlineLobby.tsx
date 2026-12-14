@@ -9,6 +9,7 @@ import type { LobbyPlayer } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
 import { SeatRow } from './SeatRow.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
+import { CheckIcon, CopyIcon, InviteButton } from './InviteButton.tsx';
 import { normalizeRoomCode, roomCodeFromLocation } from '../utils/roomCode.ts';
 import { tokens } from '../theme/tokens.ts';
 
@@ -284,23 +285,6 @@ function PlayerSeat({
   );
 }
 
-function EmptySeat() {
-  return (
-    <div className="flex min-h-16 items-center gap-3 rounded-xl border border-dashed border-white/20 bg-white/[0.02] px-3 py-2">
-      <span
-        aria-hidden="true"
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-white/20 text-xl text-ink/40"
-      >
-        +
-      </span>
-      <div className="min-w-0">
-        <p className="text-sm text-ink/70">Waiting for player…</p>
-        <p className="text-[11px] leading-5 text-ink/55">Open seat</p>
-      </div>
-    </div>
-  );
-}
-
 export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => void }) {
   const [name, setName] = useState('Player');
   const [tokenId, setTokenId] = useState(DESI_TOKENS[0].id);
@@ -332,31 +316,16 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
     online.clearError();
   };
 
-  const showCopied = () => {
-    setCopied(true);
-    if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-    copiedTimer.current = window.setTimeout(() => setCopied(false), 1800);
-  };
-
-  const copy = async (text: string) => {
-    const ok = await copyText(text);
-    if (ok) showCopied();
-    else setLocalError('Could not copy. Select the room code and copy it manually.');
-    return ok;
-  };
-
-  const share = async () => {
+  const copyCode = async () => {
     if (!lobby) return;
-    const url = `${window.location.origin}/?room=${lobby.code}`;
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: `Join room ${lobby.code}`, text: `Join my Desi Dhandha room: ${lobby.code}`, url });
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-      }
+    const ok = await copyText(lobby.code);
+    if (ok) {
+      setCopied(true);
+      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+    } else {
+      setLocalError('Could not copy. Select the room code and copy it manually.');
     }
-    await copy(url);
   };
 
   const doCreate = async () => {
@@ -602,7 +571,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
               ) : null}
               <button
                 type="button"
-                className="btn-ghost mt-2 min-h-11 w-full text-xs"
+                className="btn-ghost mt-2 min-h-12 w-full text-xs"
                 disabled={busy || !connected}
                 onClick={() => void doSpectate()}
               >
@@ -629,6 +598,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
       ? 'Need at least 2 players'
       : null;
   const canStart = !startReason;
+  const openSeats = Math.max(0, SEAT_LIMIT - lobby.players.length);
   const changedRules = [
     lobby.houseRules.requireFullSetForBuilding !== DEFAULT_HOUSE_RULES.requireFullSetForBuilding,
     lobby.houseRules.maxBuildsPerTurn !== DEFAULT_HOUSE_RULES.maxBuildsPerTurn,
@@ -642,39 +612,57 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
 
   const header = (
     <header className="panel p-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={online.leave}>
+      <div className="flex items-center gap-2 sm:gap-3">
+        <button type="button" className="btn-quiet min-h-11 shrink-0 px-3 text-sm" onClick={online.leave}>
           ← Leave
         </button>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold text-ink/65">Waiting room</p>
-          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="font-signboard text-2xl leading-tight text-cream">Room</h1>
-            <span className="font-signboard text-3xl tracking-[0.16em] text-gold sm:text-4xl">{lobby.code}</span>
+          <p className="text-[11px] font-semibold leading-4 text-ink/65">Waiting room</p>
+          <div className="mt-0.5 flex items-center gap-2">
+            <h1 className="shrink-0 whitespace-nowrap font-signboard text-lg leading-tight text-cream sm:text-2xl">
+              Room
+            </h1>
+            <button
+              type="button"
+              className="btn-ghost min-h-11 shrink-0 px-3"
+              aria-label={`Copy room code ${lobby.code}`}
+              onClick={() => void copyCode()}
+            >
+              {copied ? (
+                <>
+                  <CheckIcon className="h-[18px] w-[18px] shrink-0 text-emerald-300" />
+                  <span className="text-sm font-semibold text-emerald-200">Copied</span>
+                </>
+              ) : (
+                <>
+                  <span className="whitespace-nowrap font-signboard text-xl leading-none tracking-[0.14em] text-gold sm:text-2xl">
+                    {lobby.code}
+                  </span>
+                  <CopyIcon className="h-[18px] w-[18px] shrink-0 text-ink/60" />
+                </>
+              )}
+            </button>
           </div>
         </div>
         <span
-          className={`chip border ${
+          title={connected ? 'Live' : 'Reconnecting…'}
+          className={`chip shrink-0 border ${
             connected
               ? 'border-emerald-300/30 bg-emerald-600/20 text-emerald-100'
               : 'border-red-300/30 bg-red-600/20 text-red-100'
           }`}
         >
-          {connected ? 'Live' : 'Reconnecting…'}
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${connected ? 'bg-emerald-400' : 'bg-red-400'}`}
+          />
+          <span className="hidden min-[480px]:inline">{connected ? 'Live' : 'Reconnecting…'}</span>
+          <span className="sr-only">{connected ? 'Live' : 'Reconnecting…'}</span>
         </span>
       </div>
+
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={() => void copy(lobby.code)}>
-          Copy
-        </button>
-        <button type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={() => void share()}>
-          Share link
-        </button>
-        {copied ? (
-          <span role="status" aria-live="polite" className="text-xs font-semibold text-emerald-200">
-            Copied
-          </span>
-        ) : null}
+        <InviteButton code={lobby.code} className="w-full sm:w-[240px]" />
       </div>
     </header>
   );
@@ -691,7 +679,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
             </p>
             <p className="mt-1 text-xs text-ink/60">Room {lobby.code}</p>
           </div>
-          <button type="button" className="btn-ghost min-h-11 w-full" onClick={online.leave}>
+          <button type="button" className="btn-quiet min-h-12 w-full" onClick={online.leave}>
             Leave room
           </button>
         </div>
@@ -740,25 +728,6 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
               {lobby.spectators > 0 ? <p className="mt-0.5 text-xs text-ink/65">{lobby.spectators} watching</p> : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {isHost && !lobby.started && lobby.players.length < SEAT_LIMIT ? (
-                <select
-                  value=""
-                  onChange={(event) => {
-                    if (event.target.value) void online.addBot(event.target.value as BotLevel);
-                  }}
-                  disabled={!connected}
-                  aria-label="Add a bot"
-                  className="min-h-11 rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-ink"
-                >
-                  <option value="">+ Add bot</option>
-                  {BOT_LEVELS.map((level) => (
-                    <option key={level} value={level}>
-                      {botLabel(level)} bot
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-
               <div className="hidden items-center gap-2 lg:flex">
                 {isHost ? (
                   <>
@@ -769,7 +738,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                     ) : null}
                     <button
                       type="button"
-                      className="btn-primary min-h-11 px-5 text-sm"
+                      className="btn-primary min-h-12 px-5 text-sm disabled:opacity-40"
                       disabled={!canStart}
                       aria-describedby={startReason ? 'online-start-header' : undefined}
                       onClick={() => void online.start()}
@@ -835,11 +804,34 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                 onKick={() => void online.removePlayer(player.id)}
               />
             ))}
-            {!lobby.started
-              ? Array.from({ length: Math.max(0, SEAT_LIMIT - lobby.players.length) }, (_, index) => (
-                  <EmptySeat key={`empty-${index}`} />
-                ))
-              : null}
+            {!lobby.started && openSeats > 0 ? (
+              <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-dashed border-white/20 px-3 py-2">
+                <span className="text-sm font-semibold text-ink/70">
+                  <span aria-hidden="true">+</span> {openSeats} open seat{openSeats === 1 ? '' : 's'}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <InviteButton code={lobby.code} variant="link" />
+                  {isHost ? (
+                    <select
+                      value=""
+                      onChange={(event) => {
+                        if (event.target.value) void online.addBot(event.target.value as BotLevel);
+                      }}
+                      disabled={!connected}
+                      aria-label="Add a bot"
+                      className="min-h-12 rounded-xl border border-white/15 bg-black/35 px-3 text-sm text-ink"
+                    >
+                      <option value="">+ Add bot</option>
+                      {BOT_LEVELS.map((level) => (
+                        <option key={level} value={level}>
+                          {botLabel(level)} bot
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </div>
         </section>
 

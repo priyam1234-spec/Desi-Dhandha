@@ -4,6 +4,7 @@ import { DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.
 import { getLegalActions } from '../engine/legal.ts';
 import type { Action, GameEvent, GameState, PlayerId } from '../engine/types.ts';
 import { isMuted, playSound, queueSound, setMuted } from '../utils/soundEffects.ts';
+import { roomCodeFromLocation } from '../utils/roomCode.ts';
 import { ActivityFeed, TONE } from './ActivityFeed.tsx';
 import { ActionBar } from './ActionBar.tsx';
 import { BuyDeedCard } from './BuyDeedCard.tsx';
@@ -17,6 +18,7 @@ import { OpponentDrawer } from './OpponentDrawer.tsx';
 import { PlayerPanel } from './PlayerPanel.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
+import { InviteButton } from './InviteButton.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
 import { isWebGLAvailable } from '../render3d/webgl.ts';
@@ -220,6 +222,7 @@ export function GameScreen({
   const [listView, setListView] = useState(false);
   const [view3D, setView3D] = useState<boolean>(() => loadView3DPreference());
   const [groupLabels, setGroupLabels] = useState<boolean>(() => loadGroupLabelsPreference());
+  const inviteCode = title.match(/^Room\s+([A-Za-z0-9]{4})\b/)?.[1]?.toUpperCase() ?? roomCodeFromLocation();
   const [webglUnavailable] = useState<boolean>(() => !isWebGLAvailable());
   const [viewNotice, setViewNotice] = useState<string | null>(null);
   const use3D = view3D && !webglUnavailable;
@@ -594,6 +597,7 @@ export function GameScreen({
               ))}
             </div>
           )}
+          {chat !== undefined && inviteCode ? <InviteButton code={inviteCode} variant="header" /> : null}
           <button className="btn-danger !py-1" onClick={onExit}>
             {spectator ? 'Stop watching' : 'Exit'}
           </button>
