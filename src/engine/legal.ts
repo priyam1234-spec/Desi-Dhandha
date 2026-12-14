@@ -2,7 +2,7 @@ import { JAIL_BAIL, getTile } from '../data/boardData.ts';
 import type { OwnableTile } from '../data/boardData.ts';
 import { checkBuild, checkMortgage, checkSell, checkUnmortgage } from './manage.ts';
 import { OWNABLE_TILE_IDS } from './rent.ts';
-import { AUCTION_MIN_INCREMENT, AUCTION_START_BID } from '../data/boardData.ts';
+import { minimumNextBid } from '../data/boardData.ts';
 import type { Action, GameState, PlayerId } from './types.ts';
 
 /**
@@ -33,7 +33,7 @@ export function getLegalActions(s: GameState, playerId: PlayerId): Action[] {
     case 'AUCTION': {
       const au = s.auction;
       if (au && !au.passed.includes(playerId)) {
-        const min = au.highBidderId ? au.highBid + AUCTION_MIN_INCREMENT : AUCTION_START_BID;
+        const min = minimumNextBid(au.highBid, au.highBidderId);
         if (au.highBidderId !== playerId && player.cash >= min) out.push({ type: 'BID', playerId, amount: min });
         out.push({ type: 'AUCTION_PASS', playerId });
       }

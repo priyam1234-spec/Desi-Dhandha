@@ -49,18 +49,25 @@ export const AUCTION_MIN_INCREMENT = 10;
 /** Step added by the "+N" quick-bid button in the auction panel (UI convenience only). */
 export const AUCTION_BID_STEP = 50;
 
+/** Minimum valid next bid: the start bid with no bids yet, else high bid + increment. */
+export function minimumNextBid(highBid: number, highBidderId: string | null): number {
+  return highBidderId ? highBid + AUCTION_MIN_INCREMENT : AUCTION_START_BID;
+}
+
 /** Allowed AFK turn-timer values in seconds (0 = off). Shared by engine validation, server and lobby UI. */
 export const TURN_TIMER_VALUES_SEC = [0, 30, 60, 90, 120] as const;
 export type TurnTimerSec = (typeof TURN_TIMER_VALUES_SEC)[number];
 
 /** Cost to unmortgage = mortgageValue + 10% interest, rounded UP to the next whole unit. */
 export function unmortgageCost(mortgageValue: number): number {
-  return Math.ceil(mortgageValue * (1 + MORTGAGE_INTEREST_RATE));
+  // Epsilon guard: FP overshoot (e.g. 100 * 1.1 = 110.00000000000001) must not
+  // push an exact-integer product up to the next unit.
+  return Math.ceil(mortgageValue * (1 + MORTGAGE_INTEREST_RATE) - 1e-9);
 }
 
 /** Interest only (paid when receiving a mortgaged property), rounded UP to the next whole unit. */
 export function mortgageInterest(mortgageValue: number): number {
-  return Math.ceil(mortgageValue * MORTGAGE_INTEREST_RATE);
+  return Math.ceil(mortgageValue * MORTGAGE_INTEREST_RATE - 1e-9);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
