@@ -10,7 +10,7 @@
 // Currency
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const CURRENCY_SYMBOL = 'M';
+export const CURRENCY_SYMBOL = '₹';
 
 export function formatMoney(amount: number): string {
   return `${CURRENCY_SYMBOL}${amount.toLocaleString('en-IN')}`;

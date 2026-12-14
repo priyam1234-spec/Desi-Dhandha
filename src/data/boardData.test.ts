@@ -30,14 +30,14 @@ describe('boardData', () => {
     expect(getTile(43).id).toBe(3);
   });
 
-  it('unmortgage cost is mortgage + 10% rounded to nearest M1', () => {
+  it('unmortgage cost is mortgage + 10% rounded to nearest ₹1', () => {
     expect(unmortgageCost(30)).toBe(33);
     expect(unmortgageCost(75)).toBe(83); // 82.5 rounds up
     expect(mortgageInterest(75)).toBe(8);
   });
 
-  it('formats money with the M symbol', () => {
-    expect(formatMoney(1500)).toBe('M1,500');
+  it('formats money with the ₹ symbol', () => {
+    expect(formatMoney(1500)).toBe('₹1,500');
   });
 
   it('has 16 cards per deck', () => {

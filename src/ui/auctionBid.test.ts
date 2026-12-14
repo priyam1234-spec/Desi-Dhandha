@@ -48,7 +48,7 @@ describe('bidDisabledReason', () => {
   });
 
   it('rejects below the minimum', () => {
-    expect(bidDisabledReason({ ...base, amount: 10 })).toBe('Minimum bid is M60');
+    expect(bidDisabledReason({ ...base, amount: 10 })).toBe('Minimum bid is ₹60');
   });
 
   it('rejects above the player cash', () => {

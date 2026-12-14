@@ -110,7 +110,7 @@ describe('cards', () => {
     const text = renderCardText(card, 'Asha', 'Ravi');
     expect(text).toContain('Asha');
     expect(text).toContain('Ravi');
-    expect(text).toContain('M120');
+    expect(text).toContain('₹120');
     expect(text).not.toContain('{');
   });
 

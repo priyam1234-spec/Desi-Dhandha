@@ -54,7 +54,7 @@ export function DeedPreview({ tileId, state, onClose }: { tileId: number; state:
             </div>
           </>
         )}
-        {tile.type === 'RAILWAY' && <div className="text-white/60">Rent: M25 / M50 / M100 / M200 for 1–4 stations.</div>}
+        {tile.type === 'RAILWAY' && <div className="text-white/60">Rent: {money(25)} / {money(50)} / {money(100)} / {money(200)} for 1–4 stations.</div>}
         {tile.type === 'UTILITY' && <div className="text-white/60">Rent: 4× dice (one owned) / 10× dice (both).</div>}
 
         <div className="mt-1 flex justify-between border-t border-white/10 pt-1">
