@@ -8,6 +8,7 @@ import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
 import type { LobbyPlayer } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
 import { SeatRow } from './SeatRow.tsx';
+import { normalizeRoomCode, roomCodeFromLocation } from '../utils/roomCode.ts';
 
 const COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'];
 const SEAT_LIMIT = 6;
@@ -18,18 +19,6 @@ const REFUND_OPTIONS = [50, DEFAULT_HOUSE_RULES.sellRefundPct];
 type EntryAction = 'create' | 'join' | 'spectate' | null;
 
 type Online = ReturnType<typeof useOnlineGame>;
-
-function normalizeCode(value: string): string {
-  return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
-}
-
-function codeFromUrl(): string {
-  try {
-    return normalizeCode(new URLSearchParams(window.location.search).get('room') ?? '');
-  } catch {
-    return '';
-  }
-}
 
 function colorLabel(hex: string | null | undefined): string {
   const name = colorName(hex);
@@ -313,7 +302,7 @@ function EmptySeat() {
 export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => void }) {
   const [name, setName] = useState('Player');
   const [tokenId, setTokenId] = useState(DESI_TOKENS[0].id);
-  const [code, setCode] = useState(codeFromUrl);
+  const [code, setCode] = useState(roomCodeFromLocation);
   const [pending, setPending] = useState<EntryAction>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -383,7 +372,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   };
 
   const doJoin = async () => {
-    const joinCode = normalizeCode(code);
+    const joinCode = normalizeRoomCode(code);
     setLocalError(null);
     if (joinCode.length !== CODE_LENGTH) {
       setCodeError('Enter the 4-character room code');
@@ -408,7 +397,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   };
 
   const doSpectate = async () => {
-    const joinCode = normalizeCode(code);
+    const joinCode = normalizeRoomCode(code);
     setLocalError(null);
     if (joinCode.length !== CODE_LENGTH) {
       setCodeError('Enter the 4-character room code');
@@ -564,12 +553,12 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                   ref={codeRef}
                   value={code}
                   onChange={(event) => {
-                    setCode(normalizeCode(event.target.value));
+                    setCode(normalizeRoomCode(event.target.value));
                     setCodeError(null);
                   }}
                   onPaste={(event) => {
                     event.preventDefault();
-                    setCode(normalizeCode(event.clipboardData.getData('text')));
+                    setCode(normalizeRoomCode(event.clipboardData.getData('text')));
                     setCodeError(null);
                   }}
                   maxLength={CODE_LENGTH}

@@ -9,6 +9,7 @@ import { Home } from './ui/Home.tsx';
 import { useLocalGame } from './ui/useLocalGame.ts';
 import { loadSession, useOnlineGame } from './net/useOnlineGame.ts';
 import { loadMutePreference, playSound, unlockAudio } from './utils/soundEffects.ts';
+import { initialScreenForSearch } from './utils/roomCode.ts';
 
 type Screen = 'menu' | 'local-setup' | 'local-game' | 'online';
 
@@ -77,7 +78,15 @@ function OnlineMode({ onBack }: { onBack: () => void }) {
 
 export default function App() {
   // If this browser was in an online room (refresh, closed tab), go straight back to it.
-  const [screen, setScreen] = useState<Screen>(() => (loadSession() ? 'online' : 'menu'));
+  const [screen, setScreen] = useState<Screen>(() => {
+    let search = '';
+    try {
+      search = window.location.search;
+    } catch {
+      search = '';
+    }
+    return initialScreenForSearch(search, Boolean(loadSession()));
+  });
   const [config, setConfig] = useState<LocalConfig | null>(null);
 
   useEffect(() => {
