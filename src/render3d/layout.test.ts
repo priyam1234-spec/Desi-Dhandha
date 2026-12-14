@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_UNITS, tileIdAtPoint, tileIndexToPosition } from './layout.ts';
+import {
+  BOARD_UNITS,
+  TOKEN_FOOTPRINT_RADIUS,
+  tileIdAtPoint,
+  tileIndexToPosition,
+  tokenSlotOffset,
+  tokenSlotPosition,
+} from './layout.ts';
 
 describe('tileIndexToPosition corners (larger 1.5 x 1.5 tiles)', () => {
   it('0 GO is bottom-right', () => {
@@ -107,5 +114,92 @@ describe('tileIdAtPoint (3D picking)', () => {
     const b = tileIndexToPosition(2);
     const gapX = (a.x + b.x) / 2;
     expect(tileIdAtPoint(gapX, a.z)).not.toBeNull();
+  });
+});
+
+describe('tokenSlotOffset (outer-edge token grid)', () => {
+  const R = TOKEN_FOOTPRINT_RADIUS;
+  // One representative regular tile per side + every corner.
+  const CASES: { tile: number; side: string }[] = [
+    { tile: 6, side: 'bottom' },
+    { tile: 11, side: 'left' },
+    { tile: 24, side: 'top' },
+    { tile: 34, side: 'right' },
+    { tile: 0, side: 'corner BR' },
+    { tile: 10, side: 'corner BL' },
+    { tile: 20, side: 'corner TL' },
+    { tile: 30, side: 'corner TR' },
+  ];
+
+  for (const { tile, side } of CASES) {
+    it(`tile ${tile} (${side}): slots for 1..6 tokens stay inside, never overlap, on the outer side`, () => {
+      const pos = tileIndexToPosition(tile);
+      for (let count = 1; count <= 6; count++) {
+        const pts = Array.from({ length: count }, (_, slot) => tokenSlotOffset(tile, slot, count));
+        for (const o of pts) {
+          // Footprint fully inside the tile.
+          expect(Math.abs(o.dx) + R, `tile ${tile} count ${count} dx`).toBeLessThanOrEqual(pos.width / 2 + 1e-9);
+          expect(Math.abs(o.dz) + R, `tile ${tile} count ${count} dz`).toBeLessThanOrEqual(pos.depth / 2 + 1e-9);
+        }
+        // No two footprints overlap.
+        for (let a = 0; a < pts.length; a++) {
+          for (let b = a + 1; b < pts.length; b++) {
+            const d = Math.hypot(pts[a].dx - pts[b].dx, pts[a].dz - pts[b].dz);
+            expect(d, `tile ${tile} count ${count} slots ${a}/${b}`).toBeGreaterThanOrEqual(2 * R - 1e-9);
+          }
+        }
+      }
+    });
+  }
+
+  it('bottom row: outer row sits toward the bottom edge, later rows step inward', () => {
+    const row0 = [tokenSlotOffset(6, 0, 6), tokenSlotOffset(6, 1, 6)];
+    for (const o of row0) expect(o.dz).toBeGreaterThan(0.4);
+    expect(tokenSlotOffset(6, 2, 6).dz).toBeLessThan(row0[0].dz);
+    expect(tokenSlotOffset(6, 4, 6).dz).toBeLessThan(tokenSlotOffset(6, 2, 6).dz);
+    // Two columns along the edge.
+    expect(row0[0].dx).toBeLessThan(0);
+    expect(row0[1].dx).toBeGreaterThan(0);
+    // A lone token is centred on the outer edge.
+    expect(tokenSlotOffset(6, 0, 1)).toEqual({ dx: 0, dz: tokenSlotOffset(6, 0, 6).dz });
+  });
+
+  it('top row: outer row sits toward the top edge', () => {
+    expect(tokenSlotOffset(24, 0, 4).dz).toBeLessThan(-0.4);
+    expect(tokenSlotOffset(24, 2, 4).dz).toBeGreaterThan(tokenSlotOffset(24, 0, 4).dz);
+  });
+
+  it('left column: outer row sits toward the left edge', () => {
+    expect(tokenSlotOffset(11, 0, 4).dx).toBeLessThan(-0.4);
+    expect(tokenSlotOffset(11, 2, 4).dx).toBeGreaterThan(tokenSlotOffset(11, 0, 4).dx);
+    // Columns run along the edge (z axis) here.
+    expect(tokenSlotOffset(11, 0, 4).dz).toBeLessThan(0);
+    expect(tokenSlotOffset(11, 1, 4).dz).toBeGreaterThan(0);
+  });
+
+  it('right column: outer row sits toward the right edge', () => {
+    expect(tokenSlotOffset(34, 0, 4).dx).toBeGreaterThan(0.4);
+    expect(tokenSlotOffset(34, 2, 4).dx).toBeLessThan(tokenSlotOffset(34, 0, 4).dx);
+  });
+
+  it('corners anchor toward the outer corner and step inward', () => {
+    for (const tile of [0, 10, 20, 30]) {
+      const pos = tileIndexToPosition(tile);
+      const o = tokenSlotOffset(tile, 0, 6);
+      expect(Math.sign(o.dx)).toBe(Math.sign(pos.x));
+      expect(Math.sign(o.dz)).toBe(Math.sign(pos.z));
+      expect(Math.abs(o.dx)).toBeGreaterThan(0.4);
+      expect(Math.abs(o.dz)).toBeGreaterThan(0.4);
+    }
+    // Slot 1 steps inward along x only; slot 2 along z only.
+    const c = tokenSlotOffset(0, 0, 6);
+    expect(tokenSlotOffset(0, 1, 6)).toEqual({ dx: expect.closeTo(c.dx - (2 * R + 0.04)), dz: c.dz });
+    expect(tokenSlotOffset(0, 2, 6)).toEqual({ dx: c.dx, dz: expect.closeTo(c.dz - (2 * R + 0.04)) });
+  });
+
+  it('tokenSlotPosition is tile centre + offset', () => {
+    const pos = tileIndexToPosition(34);
+    const o = tokenSlotOffset(34, 3, 5);
+    expect(tokenSlotPosition(34, 3, 5)).toEqual({ x: pos.x + o.dx, z: pos.z + o.dz });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOARD_TILES } from '../data/boardData.ts';
 import { tileDisplayName } from '../utils/tileDisplayName.ts';
-import { tileLabelLines } from './tileLabels.ts';
+import { TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines } from './tileLabels.ts';
 
 describe('tileLabelLines', () => {
   it('keeps short names on one line', () => {
@@ -40,6 +40,20 @@ describe('tileLabelLines', () => {
       expect(lines.length, tile.name).toBeGreaterThanOrEqual(1);
       expect(lines.length, tile.name).toBeLessThanOrEqual(2);
       for (const line of lines) expect(line.length, `${tile.name} -> ${line}`).toBeLessThanOrEqual(15);
+    }
+  });
+
+  it('short mode (narrow canvas) wraps sooner but keeps the full name', () => {
+    const short = TILE_LABEL_SHORT_MAX_CHARS;
+    // 9-char names that fit one line at the default cap wrap in short mode.
+    expect(tileLabelLines('Howrah Jn')).toEqual(['Howrah Jn']);
+    expect(tileLabelLines('Howrah Jn', short)).toEqual(['Howrah', 'Jn']);
+    expect(tileLabelLines('Delhi Stn', short)).toEqual(['Delhi', 'Stn']);
+    // Every tile still joins back to the full 2D display name, at most 2 lines.
+    for (const tile of BOARD_TILES) {
+      const lines = tileLabelLines(tileDisplayName(tile.id), short);
+      expect(lines.length, tile.name).toBeLessThanOrEqual(2);
+      expect(lines.join(' '), tile.name).toBe(tileDisplayName(tile.id).replaceAll('\u00AD', ''));
     }
   });
 });

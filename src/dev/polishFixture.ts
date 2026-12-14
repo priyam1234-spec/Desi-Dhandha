@@ -48,6 +48,7 @@ export function createPolishFixture(): { config: LocalConfig; state: GameState }
   fixture.hotelSupply = Math.max(0, fixture.hotelSupply - 1);
 
   // Decision-panel variants for visual checks: ?fixture=polish&panel=auction|debt|trade
+  // Token-placement variant: ?fixture=polish&panel=tokens
   const panel =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('panel') : null;
   if (panel === 'auction') {
@@ -73,6 +74,30 @@ export function createPolishFixture(): { config: LocalConfig; state: GameState }
       getJailCardIds: [],
       clearMortgages: false,
     };
+  } else if (panel === 'tokens') {
+    // 3D token-placement checks: three tokens share Panaji (Goa) (tile 6,
+    // bottom row); one token each on Ludhiana (11, left), a top-row tile
+    // (24) and Bengaluru (34, right) so no side's name hides under a token.
+    const extra = (id: string, tokenIdx: number, position: number) => ({
+      id,
+      name: id,
+      tokenId: DESI_TOKENS[tokenIdx].id,
+      color: tokens.playerColors[tokenIdx],
+      isBot: false,
+      cash: 600,
+      position,
+      inJail: false,
+      jailTurns: 0,
+      jailCards: [] as string[],
+      bankrupt: false,
+      interestDebt: 0,
+    });
+    fixture.players.push(
+      extra('Extra1', 2, 6),
+      extra('Extra2', 3, 11),
+      extra('Extra3', 4, 24),
+      extra('Extra4', 5, 34),
+    );
   }
 
   return { config, state: fixture };

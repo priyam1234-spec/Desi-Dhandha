@@ -79,3 +79,101 @@ export function tileIdAtPoint(x: number, z: number, tolerance = 0.04): number | 
   }
   return null;
 }
+
+/**
+ * Token footprint radius (board units) used for slot spacing. The 3D pawn's
+ * base cylinder uses this radius (Board3D TOKEN_RADIUS), so slots computed
+ * with it never overlap the mesh. Sized so two columns fit a 1-unit-wide
+ * tile with margin and inward rows stay clear of the inner name lines as
+ * long as possible.
+ */
+export const TOKEN_FOOTPRINT_RADIUS = 0.17;
+
+/** Inset from the tile edge kept around a token footprint. */
+const TOKEN_EDGE_INSET = 0.03;
+
+export interface TokenSlotOffset {
+  /** Offset from the tile centre on the XZ plane, in board units. */
+  dx: number;
+  dz: number;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+/**
+ * Offset of token `slot` (0-based, assigned per tile by occupancy order)
+ * among `count` tokens sharing `tileId`. Pure placement only — animation
+ * (hop path, durations) lives in tokenAnimation.ts and is untouched.
+ *
+ * Mirrors the 2D board (GameBoard.tileAnchor/tokenGrid): tokens sit along
+ * the tile's OUTER edge — away from the centre, where the name/price text
+ * zone is not — in a 2-column grid running along that edge, with extra
+ * rows stepping inward. Corners anchor toward the outer corner, stepping
+ * inward along both axes. A single token is centred on the outer edge
+ * (corners: at the outer corner itself).
+ *
+ * Guarantees for slot < count <= 6: no two footprints overlap (centre
+ * distance >= 2*radius) and every footprint lies inside the tile
+ * (|offset| + radius <= half size on both axes). Beyond 6 tokens offsets
+ * keep stepping inward and are clamped inside the tile.
+ */
+export function tokenSlotOffset(
+  tileId: number,
+  slot: number,
+  count: number,
+  radius: number = TOKEN_FOOTPRINT_RADIUS,
+): TokenSlotOffset {
+  const pos = tileIndexToPosition(tileId);
+  const r = Math.max(0.05, radius);
+  const i = Math.max(0, Math.floor(slot));
+  const col = i % 2;
+  const row = Math.floor(i / 2);
+  const step = 2 * r + 0.04;
+
+  const isCorner = tileId === 0 || tileId === 10 || tileId === 20 || tileId === 30;
+  if (isCorner) {
+    const sx = pos.x > 0 ? 1 : -1;
+    const sz = pos.z > 0 ? 1 : -1;
+    const outerX = pos.width / 2 - r - TOKEN_EDGE_INSET;
+    const outerZ = pos.depth / 2 - r - TOKEN_EDGE_INSET;
+    return {
+      dx: clamp(sx * (outerX - col * step), -(pos.width / 2 - r), pos.width / 2 - r),
+      dz: clamp(sz * (outerZ - row * step), -(pos.depth / 2 - r), pos.depth / 2 - r),
+    };
+  }
+
+  const side = sideFor(tileId);
+  const alongX = side === 'bottom' || side === 'top';
+  const edgeLen = alongX ? pos.width : pos.depth;
+  const acrossSize = alongX ? pos.depth : pos.width;
+  const outer = acrossSize / 2 - r - TOKEN_EDGE_INSET;
+  // Two columns along the edge; a lone token is centred on it.
+  const u = count <= 1 ? 0 : (col - 0.5) * step;
+  const v = outer - row * step;
+  const along = clamp(u, -(edgeLen / 2 - r), edgeLen / 2 - r);
+  const across = clamp(v, -(acrossSize / 2 - r), acrossSize / 2 - r);
+  switch (side) {
+    case 'bottom':
+      return { dx: along, dz: across };
+    case 'top':
+      return { dx: along, dz: -across };
+    case 'left':
+      return { dx: -across, dz: along };
+    case 'right':
+      return { dx: across, dz: along };
+  }
+}
+
+/** World XZ position of token `slot` on `tileId` (tile centre + slot offset). */
+export function tokenSlotPosition(
+  tileId: number,
+  slot: number,
+  count: number,
+  radius: number = TOKEN_FOOTPRINT_RADIUS,
+): { x: number; z: number } {
+  const pos = tileIndexToPosition(tileId);
+  const o = tokenSlotOffset(tileId, slot, count, radius);
+  return { x: pos.x + o.dx, z: pos.z + o.dz };
+}

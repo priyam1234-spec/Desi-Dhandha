@@ -14,9 +14,9 @@ import { BOARD_TILES, formatMoney, getTile, isOwnable } from '../data/boardData.
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
 import type { GameEvent, GameState, Player } from '../engine/types.ts';
 import { prefersReducedMotion } from '../ui/motion.ts';
-import { BOARD_UNITS, sideFor, tileIdAtPoint, tileIndexToPosition } from './layout.ts';
+import { BOARD_UNITS, TOKEN_FOOTPRINT_RADIUS, sideFor, tileIdAtPoint, tileIndexToPosition, tokenSlotPosition } from './layout.ts';
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
-import { tileLabelLines } from './tileLabels.ts';
+import { TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines } from './tileLabels.ts';
 import { tileDisplayName } from '../utils/tileDisplayName.ts';
 import { groupColors, groupMarkers, tokens, withAlpha } from '../theme/tokens.ts';
 import { TokenTracker } from './tokenAnimation.ts';
@@ -122,7 +122,12 @@ function drawHotelGlyph(
 }
 
 /** Draws the whole board face into a canvas and wraps it in a CanvasTexture. */
-function createBoardTexture(state: GameState, size: number, showGroupLabels = false): THREE.CanvasTexture {
+function createBoardTexture(
+  state: GameState,
+  size: number,
+  showGroupLabels = false,
+  smallScreen = false,
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -245,12 +250,15 @@ function createBoardTexture(state: GameState, size: number, showGroupLabels = fa
     const bodyW = localW - (isSideStrip && !isCorner ? bandT + buildT : 0);
     const maxTextW = bodyW * 0.88;
 
-    const lines = tileLabelLines(tileDisplayName(tile.id));
+    const lines = tileLabelLines(
+      tileDisplayName(tile.id),
+      smallScreen ? TILE_LABEL_SHORT_MAX_CHARS : undefined,
+    );
     const minDim = Math.min(localW, localH);
-    let nameFontPx = minDim * (lines.length > 1 ? 0.23 : 0.24);
+    let nameFontPx = minDim * (lines.length > 1 ? 0.28 : 0.29);
     for (const line of lines) nameFontPx = Math.min(nameFontPx, fitFont(ctx, line, maxTextW, nameFontPx));
     // Cap the name block height so a two-line name never runs into the icon/price rows.
-    const maxNameBlockH = zoneH * (tile.icon ? 0.42 : 0.6);
+    const maxNameBlockH = zoneH * (tile.icon ? 0.46 : 0.64);
     let lineH = nameFontPx * 1.14;
     let nameBlockH = lineH * lines.length;
     if (nameBlockH > maxNameBlockH) {
@@ -261,8 +269,15 @@ function createBoardTexture(state: GameState, size: number, showGroupLabels = fa
     ctx.font = `700 ${nameFontPx}px system-ui, sans-serif`;
     const nameCenterY = zoneTopY + zoneH * 0.06 + nameBlockH / 2;
     const nameBottomY = nameCenterY + nameBlockH / 2;
+    // Thin dark outline under the cream fill keeps the name legible where it
+    // nears the coloured band or catches the light on the raised boxes.
+    ctx.strokeStyle = 'rgba(8, 8, 10, 0.55)';
+    ctx.lineWidth = Math.max(1, nameFontPx * 0.07);
+    ctx.lineJoin = 'round';
     lines.forEach((line, i) => {
-      ctx.fillText(line, zoneCenterX, nameCenterY - nameBlockH / 2 + lineH * (i + 0.5));
+      const y = nameCenterY - nameBlockH / 2 + lineH * (i + 0.5);
+      ctx.strokeText(line, zoneCenterX, y);
+      ctx.fillText(line, zoneCenterX, y);
     });
 
     if (tile.icon) {
@@ -275,10 +290,15 @@ function createBoardTexture(state: GameState, size: number, showGroupLabels = fa
 
     const priceText = 'price' in tile ? formatMoney(tile.price) : tile.type === 'TAX' ? formatMoney(tile.amount) : null;
     if (priceText) {
-      const priceFontPx = fitFont(ctx, priceText, maxTextW, minDim * 0.16);
+      const priceFontPx = fitFont(ctx, priceText, maxTextW, minDim * 0.195);
       ctx.font = `600 ${priceFontPx}px system-ui, sans-serif`;
-      ctx.fillStyle = tokens.colors.goldTrim;
-      ctx.fillText(priceText, zoneCenterX, zoneTopY + zoneH * (tile.icon ? 0.88 : 0.78));
+      ctx.fillStyle = tokens.colors.gold;
+      ctx.strokeStyle = 'rgba(8, 8, 10, 0.55)';
+      ctx.lineWidth = Math.max(1, priceFontPx * 0.08);
+      ctx.lineJoin = 'round';
+      const priceY = zoneTopY + zoneH * (tile.icon ? 0.88 : 0.78);
+      ctx.strokeText(priceText, zoneCenterX, priceY);
+      ctx.fillText(priceText, zoneCenterX, priceY);
       ctx.fillStyle = ink;
     }
 
@@ -388,75 +408,85 @@ function createBoardTexture(state: GameState, size: number, showGroupLabels = fa
 }
 
 /** Signature of everything the texture/tokens depend on (regen only then). */
-function boardSignature(state: GameState, showGroupLabels = false): string {
+function boardSignature(state: GameState, showGroupLabels = false, smallScreen = false): string {
   let sig = state.players.map((p) => `${p.id}:${p.color}`).join(',');
   sig += '|';
   for (let id = 0; id < 40; id++) {
     const ps = state.props[id];
     if (ps && (ps.ownerId || ps.mortgaged || ps.buildings > 0)) sig += `${id}:${ps.ownerId ?? ''}:${ps.mortgaged ? 1 : 0}:${ps.buildings};`;
   }
-  sig += `|${state.players.map((p) => p.position).join(',')}|labels:${showGroupLabels ? 1 : 0}`;
+  sig += `|${state.players.map((p) => p.position).join(',')}|labels:${showGroupLabels ? 1 : 0}|small:${smallScreen ? 1 : 0}`;
   return sig;
 }
 
-const TOKEN_RADIUS = 0.23;
+const TOKEN_RADIUS = TOKEN_FOOTPRINT_RADIUS;
 // Raised tile boxes sit on the slab (top at 0.175); the printed face plane lies on their tops.
 const TILE_BOX_HEIGHT = 0.12;
 const TILE_BOX_CENTER_Y = 0.175 + TILE_BOX_HEIGHT / 2;
 const BOARD_TOP_Y = 0.175 + TILE_BOX_HEIGHT + 0.002;
-const TOKEN_BASE_Y = BOARD_TOP_Y + 0.18;
+const TOKEN_BASE_Y = BOARD_TOP_Y + 0.15;
 const SHADOW_Y = BOARD_TOP_Y + 0.007;
 const HOP_HEIGHT = 0.3;
 const EMPTY_EVENTS: GameEvent[] = [];
 
-function tokenWorldPosition(tile: number, playerIndex: number): { x: number; z: number } {
-  const pos = tileIndexToPosition(tile);
-  const maxOx = Math.max(0, pos.width / 2 - TOKEN_RADIUS - 0.07);
-  const maxOz = Math.max(0, pos.depth / 2 - TOKEN_RADIUS - 0.07);
-  const i = ((playerIndex % 6) + 6) % 6;
-  let ox = 0;
-  let oz = 0;
-  if (pos.width >= pos.depth) {
-    ox = ((i % 3) - 1) * maxOx;
-    oz = (Math.floor(i / 3) - 0.5) * 2 * maxOz;
-  } else {
-    ox = (i % 2 === 0 ? -1 : 1) * maxOx;
-    oz = (Math.floor(i / 2) - 1) * maxOz;
+interface TokenSlots {
+  /** Per-player slot index among the (alive) players sharing their tile. */
+  slots: Map<string, number>;
+  /** Occupant count per tile (alive players whose state position is the tile). */
+  counts: Map<number, number>;
+  /** Authoritative state position per player. */
+  positions: Map<string, number>;
+}
+
+/** Per-tile occupancy slots in player order (mirrors GameBoard's 2D slots). */
+function buildTokenSlots(players: readonly Player[]): TokenSlots {
+  const slots = new Map<string, number>();
+  const counts = new Map<number, number>();
+  const positions = new Map<string, number>();
+  for (const p of players) {
+    positions.set(p.id, p.position);
+    if (p.bankrupt) continue;
+    const slot = counts.get(p.position) ?? 0;
+    slots.set(p.id, slot);
+    counts.set(p.position, slot + 1);
   }
-  // Cluster tokens in the tile body: shrink the grid toward the centre and
-  // shift off the inner band/building strip so the name row stays readable.
-  const SPREAD = 0.55;
-  ox *= SPREAD;
-  oz *= SPREAD;
-  const isCornerTile = pos.width >= 1.5 && pos.depth >= 1.5;
-  if (isCornerTile) {
-    ox += (pos.x > 0 ? 1 : -1) * 0.2;
-    oz += (pos.z > 0 ? 1 : -1) * 0.2;
-  } else {
-    const side = sideFor(tile);
-    if (side === 'bottom') oz += 0.24;
-    else if (side === 'top') oz -= 0.24;
-    else if (side === 'left') ox -= 0.28;
-    else ox += 0.28;
+  return { slots, counts, positions };
+}
+
+/**
+ * Slot/count for a token on `tile`. A player whose state position is the
+ * tile uses their occupancy slot; a token hopping away from (or toward) a
+ * tile it doesn't occupy yet is appended after that tile's current
+ * occupants, so hop endpoints stay put while the queue drains.
+ */
+function resolveTokenSlot(playerId: string, tile: number, info: TokenSlots): { slot: number; count: number } {
+  const occupants = info.counts.get(tile) ?? 0;
+  if (info.positions.get(playerId) === tile) {
+    return { slot: info.slots.get(playerId) ?? occupants, count: Math.max(1, occupants) };
   }
-  const limX = Math.max(0, pos.width / 2 - TOKEN_RADIUS - 0.02);
-  const limZ = Math.max(0, pos.depth / 2 - TOKEN_RADIUS - 0.02);
-  ox = Math.min(limX, Math.max(-limX, ox));
-  oz = Math.min(limZ, Math.max(-limZ, oz));
-  return { x: pos.x + ox, z: pos.z + oz };
+  return { slot: occupants, count: occupants + 1 };
+}
+
+function tokenWorldPosition(tile: number, slot: number, count: number): { x: number; z: number } {
+  return tokenSlotPosition(tile, slot, count, TOKEN_RADIUS);
 }
 
 function tokenRenderPosition(
   renderState: TokenRenderState | undefined,
   fallbackTile: number,
-  playerIndex: number,
+  playerId: string,
+  info: TokenSlots,
 ): [number, number, number] {
+  const worldFor = (tile: number) => {
+    const { slot, count } = resolveTokenSlot(playerId, tile, info);
+    return tokenWorldPosition(tile, slot, count);
+  };
   if (!renderState || renderState.kind === 'idle') {
-    const world = tokenWorldPosition(renderState?.toTile ?? fallbackTile, playerIndex);
+    const world = worldFor(renderState?.toTile ?? fallbackTile);
     return [world.x, TOKEN_BASE_Y, world.z];
   }
-  const from = tokenWorldPosition(renderState.fromTile, playerIndex);
-  const to = tokenWorldPosition(renderState.toTile, playerIndex);
+  const from = worldFor(renderState.fromTile);
+  const to = worldFor(renderState.toTile);
   const t = renderState.progress;
   const eased = renderState.kind === 'arc' ? t * t * (3 - 2 * t) : t;
   const distance = Math.hypot(to.x - from.x, to.z - from.z);
@@ -474,16 +504,16 @@ export function createTokenMesh(player: Pick<Player, 'color'>): THREE.Group {
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ color: player.color, roughness: 0.35, metalness: 0.05 });
 
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, TOKEN_RADIUS, 0.18, 24), material);
-  base.position.y = -0.09;
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.2, 20), material);
-  stem.position.y = 0.08;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 16), material);
-  head.position.y = 0.24;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, TOKEN_RADIUS, 0.15, 24), material);
+  base.position.y = -0.075;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.115, 0.17, 20), material);
+  stem.position.y = 0.065;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 16), material);
+  head.position.y = 0.2;
   head.scale.y = 0.85;
 
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.3, 24),
+    new THREE.CircleGeometry(0.22, 24),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }),
   );
   shadow.name = 'token-shadow';
@@ -493,6 +523,7 @@ export function createTokenMesh(player: Pick<Player, 'color'>): THREE.Group {
 
   group.add(base, stem, head, shadow);
   group.userData.shadow = shadow;
+  group.userData.material = material;
   return group;
 }
 
@@ -511,12 +542,25 @@ function applyTokenPositions(
   meshes: ReadonlyMap<string, THREE.Group>,
   tracker: TokenTracker,
   players: readonly Player[],
+  currentId: string | undefined,
 ): void {
-  players.forEach((player, index) => {
+  const info = buildTokenSlots(players);
+  players.forEach((player) => {
     const mesh = meshes.get(player.id);
     if (!mesh) return;
-    const [x, y, z] = tokenRenderPosition(tracker.getRenderState(player.id), player.position, index);
+    const [x, y, z] = tokenRenderPosition(tracker.getRenderState(player.id), player.position, player.id, info);
     mesh.position.set(x, y, z);
+    // The active player's pawn glows faintly gold so it stays easy to find
+    // at the smaller token size.
+    const material = mesh.userData.material as THREE.MeshStandardMaterial | undefined;
+    if (material) {
+      if (player.id === currentId) {
+        material.emissive.set(tokens.colors.gold);
+        material.emissiveIntensity = 0.38;
+      } else {
+        material.emissiveIntensity = 0;
+      }
+    }
     const shadow = mesh.userData.shadow as THREE.Mesh | undefined;
     if (shadow) {
       shadow.position.y = SHADOW_Y - y;
@@ -570,7 +614,7 @@ function Tokens({
       }
     }
     tracker.syncToState(state.players);
-    applyTokenPositions(meshes, tracker, state.players);
+    applyTokenPositions(meshes, tracker, state.players, state.players[state.currentIdx]?.id);
     if (tracker.hasActiveAnimations()) invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, events, eventBatchId, invalidate]);
@@ -601,17 +645,19 @@ function Tokens({
     if (tracker.hasActiveAnimations() && !document.hidden && !diceBusy) {
       tracker.advance(delta * 1000);
     }
-    applyTokenPositions(meshes, tracker, state.players);
+    applyTokenPositions(meshes, tracker, state.players, state.players[state.currentIdx]?.id);
     if (tracker.hasActiveAnimations() || diceBusy) invalidate();
   });
+
+  const slotInfo = buildTokenSlots(state.players);
 
   return (
     <group>
       {visiblePlayers.map((player) => {
         const mesh = meshes.get(player.id)!;
-        const index = state.players.findIndex((p) => p.id === player.id);
         const tile = trackerRef.current?.getCurrentTile(player.id) ?? player.position;
-        const world = tokenWorldPosition(tile, index);
+        const { slot, count } = resolveTokenSlot(player.id, tile, slotInfo);
+        const world = tokenWorldPosition(tile, slot, count);
         return <primitive key={player.id} object={mesh} position={[world.x, TOKEN_BASE_Y, world.z]} />;
       })}
     </group>
@@ -692,11 +738,14 @@ export default function Board3D({
       override ? override[0] === override[1] : lastDice ? lastDice[0] === lastDice[1] : false,
     );
   }
-  const signature = useMemo(() => boardSignature(state, showGroupLabels), [state, showGroupLabels]);
+  const signature = useMemo(
+    () => boardSignature(state, showGroupLabels, smallScreen),
+    [state, showGroupLabels, smallScreen],
+  );
   const size = smallScreen ? 1536 : 2048;
 
   const texture = useMemo(
-    () => createBoardTexture(stateRef.current, size, showGroupLabels),
+    () => createBoardTexture(stateRef.current, size, showGroupLabels, smallScreen),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [signature, size],
   );

@@ -8,9 +8,14 @@
 
 const MAX_LINE_CHARS = 9;
 
-export function tileLabelLines(displayName: string): string[] {
+/** Line-length cap for narrow canvases (<520px, the smallScreen rule): names
+ * wrap onto shorter lines so the fitted font can stay larger. Full names are
+ * always kept — wrapping only, never truncation. */
+export const TILE_LABEL_SHORT_MAX_CHARS = 7;
+
+export function tileLabelLines(displayName: string, maxLineChars: number = MAX_LINE_CHARS): string[] {
   const name = displayName.replaceAll('\u00AD', '');
-  if (name.length <= 9) return [name];
+  if (name.length <= maxLineChars) return [name];
 
   const words = name.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
@@ -18,7 +23,7 @@ export function tileLabelLines(displayName: string): string[] {
   for (const word of words) {
     if (current === '') {
       current = word;
-    } else if (current.length + 1 + word.length <= MAX_LINE_CHARS) {
+    } else if (current.length + 1 + word.length <= maxLineChars) {
       current += ` ${word}`;
     } else {
       lines.push(current);
