@@ -56,16 +56,17 @@ export const DEFAULT_CAMERA_VIEW: CameraViewState = { targetX: 0, targetZ: 0, zo
 /**
  * Smallest side-tile name font, in board units. The rotated side-text
  * budget (`rotatedSideTextLayout`) caps icon+price side tiles
- * (12/15/35/38) at a ~0.182-unit font, long names fit smaller still
- * along the tile edge, and far-edge perspective shrinks projected size
- * ~15%; 0.15 is the design floor the zoom ceiling is computed from
- * (all values measured in `cameraControl.test.ts`).
+ * (12/15/35/38) at ~0.182 units, and the building strip beside the band
+ * shrinks those to ~0.114 units — the measured worst case (Step 6
+ * verification, 390px square canvas: 0.114 units ≈ 3.1px at fit view).
+ * The zoom ceiling is computed from this worst case so every side-tile
+ * name reaches the 12px target at max zoom on phone-sized canvases.
  */
-export const SMALLEST_SIDE_FONT_UNITS = 0.15;
+export const SMALLEST_SIDE_FONT_UNITS = 0.114;
 /** Minimum acceptable projected name height on screen, CSS px. */
 export const TARGET_MIN_FONT_PX = 12;
 /** Zoom floor: even roomy viewports may always zoom to at least this. */
-export const MIN_MAX_ZOOM = 3;
+export const MIN_MAX_ZOOM = 4;
 /** Absolute zoom ceiling regardless of viewport (texture/perf guardrail). */
 export const ABSOLUTE_MAX_ZOOM = 5;
 

@@ -946,10 +946,12 @@ export default function Board3D({
     [state, showGroupLabels, smallScreen],
   );
   // One 2048px texture at every size since Phase 5: at the readability zoom
-  // ceiling (~3x on a 390px canvas, DPR 3) the screen samples ~241 device
-  // px per board unit; 1536px (128 texels/unit) magnified ~1.9x and looked
-  // soft, while 2048px (171 texels/unit, ~16MB) magnifies only ~1.4x. The
-  // `smallScreen` prop now only switches label wrapping + camera behaviour.
+  // ceiling (~4x on a 390px canvas, DPR 3) the screen samples ~322 device
+  // px per board unit vs 171 texels/unit at 2048px (~1.9x magnification —
+  // soft at the extreme, but legible, and far better than 1536px's ~2.5x).
+  // Readability (12px names) wins over perfect sharpness at max zoom; the
+  // deed modal covers exact reading. `smallScreen` now only switches label
+  // wrapping + camera behaviour.
   const size = 2048;
 
   const texture = useMemo(
