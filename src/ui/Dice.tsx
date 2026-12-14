@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { DICE_SETTLE_MS, DIE_TUMBLE_MS, markDiceSettled, useReducedMotion } from './motion.ts';
 import { playSound } from '../utils/soundEffects.ts';
 
 const SIZE = 52;
 const HALF = SIZE / 2;
-const SETTLE_MS = 1300;
 const BADGE_HOLD_MS = 900;
 
 const pipLayout: Record<number, number[]> = {
@@ -51,19 +51,6 @@ function forwardDelta(from: number, to: number): number {
   return (((to - from) % 360) + 360) % 360;
 }
 
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(
-    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  );
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = () => setReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return reduced;
-}
-
 function DieFace({ value, transform }: Face) {
   return (
     <div className="dice-face" style={{ width: SIZE, height: SIZE, transform }} aria-hidden="true">
@@ -85,7 +72,7 @@ function Die({
   spinToken: number;
   animated: boolean;
 }) {
-  const duration = index === 0 ? 1100 : 1300;
+  const duration = index === 0 ? DIE_TUMBLE_MS[0] : DIE_TUMBLE_MS[1];
   const [rot, setRot] = useState(() => rotationFor(value));
   const [moving, setMoving] = useState(false);
   const [air, setAir] = useState(false);
@@ -170,7 +157,15 @@ function Die({
   );
 }
 
-export function Dice({ dice, rollKey }: { dice: [number, number] | null; rollKey: string }) {
+export function Dice({
+  dice,
+  rollKey,
+  diceKey,
+}: {
+  dice: [number, number] | null;
+  rollKey: string;
+  diceKey: string;
+}) {
   const reduced = useReducedMotion();
   const [display, setDisplay] = useState<[number, number]>(dice ?? [1, 1]);
   const [dimmed, setDimmed] = useState(dice === null);
@@ -200,10 +195,11 @@ export function Dice({ dice, rollKey }: { dice: [number, number] | null; rollKey
       setLanded(false);
       const animated = !reduced;
       setSpin((prev) => ({ token: prev.token + 1, animated }));
-      const settle = Date.now() + (animated ? SETTLE_MS : 0);
+      const settle = Date.now() + (animated ? DICE_SETTLE_MS : 0);
       settleAt.current = settle;
       const id = window.setTimeout(() => {
         setLanded(true);
+        markDiceSettled(diceKey);
         if (!latestDice.current) {
           const hold = window.setTimeout(() => {
             setDisplay([1, 1]);
@@ -221,7 +217,7 @@ export function Dice({ dice, rollKey }: { dice: [number, number] | null; rollKey
     setDimmed(true);
     setLanded(true);
     setSpin((prev) => ({ token: prev.token + 1, animated: false }));
-  }, [rollKey, reduced]);
+  }, [rollKey, reduced, diceKey]);
 
   useEffect(
     () => () => {

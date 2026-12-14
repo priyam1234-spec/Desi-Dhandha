@@ -12,6 +12,7 @@ import { ChatPanel } from './ChatPanel.tsx';
 import { DeedPreview } from './DeedPreview.tsx';
 import { Dice } from './Dice.tsx';
 import { GameBoard } from './GameBoard.tsx';
+import { diceKeyFor } from './motion.ts';
 import { OpponentDrawer } from './OpponentDrawer.tsx';
 import { PlayerPanel } from './PlayerPanel.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
@@ -288,6 +289,7 @@ export function GameScreen({
   const current = state.players[state.currentIdx];
   const phase = state.phase;
   const rollKey = `${state.turnNumber}-${state.currentIdx}-${state.turn.doubles}-${JSON.stringify(state.turn.lastDice)}`;
+  const diceKey = diceKeyFor(state);
   const winner = phase.kind === 'GAME_OVER' ? state.players.find((p) => p.id === phase.winnerId) : null;
   const selectedTile = selectedTileId !== null ? getTile(selectedTileId) : null;
 
@@ -441,7 +443,7 @@ export function GameScreen({
               heatmap={heatmap}
               selectedTileId={selectedTileId}
               onSelect={setSelectedTileId}
-              rollKey={rollKey}
+              diceKey={diceKey}
               containerRef={boardRef}
               overlay={undefined}
               center={
@@ -468,7 +470,7 @@ export function GameScreen({
                       </div>
 
                       <div className="dice-slot">
-                        <Dice dice={state.turn.lastDice} rollKey={rollKey} />
+                        <Dice dice={state.turn.lastDice} rollKey={rollKey} diceKey={diceKey} />
                       </div>
 
                       <div

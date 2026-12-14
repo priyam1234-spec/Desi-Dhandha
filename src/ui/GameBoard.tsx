@@ -4,6 +4,7 @@ import { DESI_TOKENS } from '../data/boardData.ts';
 import { colorName } from '../data/colorNames.ts';
 import type { GameState, Player } from '../engine/types.ts';
 import { Tile } from './Tile.tsx';
+import { markFirstHop, markRollStart, TOKEN_ROLL_WAIT_MS, useReducedMotion } from './motion.ts';
 import { playSound } from '../utils/soundEffects.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
@@ -86,28 +87,57 @@ function AnimatedToken({
   slot,
   count,
   isCurrent,
-  rollKey,
+  diceKey,
+  reduced,
 }: {
   player: Player;
   slot: number;
   count: number;
   isCurrent: boolean;
-  rollKey: string;
+  diceKey: string;
+  reduced: boolean;
 }) {
   const target = player.position;
   const posRef = useRef(target);
+  const targetRef = useRef(target);
   const [pos, setPos] = useState(target);
   const [stepMs, setStepMs] = useState(120);
-  const lastRollKey = useRef(rollKey);
+  const lastDiceKey = useRef(diceKey);
+  const rollStartedAt = useRef<number | null>(null);
+  const rollPending = useRef(false);
 
   useEffect(() => {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const start = posRef.current;
-    if (start === target) {
-      lastRollKey.current = rollKey;
+    const targetChanged = target !== targetRef.current;
+    targetRef.current = target;
+
+    const isNewRoll = diceKey !== 'none' && diceKey !== lastDiceKey.current;
+    if (isNewRoll) {
+      lastDiceKey.current = diceKey;
+      rollStartedAt.current = now;
+      rollPending.current = isCurrent;
+      markRollStart(diceKey);
+    } else if (diceKey === 'none') {
+      lastDiceKey.current = diceKey;
+      rollStartedAt.current = null;
+      rollPending.current = false;
+    }
+
+    if (start === target) return;
+
+    const causedByRoll =
+      targetChanged && isCurrent && rollPending.current && rollStartedAt.current !== null;
+    if (causedByRoll) rollPending.current = false;
+
+    if (reduced) {
+      posRef.current = target;
+      setPos(target);
+      playSound('step');
+      if (causedByRoll) markFirstHop(diceKey);
       return;
     }
-    const isNewRoll = rollKey !== lastRollKey.current;
-    lastRollKey.current = rollKey;
+
     const forward = (target - start + 40) % 40;
     const backward = (start - target + 40) % 40;
     const dir = forward <= backward ? 1 : -1;
@@ -115,21 +145,29 @@ function AnimatedToken({
     // Faster hop for long moves, slightly slower for short ones.
     const delay = steps > 8 ? 90 : 130;
     setStepMs(delay);
+    let firstHopLogged = false;
     let interval: number | undefined;
     const begin = () => {
       interval = window.setInterval(() => {
+        if (!firstHopLogged) {
+          firstHopLogged = true;
+          if (causedByRoll) markFirstHop(diceKey);
+        }
         posRef.current = (posRef.current + dir + 40) % 40;
         setPos(posRef.current);
         playSound('step');
         if (posRef.current === target && interval !== undefined) window.clearInterval(interval);
       }, delay);
     };
-    const waitId = window.setTimeout(begin, isNewRoll ? 1300 : 0);
+    const wait = causedByRoll
+      ? Math.max(0, TOKEN_ROLL_WAIT_MS - (now - (rollStartedAt.current ?? now)))
+      : 0;
+    const waitId = window.setTimeout(begin, wait);
     return () => {
       window.clearTimeout(waitId);
       if (interval !== undefined) window.clearInterval(interval);
     };
-  }, [target, rollKey]);
+  }, [target, diceKey, reduced, isCurrent]);
 
   const { left, top } = tileCenter(pos);
   const anchor = tileAnchor(pos);
@@ -166,7 +204,7 @@ export function GameBoard({
   heatmap,
   selectedTileId,
   onSelect,
-  rollKey,
+  diceKey,
   containerRef,
   center,
   overlay,
@@ -175,11 +213,12 @@ export function GameBoard({
   heatmap: boolean;
   selectedTileId: number | null;
   onSelect: (tileId: number) => void;
-  rollKey: string;
+  diceKey: string;
   containerRef?: Ref<HTMLDivElement>;
   center: ReactNode;
   overlay?: ReactNode;
 }) {
+  const reduced = useReducedMotion();
   const alive = state.players.filter((p) => !p.bankrupt);
   const currentId = state.players[state.currentIdx]?.id;
   const currentPos = state.players[state.currentIdx]?.position;
@@ -259,7 +298,8 @@ export function GameBoard({
             slot={slots.get(p.id) ?? 0}
             count={counts.get(p.position) ?? 1}
             isCurrent={p.id === currentId}
-            rollKey={rollKey}
+            diceKey={diceKey}
+            reduced={reduced}
           />
         ))}
       </div>

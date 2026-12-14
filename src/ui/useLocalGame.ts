@@ -7,6 +7,7 @@ import type { Action, GameEvent, GameState } from '../engine/types.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import { describeEvent } from './eventText.ts';
 import type { FeedEntry } from './eventText.ts';
+import { DICE_SETTLE_MS, diceKeyFor, prefersReducedMotion } from './motion.ts';
 import type { LocalConfig } from './types.ts';
 import { playSoundCue } from '../utils/soundEffects.ts';
 
@@ -60,6 +61,8 @@ export function useLocalGame(config: LocalConfig, onExit: () => void) {
   const [error, setError] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
   const stateRef = useRef(state);
+  const diceStartedKey = useRef<string | null>(null);
+  const diceStartedAt = useRef(0);
 
   const dispatch = useCallback((action: Action) => {
     const result = reduce(stateRef.current, action, rngRef.current);
@@ -78,6 +81,17 @@ export function useLocalGame(config: LocalConfig, onExit: () => void) {
   }, []);
 
   useEffect(() => {
+    const diceKey = diceKeyFor(state);
+    const now = Date.now();
+    if (state.turn.lastDice) {
+      if (diceStartedKey.current !== diceKey) {
+        diceStartedKey.current = diceKey;
+        diceStartedAt.current = now;
+      }
+    } else {
+      diceStartedKey.current = null;
+    }
+
     if (state.phase.kind === 'GAME_OVER') {
       setThinking(false);
       return;
@@ -93,8 +107,14 @@ export function useLocalGame(config: LocalConfig, onExit: () => void) {
       return;
     }
     setThinking(true);
-    const waitingForDice = state.phase.kind === 'AWAIT_END' && state.turn.lastDice !== null;
-    const delay = waitingForDice ? 1400 : 500 + Math.random() * 200;
+    let delay: number;
+    if (action.type === 'END_TURN' && state.turn.lastDice !== null) {
+      const settleMs = prefersReducedMotion() ? 0 : DICE_SETTLE_MS;
+      const elapsed = diceStartedKey.current === diceKey ? now - diceStartedAt.current : settleMs;
+      delay = Math.max(0, settleMs - elapsed);
+    } else {
+      delay = 500 + Math.random() * 200;
+    }
     const timer = window.setTimeout(() => dispatch(action), delay);
     return () => window.clearTimeout(timer);
   }, [state, dispatch]);
