@@ -203,7 +203,14 @@ export function useOnlineGame() {
     const onDisconnect = () => setConnected(false);
     const onSnapshot = (snap: RoomSnapshot) => {
       setTurnTimerView(
-        snap.turnDeadline ? { deadline: snap.turnDeadline, serverNow: snap.serverNow ?? 0, receivedAt: Date.now() } : null,
+        snap.turnDeadline
+          ? {
+              deadline: snap.turnDeadline,
+              serverNow: snap.serverNow ?? 0,
+              receivedAt: Date.now(),
+              paused: snap.turnTimerPaused ?? false,
+            }
+          : null,
       );
       setLobby(snap.lobby);
       lobbyRef.current = snap.lobby;

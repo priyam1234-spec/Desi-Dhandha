@@ -166,6 +166,11 @@ export class TurnTimerTracker {
     return this.decision;
   }
 
+  /** True while a live deadline is frozen (disconnect/grace, room paused, or no humans present). */
+  isPaused(): boolean {
+    return this.decision !== null && this.paused;
+  }
+
   sync(decision: PendingDecision | null, paused: boolean): void {
     const duration = this.durationMs();
     if (!decision || duration <= 0) {

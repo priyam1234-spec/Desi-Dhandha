@@ -244,6 +244,7 @@ function snapshot(room: Room): RoomSnapshot {
     chat: room.chat,
     version: room.version,
     turnDeadline: room.turnTimer.current(),
+    turnTimerPaused: room.turnTimer.isPaused(),
     serverNow: Date.now(),
     lastAutoPlayerId: room.lastAutoPlayerId,
   };

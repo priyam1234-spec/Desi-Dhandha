@@ -245,16 +245,35 @@ describe('TurnTimerTracker', () => {
   it('pausing freezes the remaining time; resuming continues from it', () => {
     const { time, tracker, expired } = setup();
     tracker.sync(decision(1), false);
+    expect(tracker.isPaused()).toBe(false);
     time.advance(10_000);
     tracker.sync(decision(1), true); // disconnect: pause with 20s left
+    expect(tracker.isPaused()).toBe(true);
     time.advance(600_000);
     expect(expired).toEqual([]);
     expect(tracker.current()?.atMs).toBe(time.now() + 20_000);
     tracker.sync(decision(1), false); // reconnect: resume
+    expect(tracker.isPaused()).toBe(false);
     time.advance(19_999);
     expect(expired).toEqual([]);
     time.advance(1);
     expect(expired).toEqual([decision(1)]);
+  });
+
+  it('isPaused follows running -> paused (disconnect) -> resumed (reconnect), and is false with no decision', () => {
+    const { time, tracker, expired } = setup();
+    expect(tracker.isPaused()).toBe(false); // idle: nothing being timed
+    tracker.sync(decision(1), false);
+    expect(tracker.isPaused()).toBe(false); // running
+    tracker.sync(decision(1), true); // disconnect / grace window
+    expect(tracker.isPaused()).toBe(true);
+    time.advance(120_000);
+    expect(expired).toEqual([]); // frozen: no expiry while paused
+    tracker.sync(decision(1), false); // reconnect
+    expect(tracker.isPaused()).toBe(false);
+    tracker.sync(null, true); // decision gone (e.g. AUCTION): paused flag irrelevant
+    expect(tracker.isPaused()).toBe(false);
+    expect(tracker.current()).toBeNull();
   });
 
   it('starting paused keeps the full duration until resumed', () => {

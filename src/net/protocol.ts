@@ -55,6 +55,8 @@ export interface RoomSnapshot {
   version: number;
   /** Active AFK turn-timer deadline, or null (timer off / AUCTION / GAME_OVER / bot's turn). */
   turnDeadline: TurnDeadline | null;
+  /** True while the turn timer is frozen (actor disconnected/grace, room paused, no humans). */
+  turnTimerPaused: boolean;
   /** Server clock at snapshot build time, for skew-corrected countdowns. */
   serverNow: number;
   /** Player the turn timer auto-played the action behind this version for (null = manual/bot). */

@@ -7,6 +7,8 @@ export interface TurnTimerView {
   serverNow: number;
   /** Client clock (Date.now()) when that snapshot was received. */
   receivedAt: number;
+  /** True while the server has the timer frozen (disconnect/grace, room paused, no humans). */
+  paused: boolean;
 }
 
 /** At or below this remaining time the countdown turns urgent. */
@@ -27,4 +29,12 @@ export function remainingMs(view: TurnTimerView, clientNow: number): number {
 
 export function isUrgent(remaining: number): boolean {
   return remaining <= TURN_TIMER_URGENT_MS;
+}
+
+/**
+ * Remaining time to DISPLAY: while paused, the value frozen at snapshot receipt
+ * (never extrapolated toward/past zero); otherwise the live skew-corrected value.
+ */
+export function displayRemainingMs(view: TurnTimerView, clientNow: number): number {
+  return remainingMs(view, view.paused ? view.receivedAt : clientNow);
 }
