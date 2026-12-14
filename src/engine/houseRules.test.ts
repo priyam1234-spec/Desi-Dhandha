@@ -76,6 +76,18 @@ describe('validateHouseRulesPatch (server lobby:rules gate)', () => {
     }
   });
 
+  it('accepts only the allowed turnTimerSec values', () => {
+    for (const sec of [0, 30, 60, 90, 120]) {
+      expect(validateHouseRulesPatch({ turnTimerSec: sec })).toEqual({ ok: true, value: { turnTimerSec: sec } });
+    }
+    for (const sec of [1, 45, -30, 30.5, '60']) {
+      expect(validateHouseRulesPatch({ turnTimerSec: sec }).ok).toBe(false);
+    }
+    // Tolerant migration drops a legacy disallowed value back to the default (off).
+    expect(migrateHouseRules({ turnTimerSec: 45 }).turnTimerSec).toBe(0);
+    expect(migrateHouseRules({ turnTimerSec: 60 }).turnTimerSec).toBe(60);
+  });
+
   it('rejects non-object patches', () => {
     expect(validateHouseRulesPatch(null).ok).toBe(false);
     expect(validateHouseRulesPatch([1, 2]).ok).toBe(false);

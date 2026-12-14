@@ -243,6 +243,9 @@ function snapshot(room: Room): RoomSnapshot {
     events: room.events,
     chat: room.chat,
     version: room.version,
+    turnDeadline: room.turnTimer.current(),
+    serverNow: Date.now(),
+    lastAutoPlayerId: room.lastAutoPlayerId,
   };
 }
 

@@ -49,6 +49,10 @@ export const AUCTION_MIN_INCREMENT = 10;
 /** Step added by the "+N" quick-bid button in the auction panel (UI convenience only). */
 export const AUCTION_BID_STEP = 50;
 
+/** Allowed AFK turn-timer values in seconds (0 = off). Shared by engine validation, server and lobby UI. */
+export const TURN_TIMER_VALUES_SEC = [0, 30, 60, 90, 120] as const;
+export type TurnTimerSec = (typeof TURN_TIMER_VALUES_SEC)[number];
+
 /** Cost to unmortgage = mortgageValue + 10% interest, rounded UP to the next whole unit. */
 export function unmortgageCost(mortgageValue: number): number {
   return Math.ceil(mortgageValue * (1 + MORTGAGE_INTEREST_RATE));

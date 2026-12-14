@@ -36,6 +36,15 @@ export interface ChatMessage {
   text: string;
 }
 
+/** Server-computed AFK deadline for the pending decision (null = no timer running). */
+export interface TurnDeadline {
+  playerId: string;
+  /** Phase kind ('AWAIT_ROLL', 'DEBT', …) or 'TRADE_RESPONSE' for an open trade offer. */
+  phase: string;
+  /** Epoch ms on the SERVER clock when the decision expires; pair with `serverNow` to correct skew. */
+  atMs: number;
+}
+
 export interface RoomSnapshot {
   lobby: LobbySnapshot;
   state: GameState | null;
@@ -44,6 +53,12 @@ export interface RoomSnapshot {
   chat: ChatMessage[];
   /** Increments on every applied action; clients use it to avoid duplicating feed entries. */
   version: number;
+  /** Active AFK turn-timer deadline, or null (timer off / AUCTION / GAME_OVER / bot's turn). */
+  turnDeadline: TurnDeadline | null;
+  /** Server clock at snapshot build time, for skew-corrected countdowns. */
+  serverNow: number;
+  /** Player the turn timer auto-played the action behind this version for (null = manual/bot). */
+  lastAutoPlayerId: string | null;
 }
 
 export interface ChatSendPayload {
