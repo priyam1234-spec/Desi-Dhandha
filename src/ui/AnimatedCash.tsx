@@ -14,8 +14,9 @@ export function AnimatedCash({ value, className = '' }: { value: number; classNa
   useEffect(() => {
     const diff = value - prev.current;
     prev.current = value;
+    const reduced = prefersReducedMotion();
     let deltaTimer: number | undefined;
-    if (diff !== 0) {
+    if (diff !== 0 && !reduced) {
       setDelta(diff);
       deltaTimer = window.setTimeout(() => setDelta(0), 1500);
     }
@@ -25,9 +26,9 @@ export function AnimatedCash({ value, className = '' }: { value: number; classNa
       raf.current = null;
     }
 
-    const reduced = prefersReducedMotion();
     const from = shown.current;
     if (reduced || from === value) {
+      if (reduced) setDelta(0);
       shown.current = value;
       setDisplayed(value);
       return () => {

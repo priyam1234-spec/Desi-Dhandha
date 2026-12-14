@@ -104,7 +104,7 @@ export function AuctionPanel({
         <div className="h-1 rounded-full" style={{ background: accent }} aria-hidden="true" />
         <div className="mt-1 flex items-baseline justify-between gap-2">
           <div className="font-bold text-gold">Auction: {tile.name}</div>
-          {allowAll && (
+          {allowAll && viewer && !viewer.bankrupt && (
             <button
               className="btn-ghost shrink-0 !px-2 !py-0.5 text-[11px]"
               disabled={locked}
