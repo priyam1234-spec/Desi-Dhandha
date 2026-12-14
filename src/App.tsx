@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import type { LocalConfig } from './ui/types.ts';
 import { ConnectionBanner } from './ui/ConnectionBanner.tsx';
 import { GameScreen } from './ui/GameScreen.tsx';
@@ -133,6 +134,7 @@ export default function App() {
         />
       )}
       {screen === 'online' && <OnlineMode onBack={() => setScreen('menu')} />}
+      <Analytics />
     </>
   );
 }
