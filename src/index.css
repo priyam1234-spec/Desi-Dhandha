@@ -21,6 +21,21 @@
   --vermilion: #c9452c;
   --cream: #f7edd8;
 
+  /* Static fallbacks for tokens set at startup by applyTokens (src/theme/tokens.ts) */
+  --felt: #17171b;
+  --felt-dark: #08080a;
+  --muted: #6b7280;
+  --gold-trim: #d9a93a;
+  --tile-base: #f1e6cf;
+  --tile-text: #2a2118;
+  --danger-light: #ff9b9b;
+  --btn-primary-text: #1a1200;
+  --gradient-panel: linear-gradient(160deg, rgba(28, 28, 33, 0.7), rgba(8, 8, 10, 0.85));
+  --gradient-primary: linear-gradient(180deg, #f7d06b, #f2c14e 55%, #e0a729);
+  --gradient-primary-hover: linear-gradient(180deg, #ffe08a, #f6cc60 55%, #e6b233);
+  --gradient-danger: linear-gradient(180deg, rgba(220, 38, 38, 0.9), rgba(153, 27, 27, 0.92));
+  --gradient-danger-hover: linear-gradient(180deg, rgba(239, 68, 68, 0.95), rgba(185, 28, 28, 0.95));
+
   /* Ink / text */
   --ink: #f5f1e6;
   --ink-dim: rgba(245, 241, 230, 0.72);
@@ -85,19 +100,20 @@ body {
   .panel {
     @apply rounded-2xl border backdrop-blur-md;
     border-color: var(--border-soft);
-    background: linear-gradient(160deg, rgba(28, 28, 33, 0.7), rgba(8, 8, 10, 0.85));
+    background: var(--gradient-panel);
     box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
   .btn {
     @apply inline-flex items-center justify-center gap-1 rounded-xl px-3 py-2 text-sm font-semibold transition duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-feltdark active:scale-95 disabled:cursor-not-allowed disabled:opacity-40;
   }
   .btn-primary {
-    @apply btn text-[#1a1200];
-    background: linear-gradient(180deg, #f7d06b, #f2c14e 55%, #e0a729);
+    @apply btn;
+    color: var(--btn-primary-text);
+    background: var(--gradient-primary);
     box-shadow: 0 6px 16px -6px rgba(242, 193, 78, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.5);
   }
   .btn-primary:hover {
-    background: linear-gradient(180deg, #ffe08a, #f6cc60 55%, #e6b233);
+    background: var(--gradient-primary-hover);
     box-shadow: 0 8px 22px -6px rgba(242, 193, 78, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.6);
   }
   .btn-ghost {
@@ -110,11 +126,11 @@ body {
   }
   .btn-danger {
     @apply btn border border-red-400/30 text-white;
-    background: linear-gradient(180deg, rgba(220, 38, 38, 0.9), rgba(153, 27, 27, 0.92));
+    background: var(--gradient-danger);
     box-shadow: 0 6px 16px -8px rgba(220, 38, 38, 0.7);
   }
   .btn-danger:hover {
-    background: linear-gradient(180deg, rgba(239, 68, 68, 0.95), rgba(185, 28, 28, 0.95));
+    background: var(--gradient-danger-hover);
   }
   .chip {
     @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold;

@@ -6,6 +6,7 @@ import type { GameState, Player } from '../engine/types.ts';
 import { Tile } from './Tile.tsx';
 import { markFirstHop, markRollStart, TOKEN_ROLL_WAIT_MS, useReducedMotion } from './motion.ts';
 import { playSound } from '../utils/soundEffects.ts';
+import { tokens, withAlpha } from '../theme/tokens.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 
@@ -257,7 +258,7 @@ export function GameBoard({
                 state={state}
                 heatmap={heatmap}
                 onSelect={onSelect}
-                style={selectedTileId === id ? { outline: '2px solid #f2c14e', outlineOffset: '1px' } : undefined}
+                style={selectedTileId === id ? { outline: `2px solid ${tokens.colors.gold}`, outlineOffset: '1px' } : undefined}
               />
             </div>
           );
@@ -268,7 +269,7 @@ export function GameBoard({
             gridRow: '2 / 11',
             gridColumn: '2 / 11',
             backgroundColor: 'rgba(0,0,0,0.55)',
-            backgroundImage: 'radial-gradient(circle at 50% 35%, rgba(242,193,78,0.08), transparent 65%), var(--board-texture)',
+            backgroundImage: `radial-gradient(circle at 50% 35%, ${withAlpha(tokens.colors.gold, 0.08)}, transparent 65%), var(--board-texture)`,
             boxShadow: 'inset 0 0 40px rgba(0,0,0,0.6)',
           }}
         >
@@ -287,7 +288,7 @@ export function GameBoard({
               width: tileSize(currentPos).width,
               height: tileSize(currentPos).height,
               transform: 'translate(-50%, -50%)',
-              boxShadow: '0 0 12px 2px rgba(242,193,78,0.55)',
+              boxShadow: `0 0 12px 2px ${withAlpha(tokens.colors.gold, 0.55)}`,
             }}
           />
         )}

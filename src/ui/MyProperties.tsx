@@ -5,6 +5,7 @@ import { checkManagePhase, manageBlockReason } from '../engine/manage.ts';
 import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { AnimatedCash } from './AnimatedCash.tsx';
+import { groupColors, tokens } from '../theme/tokens.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 
@@ -20,9 +21,9 @@ for (let i = 0; i < 40; i++) {
 
 function swatchColor(tileId: number): string {
   const tile = getTile(tileId);
-  if (tile.type === 'PROPERTY') return COLOR_GROUPS[tile.colorGroup].hex;
-  if (tile.type === 'RAILWAY') return '#9ca3af';
-  return '#f59e0b';
+  if (tile.type === 'PROPERTY') return groupColors[tile.colorGroup];
+  if (tile.type === 'RAILWAY') return tokens.colors.swatchRailway;
+  return tokens.colors.swatchUtility;
 }
 
 function OwnedRow({
@@ -133,7 +134,7 @@ function ColorGroupSection({
     <div className="space-y-2">
       <div className="sticky top-0 z-10 flex items-center justify-between rounded-md bg-[#14141a] px-1 py-0.5">
         <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-white/50">
-          <span className="inline-block h-2 w-2 rounded-full" style={{ background: groupInfo.hex }} />
+          <span className="inline-block h-2 w-2 rounded-full" style={{ background: groupColors[groupInfo.key] }} />
           {groupInfo.label}
           <span className={isMonopoly ? 'text-emerald-300' : 'text-white/40'}>
             ({ownedCount}/{totalInGroup})
@@ -182,7 +183,7 @@ function SetsOverview({ state, viewerId }: { state: GameState; viewerId: PlayerI
             } ${canBuild ? 'ring-1 ring-emerald-400' : ''}`}
             title={`${info.label}: ${owned}/${info.size}${canBuild ? ' · ready to build' : ''}`}
           >
-            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: info.hex }} />
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: groupColors[info.key] }} />
             <span className="truncate text-white/70">{info.label}</span>
             <span className={`ml-auto font-semibold ${complete ? 'text-emerald-300' : 'text-white/70'}`}>
               {owned}/{info.size}

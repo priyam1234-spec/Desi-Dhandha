@@ -1,6 +1,7 @@
 import { COLOR_GROUPS, formatMoney, getTile, isOwnable, unmortgageCost } from '../data/boardData.ts';
 import type { BoardTile, OwnableTile, PropertyTile } from '../data/boardData.ts';
 import type { GameState } from '../engine/types.ts';
+import { groupColors } from '../theme/tokens.ts';
 
 const RENT_LABELS = ['Base Rent', '1 house', '2 houses', '3 houses', '4 houses', 'Hotel'];
 
@@ -84,5 +85,5 @@ export function DeedPreview({ tileId, state, onClose }: { tileId: number; state:
 }
 
 export function tileColor(tile: BoardTile): string | undefined {
-  return tile.type === 'PROPERTY' ? COLOR_GROUPS[tile.colorGroup].hex : undefined;
+  return tile.type === 'PROPERTY' ? groupColors[tile.colorGroup] : undefined;
 }

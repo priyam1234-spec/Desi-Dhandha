@@ -8,6 +8,7 @@ import {
 } from '../data/boardData.ts';
 import type { GameState, PlayerId } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
+import { tokens } from '../theme/tokens.ts';
 
 const LOW_BALANCE = 100;
 const FS = 'clamp(9px, 1.4cqw, 15px)';
@@ -98,7 +99,7 @@ export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
         {setLine && <div className="mt-0.5 font-semibold text-gold">{setLine}</div>}
         <div
           className="mt-0.5 flex items-baseline justify-between gap-2 font-semibold"
-          style={{ color: low ? '#ff9b9b' : 'var(--ink)' }}
+          style={{ color: low ? tokens.colors.dangerLight : 'var(--ink)' }}
         >
           <span>Cash after buying</span>
           <span>{formatMoney(after)}</span>

@@ -5,7 +5,9 @@ import './index.css';
 import App from './App.tsx';
 import { loadMotionPreference } from './ui/motion.ts';
 import { loadMutePreference } from './utils/soundEffects.ts';
+import { applyTokens } from './theme/tokens.ts';
 
+applyTokens();
 loadMutePreference();
 loadMotionPreference();
 

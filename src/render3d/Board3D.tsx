@@ -9,13 +9,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { BOARD_TILES, COLOR_GROUPS, formatMoney } from '../data/boardData.ts';
+import { BOARD_TILES, formatMoney } from '../data/boardData.ts';
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
 import type { GameEvent, GameState, Player } from '../engine/types.ts';
 import { prefersReducedMotion } from '../ui/motion.ts';
 import { BOARD_UNITS, sideFor, tileIndexToPosition } from './layout.ts';
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
 import { tileLabelLines } from './tileLabels.ts';
+import { groupColors, tokens, withAlpha } from '../theme/tokens.ts';
 import { TokenTracker } from './tokenAnimation.ts';
 import type { TokenRenderState } from './tokenAnimation.ts';
 
@@ -44,34 +45,13 @@ function fitFont(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, 
 }
 
 function tileBackground(tile: BoardTile): string {
-  switch (tile.type) {
-    case 'PROPERTY':
-      return '#eee3c8';
-    case 'RAILWAY':
-      return '#ddd5c2';
-    case 'UTILITY':
-      return '#d3e2ee';
-    case 'TAX':
-      return '#e9dcbc';
-    case 'CHANCE':
-      return '#f4b95a';
-    case 'COMMUNITY_CHEST':
-      return '#8fc1dd';
-    case 'GO':
-      return '#b3382e';
-    case 'JAIL':
-      return '#9aa0a8';
-    case 'FREE_PARKING':
-      return '#3f7d4e';
-    case 'GO_TO_JAIL':
-      return '#33475e';
-  }
+  return tokens.texture.byType[tile.type];
 }
 
 function tileStripColor(tile: BoardTile): string | null {
-  if (tile.type === 'PROPERTY') return COLOR_GROUPS[tile.colorGroup].hex;
-  if (tile.type === 'RAILWAY') return '#6b7280';
-  if (tile.type === 'UTILITY') return '#3b82a0';
+  if (tile.type === 'PROPERTY') return groupColors[tile.colorGroup];
+  if (tile.type === 'RAILWAY') return tokens.texture.railwayStrip;
+  if (tile.type === 'UTILITY') return tokens.texture.utilityStrip;
   return null;
 }
 
@@ -84,7 +64,7 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
   const scale = size / BOARD_UNITS;
   const playerById = new Map(state.players.map((p) => [p.id, p]));
 
-  ctx.fillStyle = '#101018';
+  ctx.fillStyle = tokens.texture.canvas;
   ctx.fillRect(0, 0, size, size);
 
   for (const tile of BOARD_TILES) {
@@ -97,7 +77,7 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
     const side = sideFor(tile.id);
     const isCorner = tile.id === 0 || tile.id === 10 || tile.id === 20 || tile.id === 30;
     const darkText = !(tile.type === 'GO' || tile.type === 'FREE_PARKING' || tile.type === 'GO_TO_JAIL');
-    const ink = darkText ? '#2a2118' : '#f5efe2';
+    const ink = darkText ? tokens.tile.text : tokens.tile.textLight;
     const localW = rw;
     const localH = rh;
 
@@ -120,7 +100,7 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
     }
 
     if (ps.mortgaged) {
-      ctx.fillStyle = 'rgba(45,45,45,0.42)';
+      ctx.fillStyle = tokens.texture.mortgagedDim;
       ctx.fillRect(-localW / 2, -localH / 2, localW, localH);
     }
 
@@ -175,7 +155,7 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
       const count = ps.buildings === 5 ? 1 : ps.buildings;
       const each = ps.buildings === 5 ? sq * 2 : sq;
       const total = ps.buildings === 5 ? sq * 2 : gap * (count - 1) + sq;
-      ctx.fillStyle = ps.buildings === 5 ? '#c0392b' : '#2e7d46';
+      ctx.fillStyle = ps.buildings === 5 ? tokens.texture.hotel : tokens.texture.house;
       if (isCorner || side === 'bottom') {
         const y = -localH / 2 + sq * 0.35;
         for (let i = 0; i < count; i++) ctx.fillRect(-total / 2 + i * gap, y, each, sq);
@@ -198,13 +178,13 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
       const by = localH / 2 - r * 1.15;
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
-      ctx.fillStyle = '#8f2d26';
+      ctx.fillStyle = tokens.texture.mortgagedBadge;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,245,245,0.8)';
+      ctx.strokeStyle = tokens.texture.mortgagedBadgeStroke;
       ctx.lineWidth = Math.max(1, r * 0.14);
       ctx.stroke();
       ctx.font = `800 ${r * 1.15}px system-ui, sans-serif`;
-      ctx.fillStyle = '#fff5f5';
+      ctx.fillStyle = tokens.texture.mortgagedBadgeText;
       ctx.fillText('M', bx, by);
       ctx.fillStyle = ink;
     }
@@ -218,11 +198,11 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
         ctx.arc(localW / 2 - r * 1.15, -localH / 2 + r * 1.15, r, 0, Math.PI * 2);
         ctx.fillStyle = owner.color;
         ctx.fill();
-        ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+        ctx.strokeStyle = tokens.texture.ownerChipStroke;
         ctx.lineWidth = Math.max(1, r * 0.18);
         ctx.stroke();
         ctx.font = `800 ${r * 1.1}px system-ui, sans-serif`;
-        ctx.fillStyle = '#16130f';
+        ctx.fillStyle = tokens.texture.ownerChipText;
         ctx.fillText((owner.name || '?').charAt(0).toUpperCase(), localW / 2 - r * 1.15, -localH / 2 + r * 1.15);
         ctx.fillStyle = ink;
       }
@@ -231,7 +211,7 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
     ctx.restore();
 
     // Tile outline + owner frame (unrotated, so the frame follows the rect).
-    ctx.strokeStyle = 'rgba(20,16,10,0.5)';
+    ctx.strokeStyle = tokens.texture.outline;
     ctx.lineWidth = Math.max(1, scale * 0.03);
     ctx.strokeRect(rx, ry, rw, rh);
     if (ps.ownerId) {
@@ -248,9 +228,9 @@ function createBoardTexture(state: GameState, size: number): THREE.CanvasTexture
   // Centre felt.
   const centreStart = 1.5 * scale;
   const centreSize = 9 * scale;
-  ctx.fillStyle = '#152a20';
+  ctx.fillStyle = tokens.texture.felt;
   ctx.fillRect(centreStart, centreStart, centreSize, centreSize);
-  ctx.strokeStyle = 'rgba(242,193,78,0.35)';
+  ctx.strokeStyle = withAlpha(tokens.colors.goldTrim, 0.35);
   ctx.lineWidth = Math.max(2, scale * 0.05);
   ctx.strokeRect(centreStart, centreStart, centreSize, centreSize);
 
@@ -545,7 +525,7 @@ export default function Board3D({
       <group>
         <mesh position={[0, 0, 0]}>
           <boxGeometry args={[BOARD_UNITS + 0.5, 0.35, BOARD_UNITS + 0.5]} />
-          <meshStandardMaterial color="#2b2119" roughness={0.85} metalness={0} />
+          <meshStandardMaterial color={tokens.texture.slab} roughness={0.85} metalness={0} />
         </mesh>
         <mesh rotation-x={-Math.PI / 2} position={[0, 0.185, 0]}>
           <planeGeometry args={[BOARD_UNITS, BOARD_UNITS]} />

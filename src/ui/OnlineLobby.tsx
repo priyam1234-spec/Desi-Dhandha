@@ -9,8 +9,9 @@ import type { LobbyPlayer } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
 import { SeatRow } from './SeatRow.tsx';
 import { normalizeRoomCode, roomCodeFromLocation } from '../utils/roomCode.ts';
+import { tokens } from '../theme/tokens.ts';
 
-const COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'];
+const COLORS: readonly string[] = tokens.playerColors.slice(0, 6);
 const SEAT_LIMIT = 6;
 const CODE_LENGTH = 4;
 const CASH_OPTIONS = [1000, DEFAULT_HOUSE_RULES.startingCash, 2000];

@@ -222,21 +222,20 @@ export const COLOR_GROUP_ORDER: readonly ColorGroup[] = [
   'BROWN', 'LIGHT_BLUE', 'PINK', 'ORANGE', 'RED', 'YELLOW', 'GREEN', 'DARK_BLUE',
 ];
 
-const COLOR_GROUP_META: Record<ColorGroup, { label: string; hex: string }> = {
-  BROWN: { label: 'Brown', hex: '#955436' },
-  LIGHT_BLUE: { label: 'Light Blue', hex: '#AAE0FA' },
-  PINK: { label: 'Pink', hex: '#D93A96' },
-  ORANGE: { label: 'Orange', hex: '#F7941D' },
-  RED: { label: 'Red', hex: '#ED1B24' },
-  YELLOW: { label: 'Yellow', hex: '#FEF200' },
-  GREEN: { label: 'Green', hex: '#1FB25A' },
-  DARK_BLUE: { label: 'Dark Blue', hex: '#0072BB' },
+const COLOR_GROUP_META: Record<ColorGroup, { label: string }> = {
+  BROWN: { label: 'Brown' },
+  LIGHT_BLUE: { label: 'Light Blue' },
+  PINK: { label: 'Pink' },
+  ORANGE: { label: 'Orange' },
+  RED: { label: 'Red' },
+  YELLOW: { label: 'Yellow' },
+  GREEN: { label: 'Green' },
+  DARK_BLUE: { label: 'Dark Blue' },
 };
 
 export interface ColorGroupInfo {
   key: ColorGroup;
   label: string;
-  hex: string;
   tileIds: readonly number[];
   size: number;
   houseCost: number;

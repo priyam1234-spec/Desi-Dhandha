@@ -5,6 +5,7 @@ import type { ColorGroup } from '../data/boardData.ts';
 import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { TradeBuilder } from './TradeBuilder.tsx';
+import { groupColors } from '../theme/tokens.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 
@@ -67,7 +68,7 @@ export function OpponentDrawer({
           {COLOR_GROUP_ORDER.filter((g) => owned.some((id) => getTile(id).type === 'PROPERTY' && (getTile(id) as { colorGroup: ColorGroup }).colorGroup === g)).map((g) => (
             <div key={g}>
               <div className="mb-1 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-white/50">
-                <span className="inline-block h-2 w-2 rounded-full" style={{ background: COLOR_GROUPS[g].hex }} />
+                <span className="inline-block h-2 w-2 rounded-full" style={{ background: groupColors[g] }} />
                 {COLOR_GROUPS[g].label}
               </div>
               {owned

@@ -7,8 +7,9 @@ import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
 import { SeatRow } from './SeatRow.tsx';
 import type { LocalConfig, Seat } from './types.ts';
+import { tokens } from '../theme/tokens.ts';
 
-const COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'];
+const COLORS: readonly string[] = tokens.playerColors.slice(0, 6);
 const BOT_NAMES = ['Chai Bot', 'Jugaad Bot', 'Shark Seth', 'Auto Anna', 'Samosa Das'];
 const SEAT_LIMIT = 6;
 const CASH_OPTIONS = [1000, DEFAULT_HOUSE_RULES.startingCash, 2000];
