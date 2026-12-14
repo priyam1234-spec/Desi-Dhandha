@@ -55,7 +55,7 @@ const IDLE_SCAN_MS = envMs('IDLE_SCAN_MS', 30_000);
 
 const allowedOrigins = [
   'http://localhost:5173',
-  'https://monopoly-ochre-rho.vercel.app',
+  'https://desi-dhandha.vercel.app',
   process.env.CLIENT_URL?.replace(/\/+$/, ''),
 ].filter((url): url is string => Boolean(url));
 

@@ -72,7 +72,7 @@ Requirements: own the property and it must not be mortgaged. With `requireFullSe
 ## 5. Mortgaging
 
 - **A property can be mortgaged only if no property in its colour set has buildings on it** — sell the whole set's buildings first. Mortgaging pays out its `mortgageValue` (50% of price, `MORTGAGE_RATE`).
-- Mortgaged tiles collect no rent (railways/utilities still count mortgaged tiles they own toward rent — see §3). A mortgaged tile in a set cancels the 2× monopoly rent and blocks **all building** on that set until it's unmortgaged, regardless of `requireFullSetForBuilding`. Buildings already on the set's other properties stay and keep collecting rent.
+- Mortgaged tiles collect no rent (railways/utilities still count mortgaged tiles they own toward rent — see §3). A mortgaged tile in a set cancels the 2× full-set rent and blocks **all building** on that set until it's unmortgaged, regardless of `requireFullSetForBuilding`. Buildings already on the set's other properties stay and keep collecting rent.
 - **Unmortgage cost** = `mortgageValue + 10%` (`MORTGAGE_INTEREST_RATE`), rounded **up** to the next whole M1 (M75 → M83; M35 → M39). The 10% interest charged when receiving a mortgaged property in a trade/bankruptcy is likewise rounded up (M35 → M4).
 
 ## 6. Cards
@@ -124,7 +124,7 @@ Bots are plain functions: `chooseAction(state, playerId, legalActions, rng) → 
 |---|---|---|---|---|
 | **Casual** | Buys ~60% of the time if affordable | Builds only when flush | **Does not propose trades yet** (incoming offers only: accepts clearly good ones) | Bids up to ~80% of price |
 | **Balanced** | Buys if M200+ stays in hand | Builds when a set completes, keeps a cash buffer | **Does not propose trades yet** (incoming offers only: accepts fair ones) | Bids up to value, adjusted for set progress |
-| **Shark** | Prioritises completing sets and blocking opponents' sets | Builds hard, uses non-even building | **Does not propose trades yet** (incoming offers only: evaluates by monopoly gain) | Bids aggressively for set-completing tiles |
+| **Shark** | Prioritises completing sets and blocking opponents' sets | Builds hard, uses non-even building | **Does not propose trades yet** (incoming offers only: evaluates by set-completion gain) | Bids aggressively for set-completing tiles |
 
 **Bot trade proposals are not yet implemented:** all bot levels only evaluate incoming offers (accept/decline by value, never counter). The "proposes trades" behaviour in this table is the intended design once proposals land.
 

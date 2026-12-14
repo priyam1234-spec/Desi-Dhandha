@@ -1,7 +1,7 @@
 import {
   BOARD_TILES,
   COLOR_GROUPS,
-  MONOPOLY_RENT_MULTIPLIER,
+  FULL_SET_RENT_MULTIPLIER,
   RAILWAY_RENT,
   RAILWAY_TILE_IDS,
   UTILITY_MULTIPLIERS,
@@ -54,7 +54,7 @@ export function calcRent(state: GameState, tileId: number, diceTotal: number): n
     case 'PROPERTY': {
       if (ps.buildings > 0) return tile.rent[ps.buildings];
       const full = ownsFullGroup(state, ps.ownerId, tile.colorGroup);
-      return full ? tile.rent[0] * MONOPOLY_RENT_MULTIPLIER : tile.rent[0];
+      return full ? tile.rent[0] * FULL_SET_RENT_MULTIPLIER : tile.rent[0];
     }
     case 'RAILWAY':
       return RAILWAY_RENT[countOwned(state, ps.ownerId, RAILWAY_TILE_IDS) - 1];

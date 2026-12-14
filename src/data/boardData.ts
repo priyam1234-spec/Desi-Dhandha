@@ -37,7 +37,7 @@ export const MAX_HOUSES_PER_PROPERTY = 4; // the 5th level is a Hotel
 
 export const MORTGAGE_RATE = 0.5;
 export const MORTGAGE_INTEREST_RATE = 0.1;
-export const MONOPOLY_RENT_MULTIPLIER = 2; // unimproved, full set, none mortgaged
+export const FULL_SET_RENT_MULTIPLIER = 2; // unimproved, full set, none mortgaged
 
 /** Rent by number of railway stations owned by the same player (index = owned - 1). */
 export const RAILWAY_RENT = [25, 50, 100, 200] as const;

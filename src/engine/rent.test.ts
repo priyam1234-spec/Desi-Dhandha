@@ -19,7 +19,7 @@ describe('rent', () => {
     expect(calcRent(s, 3, 0)).toBe(8);
   });
 
-  it('cancels the monopoly bonus if any property in the set is mortgaged', () => {
+  it('cancels the full-set bonus if any property in the set is mortgaged', () => {
     const s = makeGame(2);
     own(s, 1, P(0));
     own(s, 3, P(0), 0, true);
