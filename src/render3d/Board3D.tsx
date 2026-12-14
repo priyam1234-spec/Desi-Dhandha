@@ -20,6 +20,7 @@ import {
   DEFAULT_CAMERA_VIEW,
   cameraPositionForView,
   clampCameraView,
+  focusCameraViewForTile,
   interpolateCameraView,
   moveTargetBy,
   screenDragTargetDelta,
@@ -684,6 +685,64 @@ function applyTokenPositions(
   });
 }
 
+/**
+ * Focus marker for the tapped tile: a gold outline plus raised corner
+ * brackets, so the focused tile is identifiable by shape as well as colour
+ * (never colour alone). Static geometry — no per-frame animation, so the
+ * demand frameloop still rests.
+ */
+function FocusHighlight({ tileId }: { tileId: number }) {
+  const pos = tileIndexToPosition(tileId);
+  const w = pos.width + 0.1;
+  const d = pos.depth + 0.1;
+  const y = BOARD_TOP_Y + 0.03;
+  const bar = 0.05;
+  const bracketLenX = Math.min(0.4, w * 0.36);
+  const bracketLenZ = Math.min(0.4, d * 0.36);
+  const bracketT = 0.09;
+  const bracketY = y + 0.035;
+  const corners: Array<{ sx: 1 | -1; sz: 1 | -1 }> = [
+    { sx: -1, sz: -1 },
+    { sx: 1, sz: -1 },
+    { sx: -1, sz: 1 },
+    { sx: 1, sz: 1 },
+  ];
+  return (
+    <group position={[pos.x, 0, pos.z]}>
+      {/* Outline */}
+      <mesh position={[0, y, -d / 2]}>
+        <boxGeometry args={[w, 0.02, bar]} />
+        <meshBasicMaterial color={tokens.colors.gold} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, y, d / 2]}>
+        <boxGeometry args={[w, 0.02, bar]} />
+        <meshBasicMaterial color={tokens.colors.gold} toneMapped={false} />
+      </mesh>
+      <mesh position={[-w / 2, y, 0]}>
+        <boxGeometry args={[bar, 0.02, d]} />
+        <meshBasicMaterial color={tokens.colors.gold} toneMapped={false} />
+      </mesh>
+      <mesh position={[w / 2, y, 0]}>
+        <boxGeometry args={[bar, 0.02, d]} />
+        <meshBasicMaterial color={tokens.colors.gold} toneMapped={false} />
+      </mesh>
+      {/* Raised corner brackets */}
+      {corners.map(({ sx, sz }) => (
+        <group key={`${sx}:${sz}`}>
+          <mesh position={[sx * (w / 2) - sx * (bracketLenX / 2), bracketY, sz * (d / 2)]}>
+            <boxGeometry args={[bracketLenX, 0.045, bracketT]} />
+            <meshBasicMaterial color={tokens.colors.gold} toneMapped={false} />
+          </mesh>
+          <mesh position={[sx * (w / 2), bracketY, sz * (d / 2) - sz * (bracketLenZ / 2)]}>
+            <boxGeometry args={[bracketT, 0.045, bracketLenZ]} />
+            <meshBasicMaterial color={tokens.colors.gold} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
 function Tokens({
   state,
   events,
@@ -947,6 +1006,7 @@ export default function Board3D({
   const viewRef = useRef<CameraViewState>({ ...DEFAULT_CAMERA_VIEW });
   const invalidateRef = useRef<() => void>(() => {});
   const [zoomed, setZoomed] = useState(false);
+  const [focusedTileId, setFocusedTileId] = useState<number | null>(null);
   const animRef = useRef<{ from: CameraViewState; to: CameraViewState; start: number; raf: number } | null>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ distance: number; midX: number; midY: number } | null>(null);
@@ -1029,7 +1089,29 @@ export default function Board3D({
     animRef.current = { from, to: target, start, raf: requestAnimationFrame(tick) };
   };
 
-  const resetCameraView = () => animateViewTo({ ...DEFAULT_CAMERA_VIEW });
+  const resetCameraView = () => {
+    setFocusedTileId(null);
+    animateViewTo({ ...DEFAULT_CAMERA_VIEW });
+  };
+
+  // Auto-reset to the fit view when a decision sheet opens (buy / auction /
+  // debt / trade) on small screens: the sheet needs the whole board context
+  // back, and a zoomed camera behind it is just disorienting. The deed
+  // preview from a tap is deliberately NOT a reset trigger — tap-to-focus
+  // zooms first, then the same deed modal as 2D opens over it.
+  const resetViewRef = useRef(resetCameraView);
+  resetViewRef.current = resetCameraView;
+  const decisionOpenRef = useRef(false);
+  useEffect(() => {
+    const open =
+      state.phase.kind === 'AWAIT_BUY' ||
+      state.phase.kind === 'DEBT' ||
+      state.auction !== null ||
+      state.tradeOffer !== null;
+    const wasOpen = decisionOpenRef.current;
+    decisionOpenRef.current = open;
+    if (open && !wasOpen && smallScreen) resetViewRef.current();
+  }, [state, smallScreen]);
 
   const hideTip = () => {
     if (tipRef.current) tipRef.current.style.opacity = '0';
@@ -1270,6 +1352,10 @@ export default function Board3D({
     const id = pickTile(e.clientX, e.clientY);
     if (id !== null && (down.tileId === null || id === down.tileId)) {
       clearHover();
+      // Tap-to-focus: ease to the tile at readable zoom, highlight it, and
+      // open the same deed preview the 2D board opens (parent's onSelect).
+      setFocusedTileId(id);
+      animateViewTo(focusCameraViewForTile(id, getCameraViewport()));
       onSelectRef.current?.(id);
     }
   };
@@ -1370,6 +1456,7 @@ export default function Board3D({
               <meshStandardMaterial map={texture} roughness={0.9} metalness={0} />
             </mesh>
           </group>
+          {focusedTileId !== null && <FocusHighlight tileId={focusedTileId} />}
           <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} />
           <Dice3D state={state} events={events} eventBatchId={eventBatchId} queue={diceQueueRef.current} />
         </Canvas>
