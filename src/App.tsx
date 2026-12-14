@@ -5,38 +5,12 @@ import { GameScreen } from './ui/GameScreen.tsx';
 import { Lobby } from './ui/Lobby.tsx';
 import { OnlineLobby } from './ui/OnlineLobby.tsx';
 import { Backdrop } from './ui/Backdrop.tsx';
+import { Home } from './ui/Home.tsx';
 import { useLocalGame } from './ui/useLocalGame.ts';
 import { loadSession, useOnlineGame } from './net/useOnlineGame.ts';
 import { loadMutePreference, playSound, unlockAudio } from './utils/soundEffects.ts';
 
 type Screen = 'menu' | 'local-setup' | 'local-game' | 'online';
-
-function Menu({ onLocal, onOnline }: { onLocal: () => void; onOnline: () => void }) {
-  return (
-    <div className="mx-auto flex min-h-[80vh] max-w-2xl flex-col items-center justify-center gap-6 p-6 text-center">
-      <div className="text-6xl">🎲🛺</div>
-      <div>
-        <h1 className="font-display text-4xl font-extrabold tracking-tight text-gold sm:text-6xl">Desi Dhandha</h1>
-        <p className="mt-1 text-sm uppercase tracking-[0.3em] text-white/50">Chaos Edition</p>
-      </div>
-      <p className="max-w-md text-sm text-white/60">
-        Indian cities, Hinglish cards, meme sound cues. Buy sets, build havelis, dodge Income Tax and bankrupt your
-        friends.
-      </p>
-      <div className="flex w-full max-w-sm flex-col gap-2">
-        <button className="btn-primary px-6 py-3 text-base" onClick={onLocal}>
-          Play here — hot-seat & bots
-        </button>
-        <button className="btn-ghost px-6 py-3 text-base" onClick={onOnline}>
-          Online multiplayer
-        </button>
-      </div>
-      <div className="max-w-md text-[11px] text-white/35">
-        Development build. “Monopoly” is a Hasbro trademark; art, names and sounds here are original placeholders.
-      </div>
-    </div>
-  );
-}
 
 function LocalGame({ config, onExit }: { config: LocalConfig; onExit: () => void }) {
   const { state, feed, error, dispatch, thinking } = useLocalGame(config, onExit);
@@ -130,7 +104,7 @@ export default function App() {
   return (
     <>
       <Backdrop variant={backdropVariant} />
-      {screen === 'menu' && <Menu onLocal={() => setScreen('local-setup')} onOnline={() => setScreen('online')} />}
+      {screen === 'menu' && <Home onLocal={() => setScreen('local-setup')} onOnline={() => setScreen('online')} />}
       {screen === 'local-setup' && (
         <Lobby
           onBack={() => setScreen('menu')}

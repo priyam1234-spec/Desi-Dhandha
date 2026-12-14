@@ -16,6 +16,7 @@
     "simulate": "tsx src/engine/simulate.ts"
   },
   "dependencies": {
+    "@fontsource/yatra-one": "^5.3.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "socket.io": "^4.7.5",

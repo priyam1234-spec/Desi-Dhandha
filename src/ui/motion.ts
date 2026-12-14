@@ -15,8 +15,46 @@ export function diceKeyFor(state: GameState): string {
   return `${state.turnNumber}-${state.currentIdx}-${state.turn.doubles}-${d[0]}-${d[1]}`;
 }
 
+export type MotionPreference = 'system' | 'reduce' | 'motion';
+
+const MOTION_KEY = 'desi-dhandha-motion';
+const MOTION_EVENT = 'desi-dhandha-motion-change';
+
+export function getMotionPreference(): MotionPreference {
+  try {
+    const saved = localStorage.getItem(MOTION_KEY);
+    return saved === 'reduce' || saved === 'motion' ? saved : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+export function applyMotionPreference(preference: MotionPreference = getMotionPreference()): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.motion = preference;
+}
+
+export function loadMotionPreference(): void {
+  applyMotionPreference();
+}
+
+export function setMotionPreference(preference: MotionPreference): void {
+  try {
+    if (preference === 'system') localStorage.removeItem(MOTION_KEY);
+    else localStorage.setItem(MOTION_KEY, preference);
+  } catch {
+    /* ignore */
+  }
+  applyMotionPreference(preference);
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(MOTION_EVENT));
+}
+
 export function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (typeof window === 'undefined') return false;
+  const preference = getMotionPreference();
+  if (preference === 'reduce') return true;
+  if (preference === 'motion') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export function useReducedMotion(): boolean {
@@ -24,9 +62,15 @@ export function useReducedMotion(): boolean {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = () => setReduced(query.matches);
+    const onChange = () => setReduced(prefersReducedMotion());
     query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
+    window.addEventListener(MOTION_EVENT, onChange);
+    window.addEventListener('storage', onChange);
+    return () => {
+      query.removeEventListener('change', onChange);
+      window.removeEventListener(MOTION_EVENT, onChange);
+      window.removeEventListener('storage', onChange);
+    };
   }, []);
   return reduced;
 }

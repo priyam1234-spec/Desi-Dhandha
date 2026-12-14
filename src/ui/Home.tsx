@@ -1,0 +1,104 @@
+import { useState } from 'react';
+import { HowToPlayModal } from './HowToPlayModal.tsx';
+import { SettingsModal } from './SettingsModal.tsx';
+import { isMuted, setMuted } from '../utils/soundEffects.ts';
+
+export function Home({ onLocal, onOnline }: { onLocal: () => void; onOnline: () => void }) {
+  const [showHowToPlay, setShowHowToPlay] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [muted, setMutedState] = useState(isMuted);
+
+  const toggleMuted = () => {
+    const next = !muted;
+    setMuted(next);
+    setMutedState(next);
+  };
+
+  return (
+    <div className="relative flex min-h-[100dvh] w-full select-none flex-col overflow-x-clip">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-8 text-center sm:px-6 sm:py-10">
+        <div className="home-enter w-full min-w-0 max-w-md">
+          <div className="signboard mx-auto w-full max-w-[22rem] px-5 py-5 sm:max-w-md sm:px-8 sm:py-7">
+            <span aria-hidden="true" className="signboard-rivet left-3" />
+            <span aria-hidden="true" className="signboard-rivet right-3" />
+
+            <div className="flex items-center justify-center gap-3">
+              <span aria-hidden="true" className="h-px w-7 bg-gold/40" />
+              <p className="text-[10px] font-bold uppercase tracking-[0.32em] text-gold/90">Chaos Edition</p>
+              <span aria-hidden="true" className="h-px w-7 bg-gold/40" />
+            </div>
+
+            <div className="flex h-14 items-center justify-center sm:h-[4.5rem]">
+              <h1 className="signboard-title whitespace-nowrap text-[clamp(1.75rem,7.5vw,4.1rem)] leading-none">
+                Desi Dhandha
+              </h1>
+            </div>
+
+            <p className="mt-2 text-[10px] font-bold uppercase tracking-[0.28em] text-ink/60">Buy · Build · Bankrupt</p>
+          </div>
+        </div>
+
+        <p className="mt-6 w-full max-w-md text-sm leading-6 text-ink/75 sm:text-base">
+          Indian cities, Hinglish cards and chai-fuelled chaos. Buy sets, build havelis, dodge Income Tax and bankrupt
+          your friends.
+        </p>
+
+        <div className="mt-7 flex w-full max-w-sm flex-col gap-3">
+          <button type="button" className="btn-primary min-h-12 px-6 py-3 text-base" onClick={onLocal}>
+            Play here — hot-seat &amp; bots
+          </button>
+          <button type="button" className="btn-ghost min-h-12 px-6 py-3 text-base" onClick={onOnline}>
+            Online multiplayer
+          </button>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-1 text-sm text-ink/75">
+          <button
+            type="button"
+            className="min-h-11 rounded-lg px-2 font-semibold transition hover:text-ink"
+            onClick={() => setShowHowToPlay(true)}
+          >
+            How to play
+          </button>
+          <span aria-hidden="true" className="text-ink/30">
+            ·
+          </span>
+          <button
+            type="button"
+            className="min-h-11 rounded-lg px-2 font-semibold transition hover:text-ink"
+            onClick={() => setShowSettings(true)}
+          >
+            Settings
+          </button>
+          <span aria-hidden="true" className="text-ink/30">
+            ·
+          </span>
+          <button
+            type="button"
+            aria-pressed={muted}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 font-semibold transition hover:text-ink"
+            onClick={toggleMuted}
+          >
+            Sound
+            <span className={`chip ${muted ? 'text-ink/60' : 'bg-gold/15 text-gold'}`}>{muted ? 'Off' : 'On'}</span>
+          </button>
+        </div>
+      </main>
+
+      <footer className="mx-auto w-full max-w-2xl px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center text-xs leading-5 text-ink/70 sm:px-6">
+        Fan-made game. “Monopoly” is a Hasbro trademark; art, names and sounds here are original.
+      </footer>
+
+      <HowToPlayModal open={showHowToPlay} onClose={() => setShowHowToPlay(false)} />
+      <SettingsModal
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        muted={muted}
+        onMutedChange={(next) => {
+          setMuted(next);
+          setMutedState(next);
+        }}
+      />
+    </div>
+  );
+}

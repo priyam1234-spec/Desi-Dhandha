@@ -18,6 +18,8 @@
   --marigold: #e6a400;
   --teal: #14b8a6;
   --magenta: #e84393;
+  --vermilion: #c9452c;
+  --cream: #f7edd8;
 
   /* Ink / text */
   --ink: #f5f1e6;
@@ -117,6 +119,64 @@ body {
   .chip {
     @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold;
     background: rgba(255, 255, 255, 0.08);
+  }
+  .signboard {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border: 3px solid var(--gold);
+    border-radius: 1rem;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 32%),
+      linear-gradient(180deg, var(--navy-600), var(--navy-800));
+    box-shadow:
+      0 24px 60px -24px rgba(0, 0, 0, 0.95),
+      0 0 0 1px rgba(0, 0, 0, 0.8),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      inset 0 -18px 32px rgba(0, 0, 0, 0.3);
+    transform: rotate(-0.35deg);
+  }
+  .signboard::after {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border: 1px solid var(--border-soft);
+    border-radius: 0.6rem;
+    pointer-events: none;
+  }
+  .signboard-rivet {
+    position: absolute;
+    top: 10px;
+    width: 9px;
+    height: 9px;
+    border-radius: 9999px;
+    background: radial-gradient(circle at 35% 30%, var(--cream), var(--gold) 55%, var(--marigold));
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.8),
+      inset 0 -1px 1px rgba(0, 0, 0, 0.35);
+  }
+  .signboard-title {
+    font-family: 'Yatra One', 'Baloo 2', system-ui, sans-serif;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    color: var(--cream);
+    text-shadow:
+      0 2px 0 rgba(0, 0, 0, 0.55),
+      0 8px 20px rgba(0, 0, 0, 0.45);
+  }
+  .home-enter {
+    animation: signboardIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes signboardIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -463,14 +523,32 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  html:not([data-motion='motion']) *,
+  html:not([data-motion='motion']) *::before,
+  html:not([data-motion='motion']) *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+html[data-motion='reduce'] *,
+html[data-motion='reduce'] *::before,
+html[data-motion='reduce'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='motion']) .home-enter {
+    animation: none !important;
+  }
+}
+html[data-motion='reduce'] .home-enter {
+  animation: none !important;
 }
 
 /* ── Backdrop (festival‑night city scene) ────────────────────────────── */
@@ -618,9 +696,17 @@ body {
   100% { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bd-star { opacity: 0.6 !important; }
-  .bd-cloud, .bd-shooting, .bd-fw-dot, .bd-fw-trail { opacity: 0 !important; }
+  html:not([data-motion='motion']) .bd-star { opacity: 0.6 !important; }
+  html:not([data-motion='motion']) .bd-cloud,
+  html:not([data-motion='motion']) .bd-shooting,
+  html:not([data-motion='motion']) .bd-fw-dot,
+  html:not([data-motion='motion']) .bd-fw-trail { opacity: 0 !important; }
 }
+html[data-motion='reduce'] .bd-star { opacity: 0.6 !important; }
+html[data-motion='reduce'] .bd-cloud,
+html[data-motion='reduce'] .bd-shooting,
+html[data-motion='reduce'] .bd-fw-dot,
+html[data-motion='reduce'] .bd-fw-trail { opacity: 0 !important; }
 
 @keyframes bdSmokeRise {
   0% { transform: translateY(0); opacity: 0.8; }
@@ -689,8 +775,11 @@ body {
   animation-play-state: paused !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .bd-layer-far, .bd-layer-near { transform: none !important; }
+  html:not([data-motion='motion']) .bd-layer-far,
+  html:not([data-motion='motion']) .bd-layer-near { transform: none !important; }
 }
+html[data-motion='reduce'] .bd-layer-far,
+html[data-motion='reduce'] .bd-layer-near { transform: none !important; }
 @media (max-width: 639px) {
   .bd-cloud, .bd-kite, .bd-bird, .bd-lantern-extra { display: none !important; }
   .bd-layer-far, .bd-layer-near { transform: none !important; }
