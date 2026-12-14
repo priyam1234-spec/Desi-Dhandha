@@ -17,6 +17,7 @@ export interface LocalConfig {
     evenBuilding: boolean;
     sellRefundPct: number;
     freeParkingJackpot: boolean;
+    tradingAnytime: boolean;
     startingCash: number;
   };
 }
