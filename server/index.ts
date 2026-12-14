@@ -7,7 +7,7 @@ import { reduce } from '../src/engine/reduce.ts';
 import { createRng } from '../src/engine/rng.ts';
 import { createGame } from '../src/engine/setup.ts';
 import type { Action, GameEvent, GameState, HouseRules, PlayerId, Rng } from '../src/engine/types.ts';
-import { DEFAULT_HOUSE_RULES } from '../src/engine/types.ts';
+import { DEFAULT_HOUSE_RULES, validateHouseRulesPatch } from '../src/engine/types.ts';
 import { DESI_TOKENS } from '../src/data/boardData.ts';
 import type {
   Ack,
@@ -24,6 +24,8 @@ import type {
   SetTokenPayload,
   SpectatePayload,
 } from '../src/net/protocol.ts';
+import { actionRejection, formatActionRejection } from '../src/net/protocol.ts';
+import type { ActionRejection } from '../src/net/protocol.ts';
 
 // ---- Crash safety net: one bad event must never kill the server ----
 process.on('uncaughtException', (err) => console.error('Uncaught exception:', err));
@@ -309,10 +311,13 @@ function syncBotFlags(room: Room): void {
   }
 }
 
-function applyAction(room: Room, action: Action): boolean {
-  if (!room.state || room.paused || !rooms.has(room.code)) return false;
+/** Returns null on success, or the structured rejection reason the client should see. */
+function applyAction(room: Room, action: Action): ActionRejection | null {
+  if (!room.state || room.paused || !rooms.has(room.code)) {
+    return actionRejection(action.type, 'Game is not ready right now');
+  }
   const result = reduce(room.state, action, room.rng);
-  if (result.error) return false;
+  if (result.error) return actionRejection(action.type, result.error);
   room.state = result.state;
   room.events = result.events;
   room.version += 1;
@@ -320,7 +325,7 @@ function applyAction(room: Room, action: Action): boolean {
   broadcast(room);
   scheduleBots(room);
   scheduleAuctionTimer(room);
-  return true;
+  return null;
 }
 
 function scheduleAuctionTimer(room: Room): void {
@@ -700,7 +705,9 @@ io.on('connection', (socket) => {
     if (!room || !me) return fail(ack, 'Not in a room');
     if (room.hostId !== me.id) return fail(ack, 'Only the host can change rules');
     if (room.started) return fail(ack, 'Game already started');
-    room.houseRules = { ...room.houseRules, ...payload };
+    const parsed = validateHouseRulesPatch(payload);
+    if (!parsed.ok) return fail(ack, parsed.error);
+    room.houseRules = { ...room.houseRules, ...parsed.value };
     ack({ ok: true });
     broadcast(room);
   });
@@ -732,8 +739,9 @@ io.on('connection', (socket) => {
       if (action.type === 'END_AUCTION') return; // server-owned
       if (action.playerId !== me.id) return; // no impersonation
       touchHuman(room);
-      if (!applyAction(room, action)) {
-        socket.emit('room:error', `Illegal action: ${action.type}`);
+      const rejection = applyAction(room, action);
+      if (rejection) {
+        socket.emit('room:error', formatActionRejection(rejection));
       }
     } catch (err) {
       console.error('Action handler error:', err);

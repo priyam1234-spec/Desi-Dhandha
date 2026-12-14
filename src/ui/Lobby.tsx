@@ -12,7 +12,7 @@ const COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'
 const BOT_NAMES = ['Chai Bot', 'Jugaad Bot', 'Shark Seth', 'Auto Anna', 'Samosa Das'];
 const SEAT_LIMIT = 6;
 const CASH_OPTIONS = [1000, DEFAULT_HOUSE_RULES.startingCash, 2000];
-const REFUND_OPTIONS = [50, DEFAULT_HOUSE_RULES.sellRefundPct];
+const REFUND_OPTIONS = [50, 80];
 
 function defaultSeats(): Seat[] {
   return [
@@ -262,7 +262,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
   const [requireFullSetForBuilding, setRequireFullSetForBuilding] = useState(
     DEFAULT_HOUSE_RULES.requireFullSetForBuilding,
   );
-  const [oneBuildPerTurn, setOneBuildPerTurn] = useState(DEFAULT_HOUSE_RULES.oneBuildPerTurn);
+  const [maxBuildsPerTurn, setMaxBuildsPerTurn] = useState<number | null>(DEFAULT_HOUSE_RULES.maxBuildsPerTurn);
   const [evenBuilding, setEvenBuilding] = useState(DEFAULT_HOUSE_RULES.evenBuilding);
   const [sellRefundPct, setSellRefundPct] = useState(DEFAULT_HOUSE_RULES.sellRefundPct);
   const [startingCash, setStartingCash] = useState(DEFAULT_HOUSE_RULES.startingCash);
@@ -307,7 +307,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
 
   const changedRules = [
     requireFullSetForBuilding !== DEFAULT_HOUSE_RULES.requireFullSetForBuilding,
-    oneBuildPerTurn !== DEFAULT_HOUSE_RULES.oneBuildPerTurn,
+    maxBuildsPerTurn !== DEFAULT_HOUSE_RULES.maxBuildsPerTurn,
     evenBuilding !== DEFAULT_HOUSE_RULES.evenBuilding,
     sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
     startingCash !== DEFAULT_HOUSE_RULES.startingCash,
@@ -322,7 +322,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
       seats,
       houseRules: {
         requireFullSetForBuilding,
-        oneBuildPerTurn,
+        maxBuildsPerTurn,
         evenBuilding,
         sellRefundPct,
         startingCash,
@@ -443,12 +443,19 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
                   checked={requireFullSetForBuilding}
                   onChange={setRequireFullSetForBuilding}
                 />
-                <RuleSwitch
-                  label="One building per turn"
-                  description="On: at most one house or hotel per turn."
-                  checked={oneBuildPerTurn}
-                  onChange={setOneBuildPerTurn}
-                />
+                <RuleSelect
+                  label="Buildings per turn"
+                  description="Max houses or hotels built per turn. Unlimited = no cap."
+                  value={maxBuildsPerTurn === null ? 'unlimited' : String(maxBuildsPerTurn)}
+                  onChange={(value) => setMaxBuildsPerTurn(value === 'unlimited' ? null : Number(value))}
+                >
+                  {[1, 2, 3].map((value) => (
+                    <option key={value} value={value}>
+                      {value} per turn
+                    </option>
+                  ))}
+                  <option value="unlimited">Unlimited</option>
+                </RuleSelect>
                 <RuleSwitch
                   label="Even building"
                   description="On: build evenly across the set before upgrading."

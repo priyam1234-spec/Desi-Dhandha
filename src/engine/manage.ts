@@ -37,7 +37,14 @@ export function checkBuild(s: GameState, playerId: PlayerId, tileId: number): st
   const ps = s.props[tileId];
   if (ps.ownerId !== playerId) return 'You do not own this property';
   if (ps.mortgaged) return 'Unmortgage this property first';
-  if (s.houseRules.oneBuildPerTurn && (s.turn.buildsThisTurn[playerId] ?? 0) >= 1) return 'Only one building per turn';
+  const groupHasMortgaged = COLOR_GROUPS[tile.colorGroup].tileIds.some(
+    (id) => s.props[id].ownerId === playerId && s.props[id].mortgaged,
+  );
+  if (groupHasMortgaged) return 'A property in this colour set is mortgaged - unmortgage it before building';
+  const maxBuilds = s.houseRules.maxBuildsPerTurn;
+  if (maxBuilds !== null && (s.turn.buildsThisTurn[playerId] ?? 0) >= maxBuilds) {
+    return `You've reached the build limit for this turn (${maxBuilds})`;
+  }
   if (s.houseRules.requireFullSetForBuilding && !ownsFullGroup(s, playerId, tile.colorGroup)) {
     return 'You need the full unmortgaged colour set';
   }
@@ -93,6 +100,12 @@ export function checkMortgage(s: GameState, playerId: PlayerId, tileId: number):
   if (ps.ownerId !== playerId) return 'You do not own this';
   if (ps.mortgaged) return 'Already mortgaged';
   if (ps.buildings > 0) return 'Sell the buildings on this property first';
+  if (tile.type === 'PROPERTY') {
+    const groupHasBuildings = COLOR_GROUPS[tile.colorGroup].tileIds.some(
+      (id) => s.props[id].ownerId === playerId && s.props[id].buildings > 0,
+    );
+    if (groupHasBuildings) return 'Sell the buildings in this colour set first';
+  }
   return null;
 }
 
@@ -105,4 +118,9 @@ export function checkUnmortgage(s: GameState, playerId: PlayerId, tileId: number
   if (ps.ownerId !== playerId || !ps.mortgaged) return 'Not mortgaged by you';
   if (s.players.find((p) => p.id === playerId)!.cash < unmortgageCost(tile.mortgageValue)) return 'Not enough cash';
   return null;
+}
+
+/** Human-readable reason a BUILD/MORTGAGE action is currently blocked (null = allowed). For UI disabled-button text. */
+export function manageBlockReason(s: GameState, playerId: PlayerId, tileId: number, kind: 'BUILD' | 'MORTGAGE'): string | null {
+  return kind === 'BUILD' ? checkBuild(s, playerId, tileId) : checkMortgage(s, playerId, tileId);
 }

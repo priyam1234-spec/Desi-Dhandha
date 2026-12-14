@@ -13,7 +13,7 @@ export interface LocalConfig {
   seats: Seat[];
   houseRules?: {
     requireFullSetForBuilding: boolean;
-    oneBuildPerTurn: boolean;
+    maxBuildsPerTurn: number | null;
     evenBuilding: boolean;
     sellRefundPct: number;
     freeParkingJackpot: boolean;

@@ -8,11 +8,11 @@ export interface Rng {
 }
 
 export interface HouseRules {
-  /** false = build on any owned property without needing the full colour set (custom rule). */
+  /** true = only build after completing the full unmortgaged colour set. */
   requireFullSetForBuilding: boolean;
-  /** true = a player may build at most one house/hotel per turn (custom rule). */
-  oneBuildPerTurn: boolean;
-  /** false = build/sell on any property of a complete set in any order (custom rule). */
+  /** Max houses/hotels a player may build per turn; null = unlimited (custom rule). */
+  maxBuildsPerTurn: number | null;
+  /** true = build/sell evenly across a complete set. */
   evenBuilding: boolean;
   /** Percent of houseCost returned when selling a building. */
   sellRefundPct: number;
@@ -28,16 +28,131 @@ export interface HouseRules {
 }
 
 export const DEFAULT_HOUSE_RULES: HouseRules = {
-  requireFullSetForBuilding: false,
-  oneBuildPerTurn: true,
-  evenBuilding: false,
-  sellRefundPct: 80,
+  requireFullSetForBuilding: true,
+  maxBuildsPerTurn: 1,
+  evenBuilding: true,
+  sellRefundPct: 50,
   freeParkingJackpot: false,
   tradingAnytime: false,
   turnTimerSec: 0,
   startingCash: STARTING_CASH,
   auctionTimerSec: 15,
 };
+
+type HouseRuleKey = keyof HouseRules;
+
+const HOUSE_RULE_KEYS: ReadonlySet<string> = new Set<HouseRuleKey>([
+  'requireFullSetForBuilding',
+  'maxBuildsPerTurn',
+  'evenBuilding',
+  'sellRefundPct',
+  'freeParkingJackpot',
+  'tradingAnytime',
+  'turnTimerSec',
+  'startingCash',
+  'auctionTimerSec',
+]);
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isIntInRange(v: unknown, min: number, max: number): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+}
+
+/** Parse/validate a single known house-rule value. Infinity maxBuildsPerTurn means unlimited. */
+function parseHouseRuleValue(key: HouseRuleKey, value: unknown): { ok: true; value: HouseRules[HouseRuleKey] } | { ok: false } {
+  switch (key) {
+    case 'requireFullSetForBuilding':
+    case 'evenBuilding':
+    case 'freeParkingJackpot':
+    case 'tradingAnytime':
+      return typeof value === 'boolean' ? { ok: true, value } : { ok: false };
+    case 'maxBuildsPerTurn':
+      if (value === null || value === Infinity) return { ok: true, value: null };
+      return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? { ok: true, value } : { ok: false };
+    case 'sellRefundPct':
+      return isIntInRange(value, 0, 100) ? { ok: true, value } : { ok: false };
+    case 'turnTimerSec':
+    case 'auctionTimerSec':
+      return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? { ok: true, value } : { ok: false };
+    case 'startingCash':
+      return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? { ok: true, value } : { ok: false };
+  }
+}
+
+function assignHouseRule(target: Partial<HouseRules>, key: HouseRuleKey, value: HouseRules[HouseRuleKey]): void {
+  switch (key) {
+    case 'requireFullSetForBuilding':
+      target.requireFullSetForBuilding = value as boolean;
+      break;
+    case 'maxBuildsPerTurn':
+      target.maxBuildsPerTurn = value as number | null;
+      break;
+    case 'evenBuilding':
+      target.evenBuilding = value as boolean;
+      break;
+    case 'sellRefundPct':
+      target.sellRefundPct = value as number;
+      break;
+    case 'freeParkingJackpot':
+      target.freeParkingJackpot = value as boolean;
+      break;
+    case 'tradingAnytime':
+      target.tradingAnytime = value as boolean;
+      break;
+    case 'turnTimerSec':
+      target.turnTimerSec = value as number;
+      break;
+    case 'startingCash':
+      target.startingCash = value as number;
+      break;
+    case 'auctionTimerSec':
+      target.auctionTimerSec = value as number;
+      break;
+  }
+}
+
+/**
+ * Tolerant migration for saved/lobby data: starts from defaults, converts the
+ * legacy `oneBuildPerTurn` boolean (true→1, false→null), applies valid known
+ * keys, and ignores unknown/invalid entries.
+ */
+export function migrateHouseRules(raw: unknown): HouseRules {
+  const result: HouseRules = { ...DEFAULT_HOUSE_RULES };
+  if (!isPlainObject(raw)) return result;
+  const patch: Partial<HouseRules> = {};
+  if (raw.oneBuildPerTurn === true) patch.maxBuildsPerTurn = 1;
+  else if (raw.oneBuildPerTurn === false) patch.maxBuildsPerTurn = null;
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'oneBuildPerTurn' || !HOUSE_RULE_KEYS.has(key)) continue;
+    const parsed = parseHouseRuleValue(key as HouseRuleKey, value);
+    if (parsed.ok) assignHouseRule(patch, key as HouseRuleKey, parsed.value);
+  }
+  return { ...result, ...patch };
+}
+
+export type HouseRulesPatchResult = { ok: true; value: Partial<HouseRules> } | { ok: false; error: string };
+
+/** Strict validation for untrusted (client/lobby) patches: unknown keys and bad types/ranges are rejected. */
+export function validateHouseRulesPatch(raw: unknown): HouseRulesPatchResult {
+  if (!isPlainObject(raw)) return { ok: false, error: 'House rules must be an object' };
+  const patch: Partial<HouseRules> = {};
+  const hasExplicitMax = Object.prototype.hasOwnProperty.call(raw, 'maxBuildsPerTurn');
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'oneBuildPerTurn') {
+      if (typeof value !== 'boolean') return { ok: false, error: 'Invalid value for house rule "oneBuildPerTurn"' };
+      if (!hasExplicitMax) patch.maxBuildsPerTurn = value ? 1 : null;
+      continue;
+    }
+    if (!HOUSE_RULE_KEYS.has(key)) return { ok: false, error: `Unknown house rule "${key}"` };
+    const parsed = parseHouseRuleValue(key as HouseRuleKey, value);
+    if (!parsed.ok) return { ok: false, error: `Invalid value for house rule "${key}"` };
+    assignHouseRule(patch, key as HouseRuleKey, parsed.value);
+  }
+  return { ok: true, value: patch };
+}
 
 export type PlayerId = string;
 export type Payee = PlayerId | 'BANK';
@@ -125,7 +240,7 @@ export interface TurnState {
   extraRoll: boolean;
   lastDice: [number, number] | null;
   pendingMove: number;
-  /** Buildings each player has placed this turn (used by the oneBuildPerTurn rule). */
+  /** Buildings each player has placed this turn (used by the maxBuildsPerTurn rule). */
   buildsThisTurn: Record<PlayerId, number>;
 }
 

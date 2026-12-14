@@ -35,6 +35,7 @@ export const HOUSE_SUPPLY = 32;
 export const HOTEL_SUPPLY = 12;
 export const MAX_HOUSES_PER_PROPERTY = 4; // the 5th level is a Hotel
 
+export const MORTGAGE_RATE = 0.5;
 export const MORTGAGE_INTEREST_RATE = 0.1;
 export const MONOPOLY_RENT_MULTIPLIER = 2; // unimproved, full set, none mortgaged
 
@@ -46,14 +47,14 @@ export const UTILITY_MULTIPLIERS = [4, 10] as const;
 export const AUCTION_START_BID = 10;
 export const AUCTION_MIN_INCREMENT = 10;
 
-/** Cost to unmortgage = mortgageValue + 10%, rounded to the nearest M1 (half rounds up). */
+/** Cost to unmortgage = mortgageValue + 10% interest, rounded UP to the next whole unit. */
 export function unmortgageCost(mortgageValue: number): number {
-  return Math.round(mortgageValue * (1 + MORTGAGE_INTEREST_RATE));
+  return Math.ceil(mortgageValue * (1 + MORTGAGE_INTEREST_RATE));
 }
 
-/** Interest only (paid when receiving a mortgaged property and keeping it mortgaged). */
+/** Interest only (paid when receiving a mortgaged property), rounded UP to the next whole unit. */
 export function mortgageInterest(mortgageValue: number): number {
-  return Math.round(mortgageValue * MORTGAGE_INTEREST_RATE);
+  return Math.ceil(mortgageValue * MORTGAGE_INTEREST_RATE);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

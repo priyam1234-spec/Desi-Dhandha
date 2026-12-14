@@ -2,7 +2,7 @@ import { DESI_CARDS, HOUSE_SUPPLY, HOTEL_SUPPLY } from '../data/boardData.ts';
 import type { GameCard } from '../data/boardData.ts';
 import { OWNABLE_TILE_IDS } from './rent.ts';
 import { shuffle } from './rng.ts';
-import { DEFAULT_HOUSE_RULES } from './types.ts';
+import { migrateHouseRules } from './types.ts';
 import type { DeckName, GameEvent, GameState, HouseRules, Player, PlayerId, PropertyState, Rng } from './types.ts';
 
 export interface PlayerSetup {
@@ -34,7 +34,7 @@ function orderByRolls(ids: PlayerId[], rng: Rng, events: GameEvent[]): PlayerId[
 export function createGame(config: GameConfig, rng: Rng): { state: GameState; events: GameEvent[] } {
   if (config.players.length < 2 || config.players.length > 6) throw new Error('Need 2–6 players');
   const events: GameEvent[] = [];
-  const houseRules: HouseRules = { ...DEFAULT_HOUSE_RULES, ...config.houseRules };
+  const houseRules: HouseRules = migrateHouseRules(config.houseRules ?? {});
 
   const order = config.keepOrder
     ? config.players.map((p) => p.id)

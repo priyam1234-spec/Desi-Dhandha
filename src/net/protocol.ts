@@ -103,6 +103,30 @@ export interface KickedPayload {
   clearSession: boolean;
 }
 
+/** Structured reason an action was rejected, so clients can show *why* (not just "illegal"). */
+export interface ActionRejection {
+  code: string;
+  message: string;
+}
+
+export function actionRejection(actionType: string, message: string): ActionRejection {
+  let code = `${actionType}_REJECTED`;
+  if (message.startsWith("You've reached the build limit")) code = 'BUILD_LIMIT';
+  else if (message.includes('colour set is mortgaged')) code = 'GROUP_MORTGAGED';
+  else if (message.includes('Sell the buildings in this colour set')) code = 'GROUP_BUILDINGS';
+  else if (message.includes('full unmortgaged colour set')) code = 'NOT_FULL_SET';
+  else if (message.includes('Not your turn')) code = 'NOT_YOUR_TURN';
+  else if (message.includes('Not enough cash')) code = 'INSUFFICIENT_CASH';
+  else if (message.includes('Already mortgaged')) code = 'ALREADY_MORTGAGED';
+  else if (message.includes('Not mortgaged')) code = 'NOT_MORTGAGED';
+  return { code, message };
+}
+
+/** Wire format for room:error: "CODE: human message" (stable code + readable reason). */
+export function formatActionRejection(rejection: ActionRejection): string {
+  return `${rejection.code}: ${rejection.message}`;
+}
+
 export interface ServerToClientEvents {
   'room:snapshot': (snapshot: RoomSnapshot) => void;
   'room:error': (message: string) => void;

@@ -14,7 +14,7 @@ const COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'
 const SEAT_LIMIT = 6;
 const CODE_LENGTH = 4;
 const CASH_OPTIONS = [1000, DEFAULT_HOUSE_RULES.startingCash, 2000];
-const REFUND_OPTIONS = [50, DEFAULT_HOUSE_RULES.sellRefundPct];
+const REFUND_OPTIONS = [50, 80];
 
 type EntryAction = 'create' | 'join' | 'spectate' | null;
 
@@ -627,7 +627,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   const canStart = !startReason;
   const changedRules = [
     lobby.houseRules.requireFullSetForBuilding !== DEFAULT_HOUSE_RULES.requireFullSetForBuilding,
-    lobby.houseRules.oneBuildPerTurn !== DEFAULT_HOUSE_RULES.oneBuildPerTurn,
+    lobby.houseRules.maxBuildsPerTurn !== DEFAULT_HOUSE_RULES.maxBuildsPerTurn,
     lobby.houseRules.evenBuilding !== DEFAULT_HOUSE_RULES.evenBuilding,
     lobby.houseRules.sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
     lobby.houseRules.startingCash !== DEFAULT_HOUSE_RULES.startingCash,
@@ -874,13 +874,22 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                     onChange={(checked) => void online.setRules({ requireFullSetForBuilding: checked })}
                     disabled={!connected}
                   />
-                  <RuleSwitch
-                    label="One building per turn"
-                    description="On: at most one house or hotel per turn."
-                    checked={lobby.houseRules.oneBuildPerTurn}
-                    onChange={(checked) => void online.setRules({ oneBuildPerTurn: checked })}
+                  <RuleSelect
+                    label="Buildings per turn"
+                    description="Max houses or hotels built per turn. Unlimited = no cap."
+                    value={lobby.houseRules.maxBuildsPerTurn === null ? 'unlimited' : String(lobby.houseRules.maxBuildsPerTurn)}
+                    onChange={(value) =>
+                      void online.setRules({ maxBuildsPerTurn: value === 'unlimited' ? null : Number(value) })
+                    }
                     disabled={!connected}
-                  />
+                  >
+                    {[1, 2, 3].map((value) => (
+                      <option key={value} value={value}>
+                        {value} per turn
+                      </option>
+                    ))}
+                    <option value="unlimited">Unlimited</option>
+                  </RuleSelect>
                   <RuleSwitch
                     label="Even building"
                     description="On: build evenly across the set before upgrading."
@@ -933,7 +942,10 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                         label: 'Require full color set',
                         value: lobby.houseRules.requireFullSetForBuilding ? 'On' : 'Off',
                       },
-                      { label: 'One building per turn', value: lobby.houseRules.oneBuildPerTurn ? 'On' : 'Off' },
+                      {
+                        label: 'Buildings per turn',
+                        value: lobby.houseRules.maxBuildsPerTurn === null ? 'Unlimited' : `${lobby.houseRules.maxBuildsPerTurn} per turn`,
+                      },
                       { label: 'Even building', value: lobby.houseRules.evenBuilding ? 'On' : 'Off' },
                       { label: 'Sell refund', value: `${lobby.houseRules.sellRefundPct}%` },
                       { label: 'Starting cash', value: formatMoney(lobby.houseRules.startingCash) },

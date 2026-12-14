@@ -12,17 +12,19 @@ The engine takes a `HouseRules` object at game start. Defaults:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `requireFullSetForBuilding` | `false` | Custom rule: you may build on any property you own without first collecting its whole colour set. `true` = standard rule (own the full unmortgaged set first). |
-| `oneBuildPerTurn` | `true` | Custom rule: a player may place at most **one** house or hotel per turn. `false` = build as many as cash/supply allow. |
-| `evenBuilding` | `false` | Custom rule: build on any owned property, in any order. `true` = standard even-building. |
-| `sellRefundPct` | `80` | Custom rule: buildings sell back at 80% of `houseCost`. Standard = 50. |
+| `requireFullSetForBuilding` | `true` | Standard rule: you must own the full unmortgaged colour set before building. `false` = custom rule: build on any property you own. |
+| `maxBuildsPerTurn` | `1` | Custom rule: a player may place at most this many houses or hotels per turn; `null` = unlimited (build as many as cash/supply allow). Replaces the old `oneBuildPerTurn` boolean (`true` → `1`, `false` → `null`); saved/lobby data with the legacy key is migrated automatically. |
+| `evenBuilding` | `true` | Standard rule: build and sell evenly across a complete set. `false` = custom rule: build/sell on any owned property, in any order. |
+| `sellRefundPct` | `50` | Buildings sell back at 50% of `houseCost` (configurable, e.g. 80%). |
 | `freeParkingJackpot` | `false` | ⚙️ Free Parking does nothing. `true` = taxes and bank fees fill a pot, paid out to whoever lands there. |
 | `tradingAnytime` | `false` | Trades can only be proposed by the player whose turn it is (see §7). `true` = any time. |
 | `turnTimerSec` | `0` | ⚙️ `0` = off. Otherwise an AFK player's turn is auto-played by a bot after this many seconds. |
 | `startingCash` | `1500` | |
 | `auctionTimerSec` | `15` | ⚙️ Auction ends this long after the last bid. |
 
-> Note: free building lets players stack houses on one property, and the 80% refund means every building sold loses 20%, which keeps bankruptcy a real risk. If playtests show games still stalling, lower `sellRefundPct` before touching anything else.
+> Note: the 50% refund means every building sold loses half its value, which keeps bankruptcy a real risk.
+
+The server validates every lobby rules patch: unknown keys and out-of-range/wrong-type values are rejected. When the server rejects an action, the client receives a stable error code plus the human-readable reason (e.g. `BUILD_LIMIT: You've reached the build limit for this turn (1)`), never a bare "illegal action".
 
 ---
 
@@ -56,22 +58,22 @@ Landing on Jail normally is *Just Visiting*. A jailed player can still collect r
 
 ## 4. Building
 
-Requirements: own the property and it must not be mortgaged. With `requireFullSetForBuilding: true` you must also own the **whole colour set**, none of it mortgaged. By default (custom rule) a player can build on any single property they own without collecting the rest of the colour.
+Requirements: own the property and it must not be mortgaged. With `requireFullSetForBuilding: true` (default) you must also own the **whole colour set**, none of it mortgaged. With it off (custom rule) a player can build on any single property they own without collecting the rest of the colour. Either way, a mortgaged property anywhere in your colour set blocks building on that set until it is unmortgaged.
 
 - **Houses:** up to 4 per property, then a **Hotel** (the 5th level, which returns the 4 houses to the supply and needs a free hotel).
-- **One building per turn (`oneBuildPerTurn: true`, default):** each player may place a single house or hotel during their turn, no matter how much cash they have. Selling and mortgaging are still unrestricted.
-- **Free building (`evenBuilding: false`):** any owned property, any order, any mix of levels.
+- **Buildings per turn (`maxBuildsPerTurn`, default 1):** each player may place at most this many houses or hotels during their turn, no matter how much cash they have; `null` removes the cap entirely. The counter resets when the turn passes (an extra roll for doubles is still the same turn) and selling a building does not restore allowance. Selling and mortgaging are still unrestricted.
+- **Even building (`evenBuilding: true`, default):** within a colour set, you may only build on a property tied for the fewest buildings, and only sell from one tied for the most. `false` (custom rule) = any owned property, any order, any mix of levels.
 - **Supply:** **32 houses, 12 hotels.** When the supply has no houses left, nobody can build a house until houses are sold back to the Bank; the same applies to hotels.
 - **Shortage contention** ⚙️ *(pending owner confirmation)*: if 2 or more players want the last remaining house(s) at the same time, the remaining houses are auctioned one at a time among the interested players, starting at `houseCost`.
-- **Selling:** any time, any order, at `sellRefundPct` of `houseCost` (default **80%**), including to raise cash for debt.
-  - Hotel → 4 houses refunds **1× houseCost × refund%** (e.g. M40 on a M50 property) and needs 4 houses free in the supply.
-  - ⚙️ If the supply has fewer than 4 houses, the hotel can only be sold **entirely**: refund **5× houseCost × refund%** (e.g. M200 on a M50 property), leaving 0 houses.
+- **Selling:** any time, at `sellRefundPct` of `houseCost` (default **50%**), including to raise cash for debt. With `evenBuilding` on, buildings must be sold evenly across the set (see above).
+  - Hotel → 4 houses refunds **1× houseCost × refund%** (e.g. M25 on a M50 property) and needs 4 houses free in the supply.
+  - ⚙️ If the supply has fewer than 4 houses, the hotel can only be sold **entirely**: refund **5× houseCost × refund%** (e.g. M125 on a M50 property), leaving 0 houses.
 
 ## 5. Mortgaging
 
-- **Any property with no houses or hotel on it can be mortgaged** for its `mortgageValue` (50% of price), even if other properties in its colour set have buildings. A property with a house or hotel can't be mortgaged (sell the buildings first).
-- Mortgaged tiles collect no rent. A mortgaged tile in a set cancels the 2× monopoly rent and blocks **further building** on that set until it's unmortgaged. Buildings already on the set's other properties stay and keep collecting rent.
-- **Unmortgage cost** = `mortgageValue + 10%`, rounded to the nearest M1, half rounding up (M75 → M83).
+- **A property can be mortgaged only if no property in its colour set has buildings on it** — sell the whole set's buildings first. Mortgaging pays out its `mortgageValue` (50% of price, `MORTGAGE_RATE`).
+- Mortgaged tiles collect no rent (railways/utilities still count mortgaged tiles they own toward rent — see §3). A mortgaged tile in a set cancels the 2× monopoly rent and blocks **all building** on that set until it's unmortgaged, regardless of `requireFullSetForBuilding`. Buildings already on the set's other properties stay and keep collecting rent.
+- **Unmortgage cost** = `mortgageValue + 10%` (`MORTGAGE_INTEREST_RATE`), rounded **up** to the next whole M1 (M75 → M83; M35 → M39). The 10% interest charged when receiving a mortgaged property in a trade/bankruptcy is likewise rounded up (M35 → M4).
 
 ## 6. Cards
 
@@ -92,7 +94,7 @@ Requirements: own the property and it must not be mortgaged. With `requireFullSe
 - A trade can include **cash, unimproved properties, and Get Out of Jail Free cards**. A property can't be traded if *any* property in its colour group has buildings.
 - The recipient accepts, declines, or counters. A player has at most one outgoing offer at a time. ⚙️ An offer expires after 60 seconds, when the proposer's turn ends, or when the proposer or recipient goes bankrupt.
 - Execution is **atomic**: it fails entirely if either side can't cover the cash.
-- **Receiving a mortgaged property:** pay the **10% interest immediately** and keep it mortgaged, or pay the full unmortgage cost now to clear it.
+- **Receiving a mortgaged property:** pay the **10% interest immediately** (rounded up, see §5) and keep it mortgaged, or pay the full unmortgage cost now to clear it.
 
 ## 8. Debt & bankruptcy
 

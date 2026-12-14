@@ -1,6 +1,7 @@
 import { COLOR_GROUP_ORDER, COLOR_GROUPS, DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { ColorGroup } from '../data/boardData.ts';
 import { getLegalActions } from '../engine/legal.ts';
+import { checkManagePhase, manageBlockReason } from '../engine/manage.ts';
 import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { AnimatedCash } from './AnimatedCash.tsx';
@@ -26,6 +27,14 @@ function OwnedRow({
   const can = (t: Action['type']) => legal.some((a) => a.type === t && 'tileId' in a && a.tileId === tileId);
   const buildings = ps.buildings === 5 ? '🏨' : ps.buildings > 0 ? `🏠×${ps.buildings}` : '';
   const buildingKey = ps.buildings;
+  const buildReason =
+    tile.type === 'PROPERTY' && !can('BUILD') && checkManagePhase(state, viewerId, 'BUILD') === null
+      ? manageBlockReason(state, viewerId, tileId, 'BUILD')
+      : null;
+  const mortgageReason =
+    !ps.mortgaged && !can('MORTGAGE') && checkManagePhase(state, viewerId, 'MORTGAGE') === null
+      ? manageBlockReason(state, viewerId, tileId, 'MORTGAGE')
+      : null;
 
   return (
     <div className="rounded-lg bg-white/5 px-2 py-1">
@@ -41,26 +50,36 @@ function OwnedRow({
         {ps.mortgaged && <span className="chip bg-amber-500/20 text-amber-200">M</span>}
       </button>
       <div className="mt-1 flex flex-wrap gap-1">
-        {can('BUILD') && (
+        {can('BUILD') ? (
           <button className="chip bg-emerald-600/80 text-white transition active:scale-90" onClick={() => dispatch({ type: 'BUILD', playerId: viewerId, tileId })}>
             Build
           </button>
-        )}
+        ) : buildReason ? (
+          <button disabled className="chip bg-emerald-600/40 text-white/60">
+            Build
+          </button>
+        ) : null}
         {can('SELL_BUILDING') && (
           <button className="chip bg-orange-600/80 text-white transition active:scale-90" onClick={() => dispatch({ type: 'SELL_BUILDING', playerId: viewerId, tileId })}>
             Sell
           </button>
         )}
-        {can('MORTGAGE') && (
+        {can('MORTGAGE') ? (
           <button className="chip bg-amber-600/80 text-white transition active:scale-90" onClick={() => dispatch({ type: 'MORTGAGE', playerId: viewerId, tileId })}>
             Mortgage
           </button>
-        )}
+        ) : mortgageReason ? (
+          <button disabled className="chip bg-amber-600/40 text-white/60">
+            Mortgage
+          </button>
+        ) : null}
         {can('UNMORTGAGE') && (
           <button className="chip bg-sky-600/80 text-white transition active:scale-90" onClick={() => dispatch({ type: 'UNMORTGAGE', playerId: viewerId, tileId })}>
             Unmortgage
           </button>
         )}
+        {buildReason ? <p className="basis-full text-[10px] leading-4 text-amber-200/90">{buildReason}</p> : null}
+        {mortgageReason ? <p className="basis-full text-[10px] leading-4 text-amber-200/90">{mortgageReason}</p> : null}
       </div>
     </div>
   );
