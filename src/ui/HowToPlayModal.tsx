@@ -11,7 +11,7 @@ const STEPS = [
   },
   {
     title: 'Build your haveli',
-    text: 'Complete a colour set, then add houses and hotels. More buildings mean bigger rent.',
+    text: 'Complete a color set, then add houses and hotels. More buildings mean bigger rent.',
   },
   {
     title: 'Watch the jail',

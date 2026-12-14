@@ -5,6 +5,7 @@ import { colorName } from '../data/colorNames.ts';
 import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
+import { SeatRow } from './SeatRow.tsx';
 import type { LocalConfig, Seat } from './types.ts';
 
 const COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'];
@@ -134,129 +135,124 @@ function SeatCard({
     'mt-1 min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-black/35 px-2 text-[11px] text-ink sm:px-2.5 sm:text-sm';
 
   return (
-    <div className="seat-card rounded-xl border border-white/10 bg-black/25 p-3 lg:p-2">
-      <span
-        aria-hidden="true"
-        className="seat-avatar flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-2xl"
-      >
-        {token?.emoji ?? '?'}
-      </span>
-
-      <div className="seat-name min-w-0">
-        <label htmlFor={`seat-name-${seat.id}`} className={labelClass}>
-          Name
-        </label>
-        <input
-          id={`seat-name-${seat.id}`}
-          value={seat.name}
-          onChange={(event) => onUpdate({ name: event.target.value })}
-          className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-black/35 px-2.5 text-sm text-ink"
-          maxLength={20}
-        />
-        <p className="mt-1 truncate text-[11px] italic text-ink/55 lg:hidden">{token?.tagline}</p>
-      </div>
-
-      <div className="seat-fields">
-        <label className="seat-field-token block min-w-0">
-          <span className={labelClass}>Token</span>
-          <select
-            value={seat.tokenId}
-            onChange={(event) => onUpdate({ tokenId: event.target.value })}
-            className={fieldClass}
-            aria-label={`Token for ${seat.name || `player ${index + 1}`}`}
+    <SeatRow
+      avatar={token?.emoji ?? '?'}
+      action={
+        <button
+          type="button"
+          className="seat-remove btn-ghost h-11 w-11 shrink-0 !rounded-full !p-0"
+          onClick={onRemove}
+          disabled={!canRemove}
+          aria-label={`Remove ${seat.name || `player ${index + 1}`}`}
+          title={canRemove ? `Remove ${seat.name || `player ${index + 1}`}` : 'Keep at least 2 players'}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className="h-5 w-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            {DESI_TOKENS.map((item) => (
-              <option
-                key={item.id}
-                value={item.id}
-                disabled={seats.some((other, otherIndex) => otherIndex !== index && other.tokenId === item.id)}
-              >
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="seat-field-color min-w-0">
-          <label htmlFor={`seat-color-${seat.id}`} className={labelClass}>
-            Color
-          </label>
-          <div className="mt-1 flex items-center gap-1">
-            <span
-              className="h-4 w-4 shrink-0 rounded-full border border-white/30 lg:h-5 lg:w-5"
-              style={{ background: seat.color }}
-              role="img"
-              aria-label={colorLabel(seat.color)}
-              title={colorLabel(seat.color)}
-            />
+            <path d="M3 6h18" />
+            <path d="M8 6V4h8v2" />
+            <path d="M19 6l-1 14H6L5 6" />
+            <path d="M10 11v5M14 11v5" />
+          </svg>
+        </button>
+      }
+      fields={
+        <>
+          <label className="seat-field-token block min-w-0">
+            <span className={labelClass}>Token</span>
             <select
-              id={`seat-color-${seat.id}`}
-              value={seat.color}
-              onChange={(event) => onUpdate({ color: event.target.value })}
-              className={`${fieldClass} flex-1`}
-              title={`Color: ${colorLabel(seat.color)}`}
-              aria-label={`Color for ${seat.name || `player ${index + 1}`}`}
+              value={seat.tokenId}
+              onChange={(event) => onUpdate({ tokenId: event.target.value })}
+              className={fieldClass}
+              aria-label={`Token for ${seat.name || `player ${index + 1}`}`}
             >
-              {COLORS.map((color) => (
+              {DESI_TOKENS.map((item) => (
                 <option
-                  key={color}
-                  value={color}
-                  disabled={seats.some((other, otherIndex) => otherIndex !== index && other.color === color)}
+                  key={item.id}
+                  value={item.id}
+                  disabled={seats.some((other, otherIndex) => otherIndex !== index && other.tokenId === item.id)}
                 >
-                  {colorLabel(color)}
+                  {item.name}
                 </option>
               ))}
             </select>
+          </label>
+
+          <div className="seat-field-color min-w-0">
+            <label htmlFor={`seat-color-${seat.id}`} className={labelClass}>
+              Color
+            </label>
+            <div className="mt-1 flex items-center gap-1">
+              <span
+                className="h-4 w-4 shrink-0 rounded-full border border-white/30 lg:h-5 lg:w-5"
+                style={{ background: seat.color }}
+                role="img"
+                aria-label={colorLabel(seat.color)}
+                title={colorLabel(seat.color)}
+              />
+              <select
+                id={`seat-color-${seat.id}`}
+                value={seat.color}
+                onChange={(event) => onUpdate({ color: event.target.value })}
+                className={`${fieldClass} flex-1`}
+                title={`Color: ${colorLabel(seat.color)}`}
+                aria-label={`Color for ${seat.name || `player ${index + 1}`}`}
+              >
+                {COLORS.map((color) => (
+                  <option
+                    key={color}
+                    value={color}
+                    disabled={seats.some((other, otherIndex) => otherIndex !== index && other.color === color)}
+                  >
+                    {colorLabel(color)}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        </div>
 
-        <label className="seat-field-type block min-w-0">
-          <span className={labelClass}>Type</span>
-          <select
-            value={typeValue}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (value === 'HUMAN') onUpdate({ isBot: false });
-              else onUpdate({ isBot: true, level: value as BotLevel });
-            }}
-            className={fieldClass}
-            aria-label={`Type for ${seat.name || `player ${index + 1}`}`}
-          >
-            <option value="HUMAN">Human</option>
-            {BOT_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {botLabel(level)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <button
-        type="button"
-        className="seat-remove btn-ghost h-11 w-11 shrink-0 !rounded-full !p-0"
-        onClick={onRemove}
-        disabled={!canRemove}
-        aria-label={`Remove ${seat.name || `player ${index + 1}`}`}
-        title={canRemove ? `Remove ${seat.name || `player ${index + 1}`}` : 'Keep at least 2 players'}
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          className="h-5 w-5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M3 6h18" />
-          <path d="M8 6V4h8v2" />
-          <path d="M19 6l-1 14H6L5 6" />
-          <path d="M10 11v5M14 11v5" />
-        </svg>
-      </button>
-    </div>
+          <label className="seat-field-type block min-w-0">
+            <span className={labelClass}>Type</span>
+            <select
+              value={typeValue}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === 'HUMAN') onUpdate({ isBot: false });
+                else onUpdate({ isBot: true, level: value as BotLevel });
+              }}
+              className={fieldClass}
+              aria-label={`Type for ${seat.name || `player ${index + 1}`}`}
+            >
+              <option value="HUMAN">Human</option>
+              {BOT_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {botLabel(level)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      }
+    >
+      <label htmlFor={`seat-name-${seat.id}`} className={labelClass}>
+        Name
+      </label>
+      <input
+        id={`seat-name-${seat.id}`}
+        value={seat.name}
+        onChange={(event) => onUpdate({ name: event.target.value })}
+        className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-black/35 px-2.5 text-sm text-ink"
+        maxLength={20}
+      />
+      <p className="mt-1 truncate text-[11px] italic text-ink/55 lg:hidden">{token?.tagline}</p>
+    </SeatRow>
   );
 }
 

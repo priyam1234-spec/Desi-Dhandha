@@ -1,61 +1,446 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { DESI_TOKENS, formatMoney } from '../data/boardData.ts';
 import { colorName } from '../data/colorNames.ts';
 import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
+import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
+import type { LobbyPlayer } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
+import { SeatRow } from './SeatRow.tsx';
 
 const COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa'];
+const SEAT_LIMIT = 6;
+const CODE_LENGTH = 4;
+const CASH_OPTIONS = [1000, DEFAULT_HOUSE_RULES.startingCash, 2000];
+const REFUND_OPTIONS = [50, DEFAULT_HOUSE_RULES.sellRefundPct];
+
+type EntryAction = 'create' | 'join' | 'spectate' | null;
 
 type Online = ReturnType<typeof useOnlineGame>;
 
-export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => void }) {
-  const [name, setName] = useState('Player');
-  const [tokenId, setTokenId] = useState(DESI_TOKENS[0].id);
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
+function normalizeCode(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
+}
 
-  const { lobby, playerId, connected, spectator, restoring, error } = online;
-  const isHost = !!lobby && lobby.hostId === playerId;
-  const myPlayer = lobby?.players.find((p) => p.id === playerId);
-  const tokenNoticeBanner = online.tokenNotice && (
-    <div className="mb-3 flex items-start justify-between gap-2 rounded-xl border border-amber-300/40 bg-amber-600/25 px-3 py-2 text-sm text-amber-100">
-      <span>{online.tokenNotice}</span>
-      <button className="text-amber-200/70 hover:text-white" onClick={online.clearTokenNotice} aria-label="Dismiss">
+function codeFromUrl(): string {
+  try {
+    return normalizeCode(new URLSearchParams(window.location.search).get('room') ?? '');
+  } catch {
+    return '';
+  }
+}
+
+function colorLabel(hex: string | null | undefined): string {
+  const name = colorName(hex);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+function botLabel(level: BotLevel): string {
+  return level.charAt(0) + level.slice(1).toLowerCase();
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+}
+
+async function copyText(text: string): Promise<boolean> {
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (copied) return true;
+
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(area);
+  }
+}
+
+function Spinner({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-block animate-spin rounded-full border-2 border-current border-r-transparent ${className}`}
+    />
+  );
+}
+
+function StatusDot({ connected }: { connected: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`h-2.5 w-2.5 shrink-0 rounded-full ${connected ? 'bg-emerald-400' : 'bg-red-400'}`}
+    />
+  );
+}
+
+function TokenNotice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+  return (
+    <div
+      role="status"
+      className="flex items-start justify-between gap-2 rounded-xl border border-amber-300/40 bg-amber-600/25 px-3 py-2 text-sm text-amber-100"
+    >
+      <span>{text}</span>
+      <button
+        type="button"
+        className="-my-2 -mr-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-lg text-amber-200/80 hover:text-white"
+        onClick={onDismiss}
+        aria-label="Dismiss token notice"
+      >
         ✕
       </button>
     </div>
   );
+}
+
+function ErrorNotice({
+  message,
+  onRetry,
+  onLeave,
+  leaveLabel = 'Back',
+}: {
+  message: string;
+  onRetry: () => void;
+  onLeave?: () => void;
+  leaveLabel?: string;
+}) {
+  return (
+    <div role="alert" className="panel border-red-400/30 p-3 text-sm text-red-100">
+      <p className="flex gap-2">
+        <span aria-hidden="true" className="font-bold text-red-200">
+          !
+        </span>
+        <span>{message}</span>
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" className="btn-ghost min-h-11 px-3 text-xs" onClick={onRetry}>
+          Try again
+        </button>
+        {onLeave ? (
+          <button type="button" className="btn-ghost min-h-11 px-3 text-xs" onClick={onLeave}>
+            {leaveLabel}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function RuleSwitch({
+  label,
+  description,
+  checked,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/10 bg-black/20 p-3 transition hover:bg-white/[0.04] focus-within:ring-2 focus-within:ring-gold focus-within:ring-offset-2 focus-within:ring-offset-feltdark">
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-ink">{label}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-ink/65">{description}</span>
+      </span>
+      <span className="relative mt-1 h-6 w-11 shrink-0">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          disabled={disabled}
+          className="sr-only"
+        />
+        <span
+          aria-hidden="true"
+          className={`absolute inset-0 rounded-full border transition ${
+            checked ? 'border-gold/60 bg-gold/25' : 'border-white/15 bg-black/30'
+          }`}
+        />
+        <span
+          aria-hidden="true"
+          className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full transition-transform ${
+            checked ? 'translate-x-5 bg-gold' : 'bg-ink/50'
+          }`}
+        />
+      </span>
+    </label>
+  );
+}
+
+function RuleSelect({
+  label,
+  description,
+  value,
+  onChange,
+  disabled = false,
+  children,
+}: {
+  label: string;
+  description: string;
+  value: string | number;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex min-h-11 flex-col gap-2 rounded-xl border border-white/10 bg-black/20 p-3">
+      <span>
+        <span className="block text-sm font-semibold text-ink">{label}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-ink/65">{description}</span>
+      </span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        className="min-h-11 w-full rounded-lg border border-white/15 bg-black/35 px-3 text-sm text-ink"
+      >
+        {children}
+      </select>
+    </label>
+  );
+}
+
+function PlayerSeat({
+  player,
+  meId,
+  canKick,
+  onKick,
+}: {
+  player: LobbyPlayer;
+  meId: string | null;
+  canKick: boolean;
+  onKick: () => void;
+}) {
+  const token = DESI_TOKENS.find((item) => item.id === player.tokenId);
+  const reconnecting = player.awaySecs !== null;
+  const away = !player.isBot && (reconnecting || !player.connected);
+  const status = player.isBot ? 'Connected' : reconnecting ? 'Reconnecting…' : player.connected ? 'Connected' : 'Away';
+  const name = player.name || 'Player';
+
+  return (
+    <SeatRow
+      avatar={token?.emoji ?? '?'}
+      className="online-seat-row"
+      action={
+        canKick ? (
+          <button
+            type="button"
+            className="btn-ghost h-11 w-11 shrink-0 !rounded-full !p-0 text-ink/75"
+            onClick={onKick}
+            aria-label={`Remove ${name}`}
+            title={`Remove ${name}`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 6h18" />
+              <path d="M8 6V4h8v2" />
+              <path d="M19 6l-1 14H6L5 6" />
+              <path d="M10 11v5M14 11v5" />
+            </svg>
+          </button>
+        ) : undefined
+      }
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span
+          className="min-w-0 truncate text-sm font-semibold"
+          style={{ color: player.color }}
+          title={`${name} — ${colorLabel(player.color)}`}
+        >
+          {name}
+        </span>
+        {player.isHost ? <span className="chip border border-gold/30 bg-gold/10 text-gold">Host</span> : null}
+        {player.id === meId ? <span className="chip border border-sky-300/30 bg-sky-500/15 text-sky-100">You</span> : null}
+        {player.isBot ? <span className="chip bg-white/10 text-ink/70">{botLabel(player.level)} bot</span> : null}
+        {player.botCover ? <span className="chip bg-amber-500/15 text-amber-100">Bot covering</span> : null}
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-5 text-ink/65">
+        <span className="inline-flex items-center gap-1.5">
+          <StatusDot connected={!away} />
+          <span>{status}</span>
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>{colorLabel(player.color)} seat</span>
+      </div>
+    </SeatRow>
+  );
+}
+
+function EmptySeat() {
+  return (
+    <div className="flex min-h-16 items-center gap-3 rounded-xl border border-dashed border-white/20 bg-white/[0.02] px-3 py-2">
+      <span
+        aria-hidden="true"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-white/20 text-xl text-ink/40"
+      >
+        +
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm text-ink/70">Waiting for player…</p>
+        <p className="text-[11px] leading-5 text-ink/55">Open seat</p>
+      </div>
+    </div>
+  );
+}
+
+export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => void }) {
+  const [name, setName] = useState('Player');
+  const [tokenId, setTokenId] = useState(DESI_TOKENS[0].id);
+  const [code, setCode] = useState(codeFromUrl);
+  const [pending, setPending] = useState<EntryAction>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const copiedTimer = useRef<number | null>(null);
+
+  const { lobby, playerId, connected, spectator, restoring, error, state } = online;
+  const isHost = !!lobby && lobby.hostId === playerId;
+  const myPlayer = lobby?.players.find((player) => player.id === playerId);
+  const busy = pending !== null;
+  const visibleError = localError ?? error;
+
+  useEffect(
+    () => () => {
+      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
+
+  const clearEntryErrors = () => {
+    setLocalError(null);
+    setCodeError(null);
+    online.clearError();
+  };
+
+  const showCopied = () => {
+    setCopied(true);
+    if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const copy = async (text: string) => {
+    const ok = await copyText(text);
+    if (ok) showCopied();
+    else setLocalError('Could not copy. Select the room code and copy it manually.');
+    return ok;
+  };
+
+  const share = async () => {
+    if (!lobby) return;
+    const url = `${window.location.origin}/?room=${lobby.code}`;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: `Join room ${lobby.code}`, text: `Join my Desi Dhandha room: ${lobby.code}`, url });
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      }
+    }
+    await copy(url);
+  };
 
   const doCreate = async () => {
-    setBusy(true);
-    // Color is assigned by the server by seat order; sent only to satisfy the payload shape.
-    await online.createRoom(name, tokenId, COLORS[0]);
-    setBusy(false);
+    setLocalError(null);
+    setCodeError(null);
+    online.clearError();
+    setPending('create');
+    try {
+      await online.createRoom(name.trim() || 'Player', tokenId, COLORS[0]);
+    } catch (err) {
+      setLocalError(errorMessage(err));
+    } finally {
+      setPending(null);
+    }
   };
+
   const doJoin = async () => {
-    setBusy(true);
-    await online.joinRoom(code, name, tokenId, COLORS[0]);
-    setBusy(false);
+    const joinCode = normalizeCode(code);
+    setLocalError(null);
+    if (joinCode.length !== CODE_LENGTH) {
+      setCodeError('Enter the 4-character room code');
+      codeRef.current?.focus();
+      return;
+    }
+    online.clearError();
+    setCodeError(null);
+    setPending('join');
+    try {
+      const result = await online.joinRoom(joinCode, name.trim() || 'Player', tokenId, COLORS[0]);
+      if (!result.ok) {
+        setCodeError(result.error ?? 'Could not join room');
+        online.clearError();
+        codeRef.current?.focus();
+      }
+    } catch (err) {
+      setLocalError(errorMessage(err));
+    } finally {
+      setPending(null);
+    }
   };
+
   const doSpectate = async () => {
-    setBusy(true);
-    await online.spectate(code, name);
-    setBusy(false);
+    const joinCode = normalizeCode(code);
+    setLocalError(null);
+    if (joinCode.length !== CODE_LENGTH) {
+      setCodeError('Enter the 4-character room code');
+      codeRef.current?.focus();
+      return;
+    }
+    online.clearError();
+    setCodeError(null);
+    setPending('spectate');
+    try {
+      await online.spectate(joinCode, name.trim() || 'Spectator');
+    } catch (err) {
+      setLocalError(errorMessage(err));
+    } finally {
+      setPending(null);
+    }
   };
 
   if (!lobby && restoring) {
     return (
-      <div className="mx-auto max-w-md p-4">
-        <div className="panel space-y-3 p-6 text-center">
-          <div className="text-4xl">🔄</div>
-          <h1 className="font-display text-xl font-extrabold text-gold">Rejoining your game…</h1>
-          <p className="text-sm text-white/60">
-            {connected
-              ? 'Getting you back to your seat.'
-              : 'Connecting to the server. This can take up to a minute if it was asleep.'}
-          </p>
-          <button className="btn-ghost w-full" onClick={online.cancelRestore}>
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-md items-center p-4">
+        <div className="panel w-full space-y-4 p-6 text-center" role="status" aria-live="polite">
+          <Spinner className="mx-auto h-8 w-8 text-gold" />
+          <div>
+            <h1 className="font-signboard text-2xl leading-tight text-cream">Rejoining your game…</h1>
+            <p className="mt-2 text-sm leading-6 text-ink/70">
+              {connected
+                ? 'Restoring your seat and catching up with the table.'
+                : 'Connecting to the server. This can take a minute if it was asleep.'}
+            </p>
+          </div>
+          <button type="button" className="btn-ghost min-h-11 w-full" onClick={online.cancelRestore}>
             Cancel
           </button>
         </div>
@@ -64,271 +449,546 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   }
 
   if (!lobby) {
+    const token = DESI_TOKENS.find((item) => item.id === tokenId);
     return (
-      <div className="mx-auto max-w-xl p-4">
-        <div className="mb-4 flex items-center justify-between">
-          <button className="btn-ghost !py-1" onClick={onBack}>
-            ← Back
-          </button>
-          <h1 className="font-display text-2xl font-extrabold text-gold">Online multiplayer</h1>
-          <span className={`chip ${connected ? 'bg-emerald-600/30 text-emerald-200' : 'bg-red-600/30 text-red-200'}`}>
-            {connected ? 'Connected' : 'Offline'}
-          </span>
-        </div>
-
-        {error && (
-          <div className="mb-3 flex items-start justify-between gap-2 rounded-xl border border-red-400/30 bg-red-700/30 px-3 py-2 text-sm text-red-100">
-            <span>{error}</span>
-            <button className="text-red-200/70 hover:text-white" onClick={online.clearError} aria-label="Dismiss">
-              ✕
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-2xl flex-col gap-3 p-4 sm:p-6">
+        <header className="panel p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={onBack}>
+              ← Back
             </button>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-ink/65">Online table</p>
+              <h1 className="mt-0.5 font-signboard text-2xl leading-tight text-cream sm:text-3xl">
+                Online multiplayer
+              </h1>
+            </div>
+            <span
+              className={`chip border ${
+                connected
+                  ? 'border-emerald-300/30 bg-emerald-600/20 text-emerald-100'
+                  : 'border-red-300/30 bg-red-600/20 text-red-100'
+              }`}
+            >
+              {connected ? 'Connected' : 'Offline'}
+            </span>
           </div>
-        )}
+          <p className="mt-2 max-w-xl text-sm leading-6 text-ink/70">
+            Create a table or join with a room code. Pick your name and token before you sit down.
+          </p>
+        </header>
 
-        {tokenNoticeBanner}
+        <div className="panel space-y-4 p-4">
+          {!connected ? (
+            <div role="status" className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 px-3 py-2">
+              <Spinner className="h-4 w-4 text-gold" />
+              <div>
+                <p className="text-sm font-semibold text-ink">Reconnecting…</p>
+                <p className="text-xs leading-5 text-ink/65">Create and join unlock as soon as the server is back.</p>
+              </div>
+            </div>
+          ) : null}
 
-        <div className="panel space-y-3 p-4">
-          <div className="text-xs text-white/50">Pick your identity</div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={20}
-              className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/40 px-2 py-2 text-sm"
-              placeholder="Nickname"
-            />
-            <select value={tokenId} onChange={(e) => setTokenId(e.target.value)} className="rounded-lg border border-white/15 bg-black/40 px-2 py-2 text-sm">
-              {DESI_TOKENS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.emoji} {t.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center gap-2 rounded-lg bg-black/20 px-2 py-1 text-[11px] text-white/50">
-            <span className="text-base">{DESI_TOKENS.find((t) => t.id === tokenId)?.emoji}</span>
-            <span className="italic">{DESI_TOKENS.find((t) => t.id === tokenId)?.tagline}</span>
+          {visibleError ? (
+            <ErrorNotice message={visibleError} onRetry={clearEntryErrors} onLeave={onBack} />
+          ) : null}
+
+          {online.tokenNotice ? (
+            <TokenNotice text={online.tokenNotice} onDismiss={online.clearTokenNotice} />
+          ) : null}
+
+          <div>
+            <div className="text-xs font-semibold text-ink/70">Your name and token</div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
+              <label className="block min-w-0">
+                <span className="sr-only">Your name</span>
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  maxLength={20}
+                  className="min-h-11 w-full min-w-0 rounded-xl border border-white/15 bg-black/35 px-3 text-sm text-ink"
+                  placeholder="Nickname"
+                  autoComplete="nickname"
+                />
+              </label>
+              <label className="block min-w-0">
+                <span className="sr-only">Your token</span>
+                <select
+                  value={tokenId}
+                  onChange={(event) => setTokenId(event.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-white/15 bg-black/35 px-3 text-sm text-ink"
+                >
+                  {DESI_TOKENS.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.emoji} {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="mt-2 flex items-center gap-2 rounded-xl bg-black/20 px-3 py-2 text-xs text-ink/65">
+              <span className="text-base">{token?.emoji}</span>
+              <span className="italic">{token?.tagline}</span>
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl bg-black/25 p-3">
-              <div className="mb-2 font-bold">Create a room</div>
-              <button className="btn-primary w-full" disabled={busy || !connected} onClick={doCreate}>
-                Create room
+            <section className="rounded-xl border border-white/10 bg-black/25 p-3" aria-labelledby="create-room-title">
+              <h2 id="create-room-title" className="text-sm font-bold text-ink">
+                Create a room
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-ink/65">Start a table and invite friends with the code.</p>
+              <button
+                type="button"
+                className="btn-primary mt-3 min-h-12 w-full"
+                disabled={busy || !connected}
+                onClick={() => void doCreate()}
+              >
+                {pending === 'create' ? (
+                  <>
+                    <Spinner /> Creating…
+                  </>
+                ) : (
+                  'Create room'
+                )}
               </button>
-            </div>
-            <div className="rounded-xl bg-black/25 p-3">
-              <div className="mb-2 font-bold">Join with a code</div>
-              <div className="flex gap-2">
+            </section>
+
+            <section className="rounded-xl border border-white/10 bg-black/25 p-3" aria-labelledby="join-room-title">
+              <h2 id="join-room-title" className="text-sm font-bold text-ink">
+                Join a room
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-ink/65">Enter the 4-character code from your host.</p>
+              <div className="mt-3 flex gap-2">
                 <input
+                  ref={codeRef}
                   value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 4))}
+                  onChange={(event) => {
+                    setCode(normalizeCode(event.target.value));
+                    setCodeError(null);
+                  }}
+                  onPaste={(event) => {
+                    event.preventDefault();
+                    setCode(normalizeCode(event.clipboardData.getData('text')));
+                    setCodeError(null);
+                  }}
+                  maxLength={CODE_LENGTH}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={!!codeError}
+                  aria-describedby={codeError ? 'room-code-error' : undefined}
                   placeholder="ABCD"
-                  className="w-24 rounded-lg border border-white/15 bg-black/40 px-2 py-2 text-center font-mono text-lg tracking-widest"
+                  className={`min-h-12 w-28 rounded-xl border bg-black/35 px-2 text-center font-mono text-lg tracking-[0.18em] text-ink ${
+                    codeError ? 'border-red-400/60' : 'border-white/15'
+                  }`}
                 />
-                <button className="btn-primary flex-1" disabled={busy || !connected || code.length !== 4} onClick={doJoin}>
-                  Join
+                <button
+                  type="button"
+                  className="btn-primary min-h-12 flex-1"
+                  disabled={busy || !connected}
+                  onClick={() => void doJoin()}
+                >
+                  {pending === 'join' ? (
+                    <>
+                      <Spinner /> Joining…
+                    </>
+                  ) : (
+                    'Join'
+                  )}
                 </button>
               </div>
+              {codeError ? (
+                <p
+                  id="room-code-error"
+                  className="mt-2 flex items-start gap-2 rounded-lg border border-red-400/30 bg-red-700/20 px-2 py-1.5 text-xs leading-5 text-red-100"
+                >
+                  <span aria-hidden="true" className="font-bold text-red-200">
+                    !
+                  </span>
+                  <span>{codeError}</span>
+                </p>
+              ) : null}
               <button
-                className="btn-ghost mt-2 w-full !py-1 text-xs"
-                disabled={busy || !connected || code.length !== 4}
-                onClick={doSpectate}
+                type="button"
+                className="btn-ghost mt-2 min-h-11 w-full text-xs"
+                disabled={busy || !connected}
+                onClick={() => void doSpectate()}
               >
-                👀 Just watch (spectate)
+                {pending === 'spectate' ? (
+                  <>
+                    <Spinner /> Opening…
+                  </>
+                ) : (
+                  'Watch as spectator'
+                )}
               </button>
-            </div>
+            </section>
           </div>
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="mx-auto max-w-2xl p-4">
-      <div className="mb-4 flex items-center justify-between">
-        <button className="btn-ghost !py-1" onClick={online.leave}>
+  const startReason = !connected
+    ? 'Reconnecting to the server'
+    : lobby.players.length < 2
+      ? 'Need at least 2 players'
+      : null;
+  const canStart = !startReason;
+  const changedRules = [
+    lobby.houseRules.requireFullSetForBuilding !== DEFAULT_HOUSE_RULES.requireFullSetForBuilding,
+    lobby.houseRules.oneBuildPerTurn !== DEFAULT_HOUSE_RULES.oneBuildPerTurn,
+    lobby.houseRules.evenBuilding !== DEFAULT_HOUSE_RULES.evenBuilding,
+    lobby.houseRules.sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
+    lobby.houseRules.startingCash !== DEFAULT_HOUSE_RULES.startingCash,
+    lobby.houseRules.tradingAnytime !== DEFAULT_HOUSE_RULES.tradingAnytime,
+  ].filter(Boolean).length;
+  const rulesSummary =
+    changedRules === 0 ? 'Standard table rules' : `${changedRules} custom rule${changedRules === 1 ? '' : 's'}`;
+
+  const header = (
+    <header className="panel p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={online.leave}>
           ← Leave
         </button>
-        <div className="text-center">
-          <div className="text-[11px] uppercase tracking-widest text-white/40">Room code</div>
-          <div className="font-mono text-2xl font-extrabold tracking-[0.3em] text-gold">{lobby.code}</div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold text-ink/65">Waiting room</p>
+          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="font-signboard text-2xl leading-tight text-cream">Room</h1>
+            <span className="font-signboard text-3xl tracking-[0.16em] text-gold sm:text-4xl">{lobby.code}</span>
+          </div>
         </div>
-        <span className={`chip ${connected ? 'bg-emerald-600/30 text-emerald-200' : 'bg-red-600/30 text-red-200'}`}>
+        <span
+          className={`chip border ${
+            connected
+              ? 'border-emerald-300/30 bg-emerald-600/20 text-emerald-100'
+              : 'border-red-300/30 bg-red-600/20 text-red-100'
+          }`}
+        >
           {connected ? 'Live' : 'Reconnecting…'}
         </span>
       </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={() => void copy(lobby.code)}>
+          Copy
+        </button>
+        <button type="button" className="btn-ghost min-h-11 px-3 text-sm" onClick={() => void share()}>
+          Share link
+        </button>
+        {copied ? (
+          <span role="status" aria-live="polite" className="text-xs font-semibold text-emerald-200">
+            Copied
+          </span>
+        ) : null}
+      </div>
+    </header>
+  );
 
-      {error && (
-        <div className="mb-3 flex items-start justify-between gap-2 rounded-xl border border-red-400/30 bg-red-700/30 px-3 py-2 text-sm text-red-100">
-          <span>{error}</span>
-          <button className="text-red-200/70 hover:text-white" onClick={online.clearError} aria-label="Dismiss">
-            ✕
+  if (lobby.started && !state) {
+    return (
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-md items-center p-4">
+        <div className="panel w-full space-y-4 p-6 text-center" role="status" aria-live="polite">
+          <Spinner className="mx-auto h-8 w-8 text-gold" />
+          <div>
+            <h1 className="font-signboard text-2xl leading-tight text-cream">Game in progress</h1>
+            <p className="mt-2 text-sm leading-6 text-ink/70">
+              {connected ? 'Waiting for the board…' : 'Reconnecting to the room…'}
+            </p>
+            <p className="mt-1 text-xs text-ink/60">Room {lobby.code}</p>
+          </div>
+          <button type="button" className="btn-ghost min-h-11 w-full" onClick={online.leave}>
+            Leave room
           </button>
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {tokenNoticeBanner}
+  return (
+    <div className="relative min-h-[100dvh] w-full overflow-x-clip">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-6">
+        {header}
 
-      <div className="panel space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-bold">
-            Players ({lobby.players.length}/6)
-            {lobby.spectators > 0 && (
-              <span className="ml-2 text-xs font-normal text-white/50">👀 {lobby.spectators} watching</span>
-            )}
-          </h2>
-          {isHost && !lobby.started && (
-            <div className="flex items-center gap-2">
-              <select
-                defaultValue=""
-                className="rounded-lg border border-white/15 bg-black/40 px-2 py-1 text-xs"
-                onChange={(e) => online.addBot(e.target.value as BotLevel)}
-              >
-                <option value="">+ Add bot 🤖</option>
-                {BOT_LEVELS.map((l) => (
-                  <option key={l} value={l}>
-                    + {l} bot
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {spectator && (
-          <div className="rounded-lg bg-sky-500/15 px-3 py-2 text-sm text-sky-100">
-            👀 You're spectating. The game will appear here when the host starts it.
-          </div>
-        )}
-
-        {!spectator && myPlayer && !lobby.started && (
-          <div className="space-y-2">
-            <div className="text-xs text-white/50">Your token</div>
-            <div className="flex flex-wrap gap-2">
-              {DESI_TOKENS.filter((t) => t.id !== 'auto').map((t) => {
-                const takenBy = lobby.players.find((p) => p.id !== playerId && p.tokenId === t.id);
-                const mine = myPlayer.tokenId === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    disabled={!!takenBy}
-                    title={takenBy ? `Taken by ${takenBy.name}` : t.tagline}
-                    aria-label={takenBy ? `${t.name} — taken by ${takenBy.name}` : t.name}
-                    onClick={() => void online.setToken(t.id)}
-                    className={
-                      mine
-                        ? 'rounded-lg border border-gold bg-gold/20 px-2 py-1 text-sm text-gold'
-                        : 'rounded-lg border border-white/15 bg-black/40 px-2 py-1 text-sm text-white/80 hover:border-white/40 disabled:cursor-not-allowed disabled:opacity-40 disabled:line-through'
-                    }
-                  >
-                    {t.emoji} {t.name}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="text-[11px] italic text-white/40">
-              {DESI_TOKENS.find((t) => t.id === myPlayer.tokenId)?.tagline}
+        {!connected ? (
+          <div role="status" aria-live="polite" className="panel flex items-center gap-3 p-3">
+            <Spinner className="h-5 w-5 shrink-0 text-gold" />
+            <div>
+              <p className="text-sm font-semibold text-ink">Reconnecting…</p>
+              <p className="text-xs leading-5 text-ink/65">Your seat is saved. We will sync as soon as the server returns.</p>
             </div>
           </div>
-        )}
+        ) : null}
 
-        <div className="space-y-2">
-          {lobby.players.map((p) => (
-            <div key={p.id} className="flex items-center gap-2 rounded-xl bg-black/25 p-2">
-              <span className="text-xl">{DESI_TOKENS.find((t) => t.id === p.tokenId)?.emoji}</span>
-              <span className="flex-1 truncate text-sm" style={{ color: p.color }} title={`${p.name} (${colorName(p.color)})`}>
-                {p.name} {p.isBot ? '🤖' : ''} {p.id === playerId ? '(you)' : ''}
+        {visibleError ? (
+          <ErrorNotice
+            message={visibleError}
+            onRetry={() => {
+              online.clearError();
+              setLocalError(null);
+            }}
+            onLeave={() => {
+              online.leave();
+              onBack();
+            }}
+            leaveLabel="Leave"
+          />
+        ) : null}
+
+        {online.tokenNotice ? <TokenNotice text={online.tokenNotice} onDismiss={online.clearTokenNotice} /> : null}
+
+        <section className="panel p-4" aria-labelledby="online-players-title">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="online-players-title" className="text-base font-bold text-ink">
+                Players <span className="text-sm font-semibold text-ink/65">{lobby.players.length}/{SEAT_LIMIT}</span>
+              </h2>
+              {lobby.spectators > 0 ? <p className="mt-0.5 text-xs text-ink/65">{lobby.spectators} watching</p> : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {isHost && !lobby.started && lobby.players.length < SEAT_LIMIT ? (
+                <select
+                  value=""
+                  onChange={(event) => {
+                    if (event.target.value) void online.addBot(event.target.value as BotLevel);
+                  }}
+                  disabled={!connected}
+                  aria-label="Add a bot"
+                  className="min-h-11 rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-ink"
+                >
+                  <option value="">+ Add bot</option>
+                  {BOT_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {botLabel(level)} bot
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
+              <div className="hidden items-center gap-2 lg:flex">
+                {isHost ? (
+                  <>
+                    {startReason ? (
+                      <p id="online-start-header" role="status" className="max-w-44 text-right text-xs leading-5 text-ink/75">
+                        {startReason}
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn-primary min-h-11 px-5 text-sm"
+                      disabled={!canStart}
+                      aria-describedby={startReason ? 'online-start-header' : undefined}
+                      onClick={() => void online.start()}
+                    >
+                      Start game
+                    </button>
+                  </>
+                ) : (
+                  <p className="max-w-48 text-right text-sm leading-5 text-ink/70">Waiting for host to start…</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {spectator ? (
+            <div className="mt-3 rounded-xl bg-sky-500/15 px-3 py-2 text-sm text-sky-100">
+              You&apos;re spectating. The board will appear when the host starts the game.
+            </div>
+          ) : null}
+
+          {!spectator && myPlayer && !lobby.started ? (
+            <div className="mt-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-ink/70">Your token</div>
+                <span className="text-xs text-ink/65">{colorLabel(myPlayer.color)} seat</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {DESI_TOKENS.filter((item) => item.id !== 'auto').map((item) => {
+                  const takenBy = lobby.players.find((player) => player.id !== playerId && player.tokenId === item.id);
+                  const mine = myPlayer.tokenId === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!!takenBy}
+                      title={takenBy ? `Taken by ${takenBy.name}` : item.tagline}
+                      aria-label={takenBy ? `${item.name} — taken by ${takenBy.name}` : item.name}
+                      onClick={() => void online.setToken(item.id)}
+                      className={
+                        mine
+                          ? 'min-h-11 rounded-xl border border-gold bg-gold/20 px-2 py-1 text-sm text-gold'
+                          : 'min-h-11 rounded-xl border border-white/15 bg-black/40 px-2 py-1 text-sm text-ink/80 hover:border-white/40 disabled:cursor-not-allowed disabled:opacity-40 disabled:line-through'
+                      }
+                    >
+                      {item.emoji} {item.name}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] italic leading-5 text-ink/60">
+                {DESI_TOKENS.find((item) => item.id === myPlayer.tokenId)?.tagline}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="mt-3 space-y-2">
+            {lobby.players.map((player) => (
+              <PlayerSeat
+                key={player.id}
+                player={player}
+                meId={playerId}
+                canKick={isHost && !lobby.started && !player.isHost}
+                onKick={() => void online.removePlayer(player.id)}
+              />
+            ))}
+            {!lobby.started
+              ? Array.from({ length: Math.max(0, SEAT_LIMIT - lobby.players.length) }, (_, index) => (
+                  <EmptySeat key={`empty-${index}`} />
+                ))
+              : null}
+          </div>
+        </section>
+
+        <section className="panel overflow-hidden pb-20 lg:pb-0" aria-labelledby="online-rules-title">
+          <button
+            type="button"
+            className="flex min-h-14 w-full items-center justify-between gap-4 px-4 py-3 text-left sm:px-5"
+            aria-expanded={rulesOpen}
+            aria-controls="online-house-rules"
+            onClick={() => setRulesOpen((open) => !open)}
+          >
+            <span>
+              <span id="online-rules-title" className="block text-base font-bold text-ink">
+                House rules
               </span>
-              {p.isHost && <span className="chip bg-gold/20 text-gold">Host</span>}
-              {p.isBot && <span className="chip bg-white/10 text-white/60">{p.level}</span>}
-              {p.awaySecs !== null && <span className="chip bg-red-600/30 text-red-200">Reconnecting…</span>}
-              {!p.connected && !p.isBot && p.awaySecs === null && <span className="chip bg-red-600/30 text-red-200">Away</span>}
-              {isHost && !lobby.started && !p.isHost && (
-                <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => online.removePlayer(p.id)}>
-                  ✕
-                </button>
+              <span className="mt-0.5 block text-xs text-ink/65">
+                {rulesOpen ? 'Tap to hide the rule details.' : rulesSummary}
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-lg text-ink/80"
+            >
+              {rulesOpen ? '−' : '+'}
+            </span>
+          </button>
+
+          {rulesOpen ? (
+            <div id="online-house-rules" className="border-t border-white/10 px-4 py-4 sm:px-5">
+              {isHost ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <RuleSwitch
+                    label="Require full color set"
+                    description="On: only build after completing a set. Off: build on any owned city."
+                    checked={lobby.houseRules.requireFullSetForBuilding}
+                    onChange={(checked) => void online.setRules({ requireFullSetForBuilding: checked })}
+                    disabled={!connected}
+                  />
+                  <RuleSwitch
+                    label="One building per turn"
+                    description="On: at most one house or hotel per turn."
+                    checked={lobby.houseRules.oneBuildPerTurn}
+                    onChange={(checked) => void online.setRules({ oneBuildPerTurn: checked })}
+                    disabled={!connected}
+                  />
+                  <RuleSwitch
+                    label="Even building"
+                    description="On: build evenly across the set before upgrading."
+                    checked={lobby.houseRules.evenBuilding}
+                    onChange={(checked) => void online.setRules({ evenBuilding: checked })}
+                    disabled={!connected}
+                  />
+                  <RuleSelect
+                    label="Sell refund"
+                    description="Buildings sell back at 50% or 80%."
+                    value={lobby.houseRules.sellRefundPct}
+                    onChange={(value) => void online.setRules({ sellRefundPct: Number(value) })}
+                    disabled={!connected}
+                  >
+                    {REFUND_OPTIONS.map((value) => (
+                      <option key={value} value={value}>
+                        {value}%
+                      </option>
+                    ))}
+                  </RuleSelect>
+                  <RuleSelect
+                    label="Starting cash"
+                    description="Cash each player starts with."
+                    value={lobby.houseRules.startingCash}
+                    onChange={(value) => void online.setRules({ startingCash: Number(value) })}
+                    disabled={!connected}
+                  >
+                    {CASH_OPTIONS.map((value) => (
+                      <option key={value} value={value}>
+                        {formatMoney(value)}
+                      </option>
+                    ))}
+                  </RuleSelect>
+                  <RuleSwitch
+                    label="Trading any time"
+                    description="On: any player can propose a trade on any turn."
+                    checked={lobby.houseRules.tradingAnytime}
+                    onChange={(checked) => void online.setRules({ tradingAnytime: checked })}
+                    disabled={!connected}
+                  />
+                </div>
+              ) : (
+                <div>
+                  <p className="mb-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs leading-5 text-ink/70">
+                    Only the host can change rules.
+                  </p>
+                  <dl className="grid gap-2 sm:grid-cols-2">
+                    {[
+                      {
+                        label: 'Require full color set',
+                        value: lobby.houseRules.requireFullSetForBuilding ? 'On' : 'Off',
+                      },
+                      { label: 'One building per turn', value: lobby.houseRules.oneBuildPerTurn ? 'On' : 'Off' },
+                      { label: 'Even building', value: lobby.houseRules.evenBuilding ? 'On' : 'Off' },
+                      { label: 'Sell refund', value: `${lobby.houseRules.sellRefundPct}%` },
+                      { label: 'Starting cash', value: formatMoney(lobby.houseRules.startingCash) },
+                      { label: 'Trading any time', value: lobby.houseRules.tradingAnytime ? 'On' : 'Off' },
+                    ].map((item) => (
+                      <div
+                        key={item.label}
+                        className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-2"
+                      >
+                        <dt className="text-sm text-ink/75">{item.label}</dt>
+                        <dd className="shrink-0 text-sm font-semibold text-ink">{item.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
               )}
             </div>
-          ))}
-        </div>
+          ) : null}
+        </section>
 
-        {isHost && !lobby.started && (
-          <div className="space-y-2 border-t border-white/10 pt-3 text-sm">
-            <label className="flex items-center justify-between">
-              <span>Require full colour set</span>
-              <input
-                type="checkbox"
-                checked={lobby.houseRules.requireFullSetForBuilding}
-                onChange={(e) => online.setRules({ requireFullSetForBuilding: e.target.checked })}
-                className="h-5 w-5 accent-yellow-400"
-              />
-            </label>
-            <label className="flex items-center justify-between">
-              <span>One building per turn</span>
-              <input
-                type="checkbox"
-                checked={lobby.houseRules.oneBuildPerTurn}
-                onChange={(e) => online.setRules({ oneBuildPerTurn: e.target.checked })}
-                className="h-5 w-5 accent-yellow-400"
-              />
-            </label>
-            <label className="flex items-center justify-between">
-              <span>Even building</span>
-              <input
-                type="checkbox"
-                checked={lobby.houseRules.evenBuilding}
-                onChange={(e) => online.setRules({ evenBuilding: e.target.checked })}
-                className="h-5 w-5 accent-yellow-400"
-              />
-            </label>
-            <label className="flex items-center justify-between">
-              <span>Sell refund</span>
-              <select
-                value={lobby.houseRules.sellRefundPct}
-                onChange={(e) => online.setRules({ sellRefundPct: Number(e.target.value) })}
-                className="rounded-lg border border-white/15 bg-black/40 px-2 py-1 text-sm"
-              >
-                <option value={50}>50%</option>
-                <option value={80}>80%</option>
-              </select>
-            </label>
-            <label className="flex items-center justify-between">
-              <span>Starting cash</span>
-              <select
-                value={lobby.houseRules.startingCash}
-                onChange={(e) => online.setRules({ startingCash: Number(e.target.value) })}
-                className="rounded-lg border border-white/15 bg-black/40 px-2 py-1 text-sm"
-              >
-                {[1000, 1500, 2000].map((v) => (
-                  <option key={v} value={v}>
-                    {formatMoney(v)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center justify-between">
-              <span>Trading any time</span>
-              <input
-                type="checkbox"
-                checked={lobby.houseRules.tradingAnytime}
-                onChange={(e) => online.setRules({ tradingAnytime: e.target.checked })}
-                className="h-5 w-5 accent-yellow-400"
-              />
-            </label>
+        <div className="sticky bottom-0 z-20 -mx-4 border-t border-white/10 bg-feltdark/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:hidden">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+            {isHost ? (
+              <>
+                {startReason ? (
+                  <p id="online-start-sticky" role="status" className="text-center text-xs leading-5 text-ink/75">
+                    {startReason}
+                  </p>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn-primary min-h-12 w-full text-base"
+                  disabled={!canStart}
+                  aria-describedby={startReason ? 'online-start-sticky' : undefined}
+                  onClick={() => void online.start()}
+                >
+                  Start game
+                </button>
+              </>
+            ) : (
+              <p className="py-1 text-center text-sm text-ink/70">Waiting for host to start…</p>
+            )}
           </div>
-        )}
-
-        {lobby.started ? (
-          <div className="text-center text-sm text-white/60">Game in progress — waiting for the board…</div>
-        ) : isHost ? (
-          <button className="btn-primary w-full" disabled={lobby.players.length < 2} onClick={() => void online.start()}>
-            Start game 🎲
-          </button>
-        ) : (
-          <div className="text-center text-sm text-white/50">Waiting for the host to start…</div>
-        )}
+        </div>
       </div>
     </div>
   );
