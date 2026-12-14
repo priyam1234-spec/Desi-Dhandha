@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Action, GameEvent, GameState, HouseRules } from '../engine/types.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import type { FeedEntry } from '../ui/eventText.ts';
+import type { TurnTimerView } from '../ui/turnTimer.ts';
 import { describeEvent } from '../ui/eventText.ts';
 import { canSendReaction, playSoundCue } from '../utils/soundEffects.ts';
 import { trackEvent } from '../utils/analytics.ts';
@@ -101,6 +102,7 @@ export function useOnlineGame() {
   const [mutedSenders, setMutedSenders] = useState<Set<string>>(loadMutedSenders);
   const [chatRateLimited, setChatRateLimited] = useState(false);
   const [eventBatch, setEventBatch] = useState<{ events: GameEvent[]; batchId: number }>({ events: [], batchId: 0 });
+  const [turnTimerView, setTurnTimerView] = useState<TurnTimerView | null>(null);
   const eventBatchIdRef = useRef(0);
   const versionRef = useRef(-1);
   const feedIdRef = useRef(0);
@@ -200,6 +202,9 @@ export function useOnlineGame() {
     };
     const onDisconnect = () => setConnected(false);
     const onSnapshot = (snap: RoomSnapshot) => {
+      setTurnTimerView(
+        snap.turnDeadline ? { deadline: snap.turnDeadline, serverNow: snap.serverNow ?? 0, receivedAt: Date.now() } : null,
+      );
       setLobby(snap.lobby);
       lobbyRef.current = snap.lobby;
       setState(snap.state);
@@ -212,6 +217,19 @@ export function useOnlineGame() {
           const entry = describeEvent(event, snap.state, feedIdRef.current++);
           if (entry) entries.push(entry);
           if (event.type === 'CARD_DRAWN' && event.soundCue) playSoundCue(event.soundCue);
+        }
+        if (snap.lastAutoPlayerId) {
+          if (entries.length > 0) {
+            for (const entry of entries) entry.autoPlayed = true;
+          } else {
+            const autoName = snap.state.players.find((pl) => pl.id === snap.lastAutoPlayerId)?.name ?? 'Player';
+            entries.push({
+              id: feedIdRef.current++,
+              text: `Auto-played for ${autoName} (timer).`,
+              tone: 'neutral',
+              autoPlayed: true,
+            });
+          }
         }
         setFeed((old) => [...old, ...entries].slice(-MAX_FEED));
         setEventBatch({ events: snap.events as GameEvent[], batchId: ++eventBatchIdRef.current });
@@ -344,6 +362,12 @@ export function useOnlineGame() {
     socket.emit('action', action);
   }, []);
 
+  /** Reclaim a seat the server converted to AFK bot cover (same flow as rejoin). */
+  const reclaimSeat = useCallback(() => {
+    const sess = sessionRef.current ?? readSession();
+    if (sess?.role === 'player') void rejoin(sess);
+  }, [rejoin]);
+
   const react = useCallback((emoji: string) => {
     if (!canSendReaction()) return;
     socket.emit('reaction', { emoji });
@@ -394,6 +418,7 @@ export function useOnlineGame() {
     setRole(null);
     setTokenNotice(null);
     setRestoring(false);
+    setTurnTimerView(null);
     setFeed([]);
     resetChat();
     setChatRateLimited(false);
@@ -459,6 +484,8 @@ export function useOnlineGame() {
     loadSession,
     spectate,
     cancelRestore,
+    turnTimerView,
+    reclaimSeat,
     spectator: role === 'spectator',
     restoring,
     snapAt,

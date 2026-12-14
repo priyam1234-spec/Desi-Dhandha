@@ -3,6 +3,8 @@ import { colorName } from '../data/colorNames.ts';
 import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
 import type { GameState, PlayerId } from '../engine/types.ts';
 import { AnimatedCash } from './AnimatedCash.tsx';
+import { TurnTimerCountdown } from './TurnTimerCountdown.tsx';
+import type { TurnTimerView } from './turnTimer.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 
@@ -10,10 +12,13 @@ export function PlayerPanel({
   state,
   viewerId,
   onOpen,
+  turnTimer = null,
 }: {
   state: GameState;
   viewerId: PlayerId;
   onOpen: (id: PlayerId) => void;
+  /** AFK turn-timer view (online only); the timed player's row shows the countdown. */
+  turnTimer?: TurnTimerView | null;
 }) {
   const order = state.players;
 
@@ -64,6 +69,7 @@ export function PlayerPanel({
               <div className="h-1 w-full bg-black/30 rounded-full overflow-hidden">
                 <div className="h-full" style={{ width: '100%', background: p.color }} />
               </div>
+              <TurnTimerCountdown view={turnTimer} playerId={p.id} totalSec={state.houseRules.turnTimerSec} />
               <div className="mt-1 flex gap-[2px]">
                 {OWNABLE_TILE_IDS.filter((id) => state.props[id].ownerId === p.id)
                   .slice(0, 12)

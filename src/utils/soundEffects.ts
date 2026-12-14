@@ -24,7 +24,8 @@ export type SoundName =
   | 'mortgage'
   | 'trade'
   | 'decline'
-  | 'react';
+  | 'react'
+  | 'tick';
 
 let ctx: AudioContext | null = null;
 let muted = false;
@@ -139,6 +140,10 @@ const SYNTH: Record<SoundName, (t: number) => void> = {
   },
   step: (t) => tone(660, t, 0.05, 'triangle', 0.05),
   click: (t) => tone(520, t, 0.04, 'square', 0.03),
+  tick: (t) => {
+    tone(1400, t, 0.05, 'square', 0.045);
+    tone(2100, t, 0.04, 'sine', 0.03);
+  },
   coin: (t) => {
     tone(1319, t, 0.08, 'square', 0.04);
     tone(1760, t + 0.07, 0.22, 'square', 0.04);

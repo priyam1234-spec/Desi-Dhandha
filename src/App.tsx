@@ -84,6 +84,9 @@ function OnlineMode({ onBack }: { onBack: () => void }) {
         onMuteChat={online.muteSender}
         onUnmuteChat={online.unmuteSender}
         onChatVisibilityChange={online.setChatVisible}
+        turnTimer={online.turnTimerView}
+        botCover={!!online.playerId && !!online.lobby?.players.find((p) => p.id === online.playerId)?.botCover}
+        onReclaimSeat={online.reclaimSeat}
       />
     );
   }
