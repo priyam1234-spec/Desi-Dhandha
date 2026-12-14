@@ -29,11 +29,7 @@ export const THIRD_PARTY_CREDITS: readonly ThirdPartyCredit[] = [
   { name: 'Socket.IO', detail: 'socket.io & socket.io-client ^4.7.5', license: 'MIT' },
   { name: 'Baloo 2', detail: 'Google Fonts', license: 'SIL Open Font License 1.1' },
   { name: 'Yatra One', detail: '@fontsource/yatra-one ^5.3.1', license: 'SIL Open Font License 1.1' },
-  // TODO: confirm source — pay.mp3 and UPI_CHIME.mp3 provenance/license is unknown; no source is recorded in the
-  // repo or git history (UPI_CHIME.mp3's ID3 comment only mentions the Clipchamp video editor). Confirm or replace
-  // these files before redistributing; do not claim a license for them until then.
-  { name: 'pay.mp3', detail: 'Sound effect', license: 'Bundled sound effect' },
-  { name: 'UPI_CHIME.mp3', detail: 'Sound effect', license: 'Bundled sound effect' },
+  { name: 'Game sounds', detail: 'Synthesized in code (Web Audio)', license: 'Original' },
   {
     name: 'Icons',
     detail: 'Emoji glyphs, inline SVG icons and favicon.svg',

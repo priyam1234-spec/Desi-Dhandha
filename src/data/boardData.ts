@@ -274,7 +274,7 @@ export type CardActionType =
   | 'GET_OUT_OF_JAIL'
   | 'REPAIRS';
 
-export type SoundCueType = 'UPI_CHIME' | 'CID_JAIL' | 'PAISA_HI_PAISA' | 'KHATAM_TATA';
+export type SoundCueType = 'COIN_CHIME' | 'CID_JAIL' | 'PAISA_HI_PAISA' | 'KHATAM_TATA';
 
 export type NearestKind = 'RAILWAY' | 'UTILITY';
 /** DOUBLE_RAILWAY_RENT: pay 2× the owner's normal railway rent. TEN_TIMES_DICE: roll, pay 10× the total. */
@@ -336,7 +336,7 @@ export const DESI_CARDS: readonly GameCard[] = [
     text: '{target} ne finally 3 mahine purana momos ka udhaar chukaya! {player} collects {amount} from {target}.',
     action: 'COLLECT_RANDOM_PLAYER',
     amount: 120,
-    soundCue: 'UPI_CHIME',
+    soundCue: 'COIN_CHIME',
   },
   {
     id: 'ch_2',
@@ -462,7 +462,7 @@ export const DESI_CARDS: readonly GameCard[] = [
     text: 'Gully cricket mein Man of the Match! {player} collects {amount} from the Bank.',
     action: 'COLLECT',
     amount: 100,
-    soundCue: 'UPI_CHIME',
+    soundCue: 'COIN_CHIME',
   },
   {
     id: 'ch_16',
@@ -492,7 +492,7 @@ export const DESI_CARDS: readonly GameCard[] = [
     text: 'Better luck next time ke badle {player} ko sach mein cashback mila! Collect {amount} from Bank.',
     action: 'COLLECT',
     amount: 150,
-    soundCue: 'UPI_CHIME',
+    soundCue: 'COIN_CHIME',
   },
   {
     id: 'cc_3',
@@ -547,7 +547,7 @@ export const DESI_CARDS: readonly GameCard[] = [
     text: 'Income tax refund finally aa gaya! {player} collects {amount}.',
     action: 'COLLECT',
     amount: 20,
-    soundCue: 'UPI_CHIME',
+    soundCue: 'COIN_CHIME',
   },
   {
     id: 'cc_9',
@@ -599,7 +599,7 @@ export const DESI_CARDS: readonly GameCard[] = [
     text: 'Purane akhbaar aur raddi bech kar {player} collects {amount}.',
     action: 'COLLECT',
     amount: 25,
-    soundCue: 'UPI_CHIME',
+    soundCue: 'COIN_CHIME',
   },
   {
     id: 'cc_15',
@@ -608,7 +608,7 @@ export const DESI_CARDS: readonly GameCard[] = [
     text: 'Society antakshari mein second prize mila! {player} collects {amount}.',
     action: 'COLLECT',
     amount: 10,
-    soundCue: 'UPI_CHIME',
+    soundCue: 'COIN_CHIME',
   },
   {
     id: 'cc_16',
@@ -629,7 +629,7 @@ const AMOUNT_ACTIONS: readonly CardActionType[] = [
   'COLLECT', 'PAY', 'COLLECT_FROM_ALL', 'PAY_TO_ALL', 'PAY_RANDOM_PLAYER', 'COLLECT_RANDOM_PLAYER',
 ];
 const TARGET_ACTIONS: readonly CardActionType[] = ['PAY_RANDOM_PLAYER', 'COLLECT_RANDOM_PLAYER'];
-const SOUND_CUES: readonly SoundCueType[] = ['UPI_CHIME', 'CID_JAIL', 'PAISA_HI_PAISA', 'KHATAM_TATA'];
+const SOUND_CUES: readonly SoundCueType[] = ['COIN_CHIME', 'CID_JAIL', 'PAISA_HI_PAISA', 'KHATAM_TATA'];
 
 /** Returns a list of human-readable problems; an empty array means the data is valid. */
 export function validateBoardData(): string[] {

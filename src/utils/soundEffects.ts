@@ -98,11 +98,26 @@ function noise(start: number, duration: number, gain: number, freq: number): voi
   src.start(start);
 }
 
+function thump(start: number): void {
+  if (!ctx) return;
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(120, start);
+  osc.frequency.exponentialRampToValueAtTime(40, start + 0.25);
+  amp.gain.setValueAtTime(0.0001, start);
+  amp.gain.exponentialRampToValueAtTime(0.35, start + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, start + 0.25);
+  osc.connect(amp).connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + 0.27);
+}
+
 const SYNTH: Record<SoundName, (t: number) => void> = {
   // ── meme cues used by cards ──
-  UPI_CHIME: (t) => {
-    tone(880, t, 0.12, 'sine');
-    tone(1320, t + 0.1, 0.18, 'sine');
+  COIN_CHIME: (t) => {
+    tone(880, t, 0.09, 'sine', 0.08);
+    tone(1320, t + 0.09, 0.09, 'triangle', 0.06);
   },
   CID_JAIL: (t) => {
     tone(392, t, 0.16, 'square', 0.06);
@@ -129,8 +144,8 @@ const SYNTH: Record<SoundName, (t: number) => void> = {
     tone(1760, t + 0.07, 0.22, 'square', 0.04);
   },
   pay: (t) => {
-    tone(440, t, 0.1, 'triangle', 0.07);
-    tone(330, t + 0.09, 0.18, 'triangle', 0.07);
+    thump(t);
+    noise(t, 0.07, 0.1, 400);
   },
   buy: (t) => {
     [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.07, 0.16, 'triangle', 0.07));
@@ -208,10 +223,15 @@ const ALL_SOUNDS = Object.keys(SYNTH) as SoundName[];
 
 const buffers = new Map<SoundName, AudioBuffer>();
 
+// 'pay' (low thump) and 'COIN_CHIME' (two-note chime) are synthesized only;
+// never load audio files for them.
+const SYNTH_ONLY: ReadonlySet<SoundName> = new Set(['pay', 'COIN_CHIME']);
+
 function loadFiles(): void {
   const c = ctx;
   if (!c) return;
   for (const name of ALL_SOUNDS) {
+    if (SYNTH_ONLY.has(name)) continue;
     fetch(`/sounds/${name}.mp3`)
       .then((r) => {
         if (!r.ok || !(r.headers.get('content-type') ?? '').includes('audio')) throw new Error('missing');
