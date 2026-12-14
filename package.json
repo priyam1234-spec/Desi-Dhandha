@@ -13,7 +13,8 @@
     "lint": "eslint . --ext .ts,.tsx",
     "test": "vitest run",
     "test:watch": "vitest",
-    "simulate": "tsx src/engine/simulate.ts"
+    "simulate": "tsx src/engine/simulate.ts",
+    "og": "node scripts/render-og.mjs"
   },
   "dependencies": {
     "@fontsource/yatra-one": "^5.3.1",

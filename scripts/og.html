@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Desi Dhandha — Chaos Edition</title>
+    <style>
+      @font-face {
+        font-family: 'Yatra One';
+        font-style: normal;
+        font-weight: 400;
+        src:
+          url('../node_modules/@fontsource/yatra-one/files/yatra-one-latin-400-normal.woff2') format('woff2'),
+          url('../node_modules/@fontsource/yatra-one/files/yatra-one-latin-400-normal.woff') format('woff');
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      body {
+        position: relative;
+        font-family: Arial, Helvetica, sans-serif;
+        background:
+          radial-gradient(ellipse 900px 460px at 50% 40%, rgba(242, 193, 78, 0.22), rgba(242, 193, 78, 0) 62%),
+          radial-gradient(ellipse 1400px 800px at 50% 110%, rgba(230, 164, 0, 0.1), rgba(230, 164, 0, 0) 60%),
+          linear-gradient(180deg, #10101a 0%, #08080f 55%, #040408 100%);
+        color: #f7edd8;
+      }
+      .stars {
+        position: absolute;
+        inset: 0;
+        background-image:
+          radial-gradient(2px 2px at 140px 90px, rgba(247, 237, 216, 0.9), transparent),
+          radial-gradient(1.5px 1.5px at 330px 60px, rgba(247, 237, 216, 0.7), transparent),
+          radial-gradient(2px 2px at 560px 120px, rgba(247, 237, 216, 0.6), transparent),
+          radial-gradient(1.5px 1.5px at 790px 70px, rgba(247, 237, 216, 0.8), transparent),
+          radial-gradient(2px 2px at 1010px 110px, rgba(247, 237, 216, 0.65), transparent),
+          radial-gradient(1.5px 1.5px at 1120px 180px, rgba(247, 237, 216, 0.55), transparent),
+          radial-gradient(1.5px 1.5px at 90px 230px, rgba(247, 237, 216, 0.5), transparent),
+          radial-gradient(2px 2px at 1080px 300px, rgba(247, 237, 216, 0.45), transparent);
+      }
+      .skyline {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+      }
+      .stage {
+        position: absolute;
+        inset: 80px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .signboard {
+        width: 880px;
+        border: 6px solid #f2c14e;
+        border-radius: 28px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 35%),
+          linear-gradient(180deg, #202028, #0c0c12);
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.65),
+          inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        padding: 42px 48px 38px;
+        text-align: center;
+      }
+      .edition {
+        font-size: 21px;
+        font-weight: 700;
+        letter-spacing: 0.38em;
+        text-transform: uppercase;
+        color: #f2c14e;
+        margin-bottom: 8px;
+      }
+      h1 {
+        font-family: 'Yatra One', Arial, sans-serif;
+        font-weight: 400;
+        font-size: 116px;
+        line-height: 1.05;
+        color: #f7edd8;
+        text-shadow: 0 5px 0 rgba(0, 0, 0, 0.5);
+        white-space: nowrap;
+      }
+      .tagline {
+        margin-top: 20px;
+        font-size: 30px;
+        font-weight: 700;
+        line-height: 1.3;
+        color: #f5f1e6;
+      }
+      .die {
+        position: absolute;
+        width: 92px;
+        height: 92px;
+        border-radius: 20px;
+        background: linear-gradient(160deg, #fffdf4, #e8dfc8);
+        box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55);
+        display: grid;
+        padding: 14px;
+      }
+      .die .pip {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #17171b;
+        place-self: center;
+        visibility: hidden;
+      }
+      .die .pip.on {
+        visibility: visible;
+      }
+      .die-a {
+        left: 96px;
+        top: 104px;
+        transform: rotate(-12deg);
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+      }
+      .die-b {
+        right: 100px;
+        bottom: 118px;
+        transform: rotate(11deg);
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+      }
+      .rickshaw {
+        position: absolute;
+        right: 118px;
+        bottom: 34px;
+        width: 230px;
+        opacity: 0.95;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stars"></div>
+
+    <svg class="skyline" width="1200" height="200" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true">
+      <path
+        fill="#000000"
+        opacity="0.92"
+        d="M0 200 L0 128 L70 128 L70 84 L130 84 L130 150 L205 150 L205 66 L275 66 L275 118 L340 118 L340 92 L420 92 L420 160 L500 160 L500 74 L575 74 L575 122 L650 122 L650 88 L725 88 L725 146 L805 146 L805 60 L880 60 L880 124 L955 124 L955 96 L1030 96 L1030 152 L1110 152 L1110 82 L1200 82 L1200 200 Z"
+      />
+      <g fill="#f2c14e" opacity="0.75">
+        <rect x="92" y="104" width="10" height="14" />
+        <rect x="228" y="88" width="10" height="14" />
+        <rect x="252" y="112" width="10" height="14" />
+        <rect x="528" y="98" width="10" height="14" />
+        <rect x="552" y="124" width="10" height="14" />
+        <rect x="832" y="86" width="10" height="14" />
+        <rect x="856" y="112" width="10" height="14" />
+        <rect x="980" y="118" width="10" height="14" />
+        <rect x="1140" y="106" width="10" height="14" />
+        <rect x="380" y="112" width="10" height="14" />
+        <rect x="688" y="110" width="10" height="14" />
+      </g>
+    </svg>
+
+    <svg class="rickshaw" viewBox="0 0 24 24" fill="none" stroke="#f2c14e" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="5.5" cy="18" r="3.2" />
+      <circle cx="18.5" cy="18" r="3.2" />
+      <path d="M5.5 18 L9 10 L14 10 L18.5 18" />
+      <path d="M8 10 Q12 4.5 16 10" />
+      <path d="M9 10 L8.2 18 M15 10 L15.8 18" />
+      <path d="M14 10 L17 6.5 L19 7.5" />
+      <path d="M2 21.2 H22" opacity="0.6" />
+    </svg>
+
+    <div class="stage">
+      <div class="signboard">
+        <p class="edition">Chaos Edition</p>
+        <h1>Desi Dhandha</h1>
+        <p class="tagline">Buy cities. Build havelis. Bankrupt your friends.</p>
+      </div>
+    </div>
+
+    <div class="die die-a" aria-hidden="true">
+      <span class="pip"></span><span class="pip"></span><span class="pip on"></span>
+      <span class="pip"></span><span class="pip on"></span><span class="pip"></span>
+      <span class="pip on"></span><span class="pip"></span><span class="pip on"></span>
+    </div>
+    <div class="die die-b" aria-hidden="true">
+      <span class="pip on"></span><span class="pip"></span><span class="pip on"></span>
+      <span class="pip"></span><span class="pip on"></span><span class="pip"></span>
+      <span class="pip on"></span><span class="pip"></span><span class="pip on"></span>
+    </div>
+  </body>
+</html>
