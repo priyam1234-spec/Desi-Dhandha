@@ -26,6 +26,15 @@ import type {
 } from '../src/net/protocol.ts';
 import { actionRejection, formatActionRejection } from '../src/net/protocol.ts';
 import type { ActionRejection } from '../src/net/protocol.ts';
+import {
+  AFK_MAX_STRIKES,
+  TurnTimerTracker,
+  autoPlayAction,
+  pendingTurnDecision,
+  registerAutoPlayStrikes,
+  registerManualActionStrikes,
+} from './turnTimer.ts';
+import type { PendingDecision } from './turnTimer.ts';
 
 // ---- Crash safety net: one bad event must never kill the server ----
 process.on('uncaughtException', (err) => console.error('Uncaught exception:', err));
@@ -74,6 +83,8 @@ interface ServerPlayer {
   human: boolean;
   /** Epoch ms when the grace period ends (null when not away). */
   awayDeadline: number | null;
+  /** Consecutive turn-timer auto-plays; reset by any manual action or seat reclaim. */
+  afkStrikes: number;
 }
 
 interface SpectatorInfo {
@@ -101,6 +112,10 @@ interface Room {
   paused: boolean;
   botTimer: NodeJS.Timeout | null;
   auctionTimer: NodeJS.Timeout | null;
+  /** AFK turn-timer state for the current pending decision (null decision = not timing). */
+  turnTimer: TurnTimerTracker;
+  /** Player the turn timer auto-played for the latest applied action (null = manual/bot action). */
+  lastAutoPlayerId: string | null;
   version: number;
 }
 
@@ -249,6 +264,7 @@ function clearAway(room: Room, p: ServerPlayer): void {
 function cleanupRoom(room: Room): void {
   if (room.botTimer) clearTimeout(room.botTimer);
   if (room.auctionTimer) clearTimeout(room.auctionTimer);
+  room.turnTimer.clear();
   for (const p of room.players) clearAway(room, p);
   room.chat = [];
   room.spectators.clear();
@@ -272,6 +288,7 @@ function pauseRoom(room: Room): void {
     clearTimeout(room.auctionTimer);
     room.auctionTimer = null;
   }
+  syncTurnTimer(room);
   console.log(`[idle] paused room ${room.code} after ${Math.round((Date.now() - room.lastHumanSeenAt) / 1000)}s idle`);
 }
 
@@ -282,6 +299,7 @@ function resumeRoom(room: Room): void {
   room.paused = false;
   room.lastHumanSeenAt = Date.now();
   console.log(`[idle] resumed room ${room.code} after ${idleSecs}s idle`);
+  syncTurnTimer(room);
   broadcast(room);
   scheduleBots(room);
   scheduleAuctionTimer(room);
@@ -310,8 +328,77 @@ function syncBotFlags(room: Room): void {
   }
 }
 
+/** Builds a room's tracker on the real clock/timers, expiring into handleTurnTimerExpire. */
+function makeTurnTimer(room: Room): TurnTimerTracker {
+  return new TurnTimerTracker(
+    {
+      clock: { now: () => Date.now() },
+      scheduler: {
+        setTimeout: (fn, ms) => setTimeout(fn, ms),
+        clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout),
+      },
+      onExpire: (decision) => {
+        try {
+          handleTurnTimerExpire(room.code, decision);
+        } catch (err) {
+          console.error('Turn timer error:', err);
+        }
+      },
+    },
+    () => (room.state?.houseRules.turnTimerSec ?? room.houseRules.turnTimerSec) * 1000,
+  );
+}
+
+/** A seat the turn timer may time: a human's seat not currently bot-covered. */
+function isTimerSeat(room: Room, playerId: string): boolean {
+  const p = room.players.find((x) => x.id === playerId);
+  return !!p && p.human && !p.isBot;
+}
+
+/** Recompute the AFK deadline from current state (called after every state/presence change). */
+function syncTurnTimer(room: Room): void {
+  if (!room.state || !room.started) {
+    room.turnTimer.sync(null, false);
+    return;
+  }
+  const decision = pendingTurnDecision(room.state, room.version, (id) => isTimerSeat(room, id));
+  let paused = room.paused || !humanPresent(room);
+  if (decision) {
+    const sp = room.players.find((p) => p.id === decision.playerId);
+    if (sp && !sp.connected) paused = true; // disconnected actor: grace/bot-cover flow owns this seat
+  }
+  room.turnTimer.sync(decision, paused);
+}
+
+/** Timer expiry: auto-play one safe Casual action for the AFK player, strike them, maybe convert. */
+function handleTurnTimerExpire(code: string, decision: PendingDecision): void {
+  const room = rooms.get(code);
+  if (!room || !room.state || room.paused) return;
+  const sp = room.players.find((p) => p.id === decision.playerId);
+  if (!sp || sp.isBot || !sp.connected || !sp.human) return;
+  // Race guard: a manual action applied after arming changes the version, so the
+  // recomputed key differs and this stale expiry is ignored (first valid action wins).
+  const current = pendingTurnDecision(room.state, room.version, (id) => isTimerSeat(room, id));
+  if (!current || current.key !== decision.key) return;
+
+  const action = autoPlayAction(room.state, sp.id, room.rng);
+  if (!action) return;
+  const { strikes, convert } = registerAutoPlayStrikes(sp.afkStrikes);
+  sp.afkStrikes = strikes;
+  const rejection = applyAction(room, action, { autoPlayerId: sp.id });
+  if (rejection) {
+    console.error(`Turn timer auto-play rejected for ${sp.id}:`, rejection);
+    return;
+  }
+  if (convert && room.state.phase.kind !== 'GAME_OVER') {
+    console.log(`[turn-timer] ${sp.name} hit ${AFK_MAX_STRIKES} AFK strikes in room ${code}; converting seat to bot cover`);
+    coverWithBot(room, sp);
+    sp.afkStrikes = 0;
+  }
+}
+
 /** Returns null on success, or the structured rejection reason the client should see. */
-function applyAction(room: Room, action: Action): ActionRejection | null {
+function applyAction(room: Room, action: Action, opts?: { autoPlayerId?: string }): ActionRejection | null {
   if (!room.state || room.paused || !rooms.has(room.code)) {
     return actionRejection(action.type, 'Game is not ready right now');
   }
@@ -320,10 +407,12 @@ function applyAction(room: Room, action: Action): ActionRejection | null {
   room.state = result.state;
   room.events = result.events;
   room.version += 1;
+  room.lastAutoPlayerId = opts?.autoPlayerId ?? null;
   syncBotFlags(room);
   broadcast(room);
   scheduleBots(room);
   scheduleAuctionTimer(room);
+  syncTurnTimer(room);
   return null;
 }
 
@@ -387,6 +476,7 @@ function startGame(room: Room): string | null {
   room.started = true;
   broadcast(room);
   scheduleBots(room);
+  syncTurnTimer(room);
   return null;
 }
 
@@ -404,6 +494,7 @@ function coverWithBot(room: Room, p: ServerPlayer): void {
   reassignHost(room);
   broadcast(room);
   scheduleBots(room);
+  syncTurnTimer(room);
 }
 
 /** After GRACE_MS without the player coming back: remove them from a lobby, or put a bot in their seat. */
@@ -450,11 +541,13 @@ function seatPlayer(room: Room, p: ServerPlayer, socketId: string): void {
   clearAway(room, p);
   p.socketId = socketId;
   p.connected = true;
+  p.afkStrikes = 0; // reclaiming the seat (rejoin/reconnect) clears AFK strikes
   if (p.isBot) {
     p.isBot = false;
     p.level = 'BALANCED';
   }
   touchHuman(room);
+  syncTurnTimer(room);
 }
 
 const httpServer = createServer((req, res) => {
@@ -510,6 +603,8 @@ io.on('connection', (socket) => {
       paused: false,
       botTimer: null,
       auctionTimer: null,
+      turnTimer: null as unknown as TurnTimerTracker, // replaced immediately below
+      lastAutoPlayerId: null,
       version: 0,
     };
     const assignedTokenId = resolveTokenId(room, payload?.tokenId);
@@ -525,7 +620,9 @@ io.on('connection', (socket) => {
       token: newToken(),
       human: true,
       awayDeadline: null,
+      afkStrikes: 0,
     };
+    room.turnTimer = makeTurnTimer(room);
     room.players.push(player);
     room.hostId = player.id;
     rooms.set(code, room);
@@ -583,6 +680,7 @@ io.on('connection', (socket) => {
       token: newToken(),
       human: true,
       awayDeadline: null,
+      afkStrikes: 0,
     };
     room.players.push(player);
     touchHuman(room);
@@ -651,6 +749,7 @@ io.on('connection', (socket) => {
       token: newToken(),
       human: false,
       awayDeadline: null,
+      afkStrikes: 0,
     });
     ack({ ok: true });
     broadcast(room);
@@ -736,10 +835,17 @@ io.on('connection', (socket) => {
       }
       if (action.type === 'END_AUCTION') return; // server-owned
       if (action.playerId !== me.id) return; // no impersonation
+      if (me.isBot) {
+        // Seat converted to AFK bot cover: manual play resumes only via seat reclaim (rejoin).
+        socket.emit('room:error', 'Your seat is being auto-played (AFK timer). Rejoin to take it back.');
+        return;
+      }
       touchHuman(room);
       const rejection = applyAction(room, action);
       if (rejection) {
         socket.emit('room:error', formatActionRejection(rejection));
+      } else {
+        me.afkStrikes = registerManualActionStrikes();
       }
     } catch (err) {
       console.error('Action handler error:', err);
@@ -809,6 +915,7 @@ io.on('connection', (socket) => {
 
     if (wasSpectator) {
       room.spectators.delete(socket.id);
+      syncTurnTimer(room);
       broadcast(room);
       return;
     }
@@ -834,6 +941,7 @@ io.on('connection', (socket) => {
 
     if (data.spectator) {
       room.spectators.delete(socket.id);
+      syncTurnTimer(room);
       broadcast(room);
       return;
     }
@@ -845,6 +953,7 @@ io.on('connection', (socket) => {
     me.connected = false;
     me.socketId = null;
     startAwayTimer(room, me);
+    syncTurnTimer(room); // freeze the AFK timer while this seat is disconnected
     broadcast(room);
   });
 });
