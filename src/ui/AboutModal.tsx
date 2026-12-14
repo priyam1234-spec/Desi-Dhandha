@@ -17,7 +17,7 @@ export function AboutModal({ open, onClose }: { open: boolean; onClose: () => vo
           <p className="mt-1 text-xs leading-5 text-ink/60">Version {GAME_VERSION}</p>
           <p className="mt-3">{GAME_DESCRIPTION}</p>
           <p className="mt-3 text-xs leading-5 text-ink/60">
-            Fan-made game; all art, names and sounds here are original.
+            An independent board game inspired by Indian cities.
           </p>
         </div>
 
