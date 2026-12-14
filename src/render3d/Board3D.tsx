@@ -14,7 +14,7 @@ import { BOARD_TILES, formatMoney, getTile, isOwnable } from '../data/boardData.
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
 import type { GameEvent, GameState, Player } from '../engine/types.ts';
 import { prefersReducedMotion } from '../ui/motion.ts';
-import { BOARD_UNITS, TOKEN_FOOTPRINT_RADIUS, sideFor, tileIdAtPoint, tileIndexToPosition, tokenSlotPosition } from './layout.ts';
+import { BOARD_UNITS, TOKEN_FOOTPRINT_RADIUS, rotatedSideTextLayout, sideFor, tileIdAtPoint, tileIndexToPosition, tileTextZoneRectWithStrips, tokenRadiusForCount, tokenSlotPosition } from './layout.ts';
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
 import { TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines } from './tileLabels.ts';
 import { tileDisplayName } from '../utils/tileDisplayName.ts';
@@ -242,12 +242,21 @@ function createBoardTexture(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const zoneTopY = -localH / 2 + localH * 0.04 + (!isCorner && side === 'bottom' ? bandT + buildT : 0);
-    const zoneBottomY = localH / 2 - localH * 0.04 - (!isCorner && side === 'top' ? bandT + buildT : 0);
+    // Text zone: lane-free rect (tileTextZoneRectWithStrips) already clipped
+    // by the inner colour/building strips and padding. Canvas local coords
+    // map 1:1 to world offsets (x = dx * scale, y = dz * scale), so tokens
+    // confined to the lane can never sit on name/price/icon text drawn here.
+    const textZone = tileTextZoneRectWithStrips(tile.id, ps.buildings > 0 && tile.type === 'PROPERTY');
+    const zoneMinX = textZone.minDx * scale;
+    const zoneMaxX = textZone.maxDx * scale;
+    const zoneMinY = textZone.minDz * scale;
+    const zoneMaxY = textZone.maxDz * scale;
+    const zoneTopY = zoneMinY;
+    const zoneBottomY = zoneMaxY;
     const zoneH = Math.max(1, zoneBottomY - zoneTopY);
-    const zoneCenterX =
-      !isCorner && side === 'left' ? -(bandT + buildT) / 2 : !isCorner && side === 'right' ? (bandT + buildT) / 2 : 0;
-    const bodyW = localW - (isSideStrip && !isCorner ? bandT + buildT : 0);
+    const zoneCenterX = (zoneMinX + zoneMaxX) / 2;
+    const zoneCenterY = (zoneMinY + zoneMaxY) / 2;
+    const bodyW = Math.max(1, zoneMaxX - zoneMinX);
     const maxTextW = bodyW * 0.88;
 
     const lines = tileLabelLines(
@@ -255,59 +264,142 @@ function createBoardTexture(
       smallScreen ? TILE_LABEL_SHORT_MAX_CHARS : undefined,
     );
     const minDim = Math.min(localW, localH);
-    let nameFontPx = minDim * (lines.length > 1 ? 0.28 : 0.29);
-    for (const line of lines) nameFontPx = Math.min(nameFontPx, fitFont(ctx, line, maxTextW, nameFontPx));
-    // Cap the name block height so a two-line name never runs into the icon/price rows.
-    const maxNameBlockH = zoneH * (tile.icon ? 0.46 : 0.64);
-    let lineH = nameFontPx * 1.14;
-    let nameBlockH = lineH * lines.length;
-    if (nameBlockH > maxNameBlockH) {
-      nameFontPx *= maxNameBlockH / nameBlockH;
-      lineH = nameFontPx * 1.14;
-      nameBlockH = lineH * lines.length;
-    }
-    ctx.font = `700 ${nameFontPx}px system-ui, sans-serif`;
-    const nameCenterY = zoneTopY + zoneH * 0.06 + nameBlockH / 2;
-    const nameBottomY = nameCenterY + nameBlockH / 2;
-    // Thin dark outline under the cream fill keeps the name legible where it
-    // nears the coloured band or catches the light on the raised boxes.
-    ctx.strokeStyle = 'rgba(8, 8, 10, 0.55)';
-    ctx.lineWidth = Math.max(1, nameFontPx * 0.07);
-    ctx.lineJoin = 'round';
-    lines.forEach((line, i) => {
-      const y = nameCenterY - nameBlockH / 2 + lineH * (i + 0.5);
-      ctx.strokeText(line, zoneCenterX, y);
-      ctx.fillText(line, zoneCenterX, y);
-    });
-
-    if (tile.icon) {
-      const limitY = zoneTopY + zoneH * 0.8;
-      const iconPx = Math.max(6, Math.min(localH * 0.3, zoneH * 0.34, (limitY - nameBottomY) * 1.5));
-      const iconY = Math.min(limitY - iconPx * 0.4, nameBottomY + iconPx * 0.62);
-      ctx.font = `${iconPx}px system-ui, sans-serif`;
-      ctx.fillText(ICON_GLYPH[tile.icon], zoneCenterX, iconY);
-    }
-
     const priceText = 'price' in tile ? formatMoney(tile.price) : tile.type === 'TAX' ? formatMoney(tile.amount) : null;
-    if (priceText) {
-      const priceFontPx = fitFont(ctx, priceText, maxTextW, minDim * 0.195);
-      ctx.font = `600 ${priceFontPx}px system-ui, sans-serif`;
-      ctx.fillStyle = tokens.colors.gold;
+    const rotLayout = rotatedSideTextLayout(
+      tile.id,
+      ps.buildings > 0 && tile.type === 'PROPERTY',
+      Boolean(tile.icon),
+      Boolean(priceText),
+    );
+
+    if (rotLayout) {
+      // Left/right tiles: name/icon/price run along the zone's longer (z)
+      // span as one rotated block (letter tops toward the lane/outer edge;
+      // left reads bottom-to-top, right top-to-bottom) so the lane+band
+      // clipped upright width doesn't crush the font. Fonts fit along the
+      // span; block heights share the across budget from the layout.
+      const alongPx = rotLayout.along * scale;
+      let nameFontPx = minDim * (lines.length > 1 ? 0.28 : 0.29);
+      for (const line of lines) nameFontPx = Math.min(nameFontPx, fitFont(ctx, line, alongPx * 0.88, nameFontPx));
+      const priceFontPx = priceText
+        ? Math.min(fitFont(ctx, priceText, alongPx * 0.88, minDim * 0.195), rotLayout.priceFont * scale)
+        : 0;
+      const iconPx = tile.icon ? Math.max(6, Math.min(rotLayout.iconSize * scale, alongPx * 0.2)) : 0;
+      const gapAfterName = rotLayout.gapAfterName * scale;
+      const gapAfterIcon = rotLayout.gapAfterIcon * scale;
+      let lineH = nameFontPx * 1.14;
+      let nameBlockH = lineH * lines.length;
+      const maxNameBlockPx = rotLayout.maxNameBlock * scale;
+      if (nameBlockH > maxNameBlockPx && nameBlockH > 0) {
+        nameFontPx *= maxNameBlockPx / nameBlockH;
+        lineH = nameFontPx * 1.14;
+        nameBlockH = lineH * lines.length;
+      }
+      const iconBlockH = iconPx * 1.1;
+      const priceBlockH = priceFontPx * 1.18;
+      const totalBlockH =
+        nameBlockH + gapAfterName + (iconPx ? iconBlockH : 0) + gapAfterIcon + (priceFontPx ? priceBlockH : 0);
+      // The stacked block fits the across budget by construction:
+      // nameBlockH ≤ maxNameBlockPx and price/icon/gaps were reserved in it.
+
+      ctx.save();
+      ctx.translate(zoneCenterX, zoneCenterY);
+      ctx.rotate(rotLayout.angle);
       ctx.strokeStyle = 'rgba(8, 8, 10, 0.55)';
-      ctx.lineWidth = Math.max(1, priceFontPx * 0.08);
       ctx.lineJoin = 'round';
-      const priceY = zoneTopY + zoneH * (tile.icon ? 0.88 : 0.78);
-      ctx.strokeText(priceText, zoneCenterX, priceY);
-      ctx.fillText(priceText, zoneCenterX, priceY);
-      ctx.fillStyle = ink;
+      ctx.font = `700 ${nameFontPx}px system-ui, sans-serif`;
+      ctx.lineWidth = Math.max(1, nameFontPx * 0.07);
+      lines.forEach((line, i) => {
+        const y = -totalBlockH / 2 + lineH * (i + 0.5);
+        ctx.strokeText(line, 0, y);
+        ctx.fillText(line, 0, y);
+      });
+      let blockY = -totalBlockH / 2 + nameBlockH + gapAfterName;
+      if (tile.icon && iconPx) {
+        ctx.font = `${iconPx}px system-ui, sans-serif`;
+        ctx.fillText(ICON_GLYPH[tile.icon], 0, blockY + iconBlockH / 2);
+        blockY += iconBlockH + gapAfterIcon;
+      }
+      if (priceText && priceFontPx) {
+        ctx.font = `600 ${priceFontPx}px system-ui, sans-serif`;
+        ctx.fillStyle = tokens.colors.gold;
+        ctx.lineWidth = Math.max(1, priceFontPx * 0.08);
+        ctx.strokeText(priceText, 0, blockY + priceBlockH / 2);
+        ctx.fillText(priceText, 0, blockY + priceBlockH / 2);
+        ctx.fillStyle = ink;
+      }
+      ctx.restore();
+    } else {
+      let nameFontPx = minDim * (lines.length > 1 ? 0.28 : 0.29);
+      for (const line of lines) nameFontPx = Math.min(nameFontPx, fitFont(ctx, line, maxTextW, nameFontPx));
+      // Cap the name block height so a two-line name never runs into the icon/price rows.
+      const maxNameBlockH = zoneH * (tile.icon ? 0.46 : 0.64);
+      let lineH = nameFontPx * 1.14;
+      let nameBlockH = lineH * lines.length;
+      if (nameBlockH > maxNameBlockH) {
+        nameFontPx *= maxNameBlockH / nameBlockH;
+        lineH = nameFontPx * 1.14;
+        nameBlockH = lineH * lines.length;
+      }
+      ctx.font = `700 ${nameFontPx}px system-ui, sans-serif`;
+      const nameCenterY = zoneTopY + zoneH * 0.06 + nameBlockH / 2;
+      const nameBottomY = nameCenterY + nameBlockH / 2;
+      // Thin dark outline under the cream fill keeps the name legible where it
+      // nears the coloured band or catches the light on the raised boxes.
+      ctx.strokeStyle = 'rgba(8, 8, 10, 0.55)';
+      ctx.lineWidth = Math.max(1, nameFontPx * 0.07);
+      ctx.lineJoin = 'round';
+      lines.forEach((line, i) => {
+        const y = nameCenterY - nameBlockH / 2 + lineH * (i + 0.5);
+        ctx.strokeText(line, zoneCenterX, y);
+        ctx.fillText(line, zoneCenterX, y);
+      });
+
+      if (tile.icon) {
+        const limitY = zoneTopY + zoneH * 0.8;
+        const iconPx = Math.max(6, Math.min(localH * 0.3, zoneH * 0.34, (limitY - nameBottomY) * 1.5));
+        const iconY = Math.min(limitY - iconPx * 0.4, nameBottomY + iconPx * 0.62);
+        ctx.font = `${iconPx}px system-ui, sans-serif`;
+        ctx.fillText(ICON_GLYPH[tile.icon], zoneCenterX, iconY);
+      }
+
+      if (priceText) {
+        const priceFontPx = fitFont(ctx, priceText, maxTextW, minDim * 0.195);
+        ctx.font = `600 ${priceFontPx}px system-ui, sans-serif`;
+        ctx.fillStyle = tokens.colors.gold;
+        ctx.strokeStyle = 'rgba(8, 8, 10, 0.55)';
+        ctx.lineWidth = Math.max(1, priceFontPx * 0.08);
+        ctx.lineJoin = 'round';
+        const priceY = zoneTopY + zoneH * (tile.icon ? 0.88 : 0.78);
+        ctx.strokeText(priceText, zoneCenterX, priceY);
+        ctx.fillText(priceText, zoneCenterX, priceY);
+        ctx.fillStyle = ink;
+      }
     }
 
     // Buildings are drawn on the neutral strip above (next to the band).
 
     if (ps.mortgaged) {
-      const r = Math.min(localW, localH) * 0.16;
-      const bx = -localW / 2 + r * 1.15;
-      const by = localH / 2 - r * 1.15;
+      // Badge sits inside the colour band at its trailing end — clear of the
+      // name/price zone (and of the token lane). Every mortgaged (ownable)
+      // tile has a band; the fallback corner is only for safety.
+      const inBand = bandT > 0;
+      const r = inBand ? bandT * 0.45 : Math.min(localW, localH) * 0.13;
+      let bx: number;
+      let by: number;
+      if (side === 'bottom') {
+        bx = -localW / 2 + r * 1.3;
+        by = inBand ? -localH / 2 + bandT / 2 : -localH / 2 + r * 1.3;
+      } else if (side === 'top') {
+        bx = -localW / 2 + r * 1.3;
+        by = inBand ? localH / 2 - bandT / 2 : localH / 2 - r * 1.3;
+      } else if (side === 'left') {
+        bx = inBand ? localW / 2 - bandT / 2 : localW / 2 - r * 1.3;
+        by = -localH / 2 + r * 1.3;
+      } else {
+        bx = inBand ? -localW / 2 + bandT / 2 : -localW / 2 + r * 1.3;
+        by = -localH / 2 + r * 1.3;
+      }
       ctx.beginPath();
       ctx.arc(bx, by, r, 0, Math.PI * 2);
       ctx.fillStyle = tokens.texture.mortgagedBadge;
@@ -468,7 +560,7 @@ function resolveTokenSlot(playerId: string, tile: number, info: TokenSlots): { s
 }
 
 function tokenWorldPosition(tile: number, slot: number, count: number): { x: number; z: number } {
-  return tokenSlotPosition(tile, slot, count, TOKEN_RADIUS);
+  return tokenSlotPosition(tile, slot, count);
 }
 
 function tokenRenderPosition(
@@ -550,6 +642,12 @@ function applyTokenPositions(
     if (!mesh) return;
     const [x, y, z] = tokenRenderPosition(tracker.getRenderState(player.id), player.position, player.id, info);
     mesh.position.set(x, y, z);
+    // Scale the pawn to its lane slot radius so 4-6 tokens on one tile stay
+    // inside the lane (tokenRadiusForCount); shadow offset is counter-scaled
+    // by the group scale so it stays on the board plane while hopping.
+    const { count } = resolveTokenSlot(player.id, player.position, info);
+    const pawnScale = tokenRadiusForCount(count) / TOKEN_FOOTPRINT_RADIUS;
+    mesh.scale.setScalar(pawnScale);
     // The active player's pawn glows faintly gold so it stays easy to find
     // at the smaller token size.
     const material = mesh.userData.material as THREE.MeshStandardMaterial | undefined;
@@ -563,7 +661,7 @@ function applyTokenPositions(
     }
     const shadow = mesh.userData.shadow as THREE.Mesh | undefined;
     if (shadow) {
-      shadow.position.y = SHADOW_Y - y;
+      shadow.position.y = (SHADOW_Y - y) / pawnScale;
       const lift = Math.max(0, y - TOKEN_BASE_Y);
       const s = Math.max(0.62, 1 - lift * 0.22);
       shadow.scale.set(s, s, s);
