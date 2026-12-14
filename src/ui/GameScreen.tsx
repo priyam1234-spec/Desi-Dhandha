@@ -931,6 +931,7 @@ export function GameScreen({
                 : 'Trade offer'
           }
           className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-3"
+          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
           <div className="animate-modal-in panel flex h-[min(88dvh,42rem)] w-full max-w-sm flex-col overflow-hidden">
             <div className="flex min-h-0 flex-1 flex-col">

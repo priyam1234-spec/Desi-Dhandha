@@ -282,21 +282,21 @@ export function DebtPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
       <TurnTimerCountdown view={turnTimer} playerId={debtor.id} totalSec={state.houseRules.turnTimerSec} />
-      <div className="font-bold text-red-300">
+      <div className="shrink-0 font-bold text-red-300">
         {debtor.name} must raise {formatMoney(total)}
       </div>
-      <div className="text-white/60">
+      <div className="shrink-0 text-white/60">
         {embedded
           ? 'Sell buildings or mortgage below, then declare bankruptcy only if truly stuck.'
           : 'Sell buildings or mortgage in the property panel, then declare bankruptcy only if truly stuck.'}
       </div>
       {embedded && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <MyProperties state={state} viewerId={debtor.id} dispatch={dispatch} />
+          <MyProperties state={state} viewerId={debtor.id} dispatch={dispatch} compact />
         </div>
       )}
       {canDebtAct && (
-        <div className="mt-auto">
+        <div className="mt-auto shrink-0">
           <button
             type="button"
             className="btn-danger min-h-11 w-full"

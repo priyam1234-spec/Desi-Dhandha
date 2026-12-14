@@ -201,11 +201,17 @@ export function MyProperties({
   viewerId,
   dispatch,
   onSelect,
+  compact = false,
 }: {
   state: GameState;
   viewerId: PlayerId;
   dispatch: (a: Action) => void;
   onSelect?: (id: number) => void;
+  /**
+   * Debt-sheet mode: skip the sets overview so the scrollable sell/mortgage
+   * remedies list gets the sheet's height instead of ~180px of set tiles.
+   */
+  compact?: boolean;
 }) {
   const me = state.players.find((p) => p.id === viewerId);
   if (!me) return null;
@@ -246,10 +252,12 @@ export function MyProperties({
         </div>
       </div>
 
-      <div>
-        <div className="mb-1 text-[10px] font-bold uppercase tracking-widest text-white/70">Sets</div>
-        <SetsOverview state={state} viewerId={viewerId} />
-      </div>
+      {!compact && (
+        <div>
+          <div className="mb-1 text-[10px] font-bold uppercase tracking-widest text-white/70">Sets</div>
+          <SetsOverview state={state} viewerId={viewerId} />
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1 max-lg:max-h-[60dvh]">
         {owned.length === 0 ? (

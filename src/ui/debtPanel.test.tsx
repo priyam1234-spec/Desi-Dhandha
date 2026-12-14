@@ -7,6 +7,7 @@ import { createGame } from '../engine/setup.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { tokens } from '../theme/tokens.ts';
 import { DebtPanel } from './ActionBar.tsx';
+import { MyProperties } from './MyProperties.tsx';
 
 /** Debt state mirroring `?fixture=polish&panel=debt`: debtor "you" cash ₹120, owes ₹200. */
 function debtState(): { state: GameState; debtorId: PlayerId } {
@@ -46,6 +47,18 @@ describe('DebtPanel embedded (mobile debt sheet)', () => {
     expect(html).toContain('Declare bankruptcy');
   });
 
+  it('embedded is compact: no sets overview crowding out the remedies list', () => {
+    const { state, debtorId } = debtState();
+    const html = renderToStaticMarkup(
+      <DebtPanel state={state} viewerId={debtorId} allowAll={false} dispatch={noop} embedded />,
+    );
+    expect(html).not.toContain('>Sets<');
+    // Cash/net-worth context stays — the debtor needs it to size the raise.
+    expect(html).toContain('Net worth');
+    expect(html).toContain('>Sell<');
+    expect(html).toContain('>Mortgage<');
+  });
+
   it('non-embedded (desktop centre) omits the embedded property controls', () => {
     const { state, debtorId } = debtState();
     const html = renderToStaticMarkup(
@@ -54,5 +67,13 @@ describe('DebtPanel embedded (mobile debt sheet)', () => {
     expect(html).not.toContain('>Sell<');
     expect(html).not.toContain('>Mortgage<');
     expect(html).toContain('property panel');
+  });
+
+  it('MyProperties without compact still shows the sets overview', () => {
+    const { state, debtorId } = debtState();
+    const html = renderToStaticMarkup(
+      <MyProperties state={state} viewerId={debtorId} dispatch={noop} />,
+    );
+    expect(html).toContain('>Sets<');
   });
 });
