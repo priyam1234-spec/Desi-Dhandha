@@ -16,6 +16,16 @@ import type { GameEvent, GameState, Player } from '../engine/types.ts';
 import { prefersReducedMotion } from '../ui/motion.ts';
 import { BOARD_UNITS, TOKEN_FOOTPRINT_RADIUS, rotatedSideTextLayout, sideFor, tileIdAtPoint, tileIndexToPosition, tileTextZoneRectWithStrips, tokenRadiusForCount, tokenSlotPosition } from './layout.ts';
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
+import {
+  DEFAULT_CAMERA_VIEW,
+  cameraPositionForView,
+  clampCameraView,
+  interpolateCameraView,
+  moveTargetBy,
+  screenDragTargetDelta,
+  zoomAboutBoardPoint,
+} from './cameraControl.ts';
+import type { BoardPoint, CameraViewState, CameraViewport } from './cameraControl.ts';
 import { TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines, tileLabelShortForm } from './tileLabels.ts';
 import { tileDisplayName } from '../utils/tileDisplayName.ts';
 import { groupColors, groupMarkers, tokens, withAlpha } from '../theme/tokens.ts';
@@ -776,20 +786,44 @@ function DemandRefresh({ state }: { state: GameState }) {
   return null;
 }
 
-function CameraRig({ cameraRef }: { cameraRef: { current: THREE.Camera | null } }) {
+/**
+ * Applies the camera-control view (target + zoom at the fixed 65°
+ * elevation) to the R3F camera every rendered frame. The view lives in a
+ * ref owned by Board3D; gestures/animation mutate it and invalidate, so
+ * `frameloop="demand"` still rests between frames. On resize the view is
+ * re-clamped against the new aspect (fit distance changed).
+ */
+function CameraRig({
+  cameraRef,
+  viewRef,
+  invalidateRef,
+}: {
+  cameraRef: { current: THREE.Camera | null };
+  viewRef: { current: CameraViewState };
+  invalidateRef: { current: () => void };
+}) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
     cameraRef.current = camera;
-    const aspect = size.width / Math.max(1, size.height);
+    invalidateRef.current = invalidate;
     const perspective = camera as THREE.PerspectiveCamera;
     perspective.fov = BOARD_CAMERA_FOV_DEG;
-    perspective.position.set(...cameraPositionForAspect(aspect));
-    perspective.lookAt(0, 0, 0);
     perspective.updateProjectionMatrix();
+  }, [camera, invalidate, cameraRef, invalidateRef]);
+  useEffect(() => {
+    const viewport: CameraViewport = { widthPx: Math.max(1, size.width), heightPx: Math.max(1, size.height) };
+    viewRef.current = clampCameraView(viewRef.current, viewport);
     invalidate();
-  }, [camera, size, invalidate, cameraRef]);
+  }, [size, invalidate, viewRef]);
+  useFrame(() => {
+    const perspective = camera as THREE.PerspectiveCamera;
+    const viewport: CameraViewport = { widthPx: Math.max(1, size.width), heightPx: Math.max(1, size.height) };
+    const view = viewRef.current;
+    perspective.position.set(...cameraPositionForView(view, viewport));
+    perspective.lookAt(view.targetX, 0, view.targetZ);
+  });
   return null;
 }
 
@@ -906,6 +940,19 @@ export default function Board3D({
   const cameraRef = useRef<THREE.Camera | null>(null);
   const raycasterRef = useRef(new THREE.Raycaster());
   const boardPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP_Y));
+  // ── Camera control (Phase 5): the view lives in a ref; gestures and
+  // animations mutate it and invalidate the demand-frameloop canvas.
+  // `zoomed` mirrors "zoom > 1" into React state only to switch the pick
+  // layer's touch-action (pan-y at fit view, none when zoomed in).
+  const viewRef = useRef<CameraViewState>({ ...DEFAULT_CAMERA_VIEW });
+  const invalidateRef = useRef<() => void>(() => {});
+  const [zoomed, setZoomed] = useState(false);
+  const animRef = useRef<{ from: CameraViewState; to: CameraViewState; start: number; raf: number } | null>(null);
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ distance: number; midX: number; midY: number } | null>(null);
+  const lastPanRef = useRef<{ x: number; y: number } | null>(null);
+  const draggingRef = useRef(false);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const suspendHoverRef = useRef(suspendHover);
@@ -915,7 +962,7 @@ export default function Board3D({
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
   const downRef = useRef<{ x: number; y: number; time: number; tileId: number | null; diceBusy: boolean } | null>(null);
 
-  const pickTile = (clientX: number, clientY: number): number | null => {
+  const pickBoardPoint = (clientX: number, clientY: number): BoardPoint | null => {
     const wrap = wrapRef.current;
     const camera = cameraRef.current;
     if (!wrap || !camera) return null;
@@ -928,8 +975,61 @@ export default function Board3D({
     raycasterRef.current.setFromCamera(ndc, camera);
     const point = new THREE.Vector3();
     if (!raycasterRef.current.ray.intersectPlane(boardPlaneRef.current, point)) return null;
-    return tileIdAtPoint(point.x, point.z);
+    return { x: point.x, z: point.z };
   };
+
+  const pickTile = (clientX: number, clientY: number): number | null => {
+    const point = pickBoardPoint(clientX, clientY);
+    return point ? tileIdAtPoint(point.x, point.z) : null;
+  };
+
+  const getCameraViewport = (): CameraViewport => {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    return {
+      widthPx: Math.max(1, rect?.width ?? 1),
+      heightPx: Math.max(1, rect?.height ?? 1),
+    };
+  };
+
+  const applyView = (next: CameraViewState) => {
+    const clamped = clampCameraView(next, getCameraViewport());
+    viewRef.current = clamped;
+    setZoomed(clamped.zoom > 1.001);
+    invalidateRef.current();
+  };
+
+  const cancelViewAnimation = () => {
+    if (animRef.current) {
+      cancelAnimationFrame(animRef.current.raf);
+      animRef.current = null;
+    }
+  };
+
+  /** Ease the camera to a view; snaps under reduced motion. */
+  const animateViewTo = (to: CameraViewState, durationMs = 380) => {
+    cancelViewAnimation();
+    const viewport = getCameraViewport();
+    const target = clampCameraView(to, viewport);
+    if (prefersReducedMotion() || durationMs <= 0 || document.hidden) {
+      applyView(target);
+      return;
+    }
+    const from = { ...viewRef.current };
+    const start = performance.now();
+    const tick = () => {
+      const t = Math.min(1, (performance.now() - start) / durationMs);
+      if (t >= 1) {
+        animRef.current = null;
+        applyView(target);
+        return;
+      }
+      applyView(interpolateCameraView(from, target, t));
+      animRef.current = { from, to: target, start, raf: requestAnimationFrame(tick) };
+    };
+    animRef.current = { from, to: target, start, raf: requestAnimationFrame(tick) };
+  };
+
+  const resetCameraView = () => animateViewTo({ ...DEFAULT_CAMERA_VIEW });
 
   const hideTip = () => {
     if (tipRef.current) tipRef.current.style.opacity = '0';
@@ -972,6 +1072,10 @@ export default function Board3D({
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
+      if (pointersRef.current.size > 0) {
+        hideTip();
+        return;
+      }
       if (e.target !== pickRef.current) {
         clearHover();
         return;
@@ -1020,10 +1124,63 @@ export default function Board3D({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hoverTileId]);
 
+  // ── Gestures on the pick layer ────────────────────────────────
+  // One finger/mouse drag pans (only meaningful zoomed in — the clamp pins
+  // the target at fit view), two fingers pinch-zoom about the moving
+  // midpoint, wheel zooms about the cursor, double-tap/click resets. A
+  // press that stays within TAP_MOVE_PX/TAP_TIME_MS is a tap and selects
+  // the tile (step 3 also focuses it); anything else is a camera gesture
+  // and must never select. dataset flags on the pick layer tell Dice3D's
+  // tap-to-skip listener about tile taps and camera gestures.
+  const TAP_MOVE_PX = 8;
+  const TAP_TIME_MS = 600;
+  const DOUBLE_TAP_MS = 320;
+  const DOUBLE_TAP_PX = 48;
+
+  const markCameraGesture = () => {
+    if (pickRef.current) pickRef.current.dataset.cameraGesture = '1';
+  };
+
+  const clearGestureFlagsSoon = () => {
+    window.setTimeout(() => {
+      if (pickRef.current && pointersRef.current.size === 0) {
+        pickRef.current.dataset.cameraGesture = '';
+        pickRef.current.dataset.tileHit = '';
+      }
+    }, 0);
+  };
+
   const onPickDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    cancelViewAnimation();
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture unsupported — window listeners still see the gesture */
+    }
     const tileId = pickTile(e.clientX, e.clientY);
     // Dice3D's tap-to-skip reads this: tile taps must not skip the throw.
-    if (pickRef.current) pickRef.current.dataset.tileHit = tileId !== null ? '1' : '';
+    if (pickRef.current) {
+      pickRef.current.dataset.tileHit = tileId !== null ? '1' : '';
+      if (pointersRef.current.size === 1) pickRef.current.dataset.cameraGesture = '';
+    }
+    if (pointersRef.current.size === 2) {
+      downRef.current = null;
+      draggingRef.current = true;
+      lastPanRef.current = null;
+      markCameraGesture();
+      const [a, b] = [...pointersRef.current.values()];
+      if (a && b) {
+        pinchRef.current = {
+          distance: Math.hypot(a.x - b.x, a.y - b.y),
+          midX: (a.x + b.x) / 2,
+          midY: (a.y + b.y) / 2,
+        };
+      }
+      return;
+    }
+    if (pointersRef.current.size > 2) return;
     downRef.current = {
       x: e.clientX,
       y: e.clientY,
@@ -1031,24 +1188,127 @@ export default function Board3D({
       tileId,
       diceBusy: diceQueueRef.current?.isBusy() ?? false,
     };
+    lastPanRef.current = { x: e.clientX, y: e.clientY };
+    draggingRef.current = false;
+  };
+
+  const onPickMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointersRef.current.size === 2 && pinchRef.current) {
+      const [a, b] = [...pointersRef.current.values()];
+      if (!a || !b) return;
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const prev = pinchRef.current;
+      if (prev.distance > 0 && distance > 0) {
+        const anchor =
+          pickBoardPoint(prev.midX, prev.midY) ?? { x: viewRef.current.targetX, z: viewRef.current.targetZ };
+        applyView(zoomAboutBoardPoint(viewRef.current, anchor, distance / prev.distance, getCameraViewport()));
+        markCameraGesture();
+        clearHover();
+      }
+      pinchRef.current = { distance, midX, midY };
+      return;
+    }
+    if (pointersRef.current.size !== 1) return;
+    const down = downRef.current;
+    if (!draggingRef.current && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > TAP_MOVE_PX) {
+      draggingRef.current = true;
+      markCameraGesture();
+      clearHover();
+    }
+    if (draggingRef.current && lastPanRef.current) {
+      const dx = e.clientX - lastPanRef.current.x;
+      const dy = e.clientY - lastPanRef.current.y;
+      if (dx !== 0 || dy !== 0) {
+        const viewport = getCameraViewport();
+        applyView(
+          moveTargetBy(viewRef.current, screenDragTargetDelta(dx, dy, viewRef.current, viewport), viewport),
+        );
+      }
+    }
+    lastPanRef.current = { x: e.clientX, y: e.clientY };
   };
 
   const onPickUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size === 1 && pinchRef.current) {
+      // Pinch released into a one-finger pan: continue panning, never tap.
+      pinchRef.current = null;
+      draggingRef.current = true;
+      markCameraGesture();
+      const [remaining] = [...pointersRef.current.values()];
+      lastPanRef.current = remaining ? { ...remaining } : null;
+      downRef.current = null;
+      return;
+    }
+    if (pointersRef.current.size > 0) return;
+    pinchRef.current = null;
+    lastPanRef.current = null;
+    const wasDragging = draggingRef.current;
+    draggingRef.current = false;
     const down = downRef.current;
     downRef.current = null;
-    if (!down || down.diceBusy || !onSelectRef.current) return;
+    clearGestureFlagsSoon();
+    if (!down || wasDragging || down.diceBusy) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-    if (moved > 12 || performance.now() - down.time > 600) return;
+    if (moved > TAP_MOVE_PX || performance.now() - down.time > TAP_TIME_MS) return;
+    const now = performance.now();
+    const lastTap = lastTapRef.current;
+    if (
+      lastTap &&
+      now - lastTap.time < DOUBLE_TAP_MS &&
+      Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < DOUBLE_TAP_PX
+    ) {
+      lastTapRef.current = null;
+      resetCameraView();
+      return;
+    }
+    lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
     const id = pickTile(e.clientX, e.clientY);
     if (id !== null && (down.tileId === null || id === down.tileId)) {
       clearHover();
-      onSelectRef.current(id);
+      onSelectRef.current?.(id);
     }
   };
 
-  const onPickCancel = () => {
-    downRef.current = null;
+  const onPickCancel = (e: ReactPointerEvent<HTMLDivElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size === 0) {
+      pinchRef.current = null;
+      draggingRef.current = false;
+      lastPanRef.current = null;
+      downRef.current = null;
+      clearGestureFlagsSoon();
+    }
   };
+
+  const onPickDoubleClick = () => {
+    resetCameraView();
+  };
+
+  // Wheel/trackpad zoom about the cursor (native non-passive listener so
+  // the page does not scroll/zoom away while interacting with the board).
+  // Handlers read only refs, so they are bound once.
+  useEffect(() => {
+    const el = pickRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      cancelViewAnimation();
+      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016));
+      const anchor =
+        pickBoardPoint(e.clientX, e.clientY) ?? { x: viewRef.current.targetX, z: viewRef.current.targetZ };
+      applyView(zoomAboutBoardPoint(viewRef.current, anchor, factor, getCameraViewport()));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => cancelViewAnimation, []);
 
   const hoverTile = hoverTileId !== null ? getTile(hoverTileId) : null;
   const hoverPs = hoverTile ? state.props[hoverTile.id] : null;
@@ -1081,7 +1341,7 @@ export default function Board3D({
           <ambientLight intensity={0.55} />
           <hemisphereLight args={['#fff2df', tokens.texture.felt, 0.35]} />
           <directionalLight position={[-6, 14, 7]} color="#ffd9a0" intensity={1.2} />
-          <CameraRig cameraRef={cameraRef} />
+          <CameraRig cameraRef={cameraRef} viewRef={viewRef} invalidateRef={invalidateRef} />
           <DemandRefresh state={state} />
           <group>
             <mesh position={[0, 0, 0]}>
@@ -1115,17 +1375,21 @@ export default function Board3D({
         </Canvas>
       </div>
       {/* Invisible picking layer: taps/clicks select tiles, mouse hover shows
-          the tooltip. touch-action pan-y keeps vertical page scroll working
-          (a scroll gesture cancels the tap via pointercancel). */}
+          the tooltip, drags/pinches/wheel drive the camera. touch-action is
+          pan-y at the fit view (vertical page scroll still works and cancels
+          the gesture via pointercancel) and none once zoomed in (the board
+          captures every move; two-finger pinch always zooms). */}
       <div
         ref={pickRef}
         data-board-pick="true"
         className="absolute inset-0"
-        style={{ touchAction: 'pan-y' }}
+        style={{ touchAction: zoomed ? 'none' : 'pan-y' }}
         onPointerDown={onPickDown}
+        onPointerMove={onPickMove}
         onPointerUp={onPickUp}
         onPointerCancel={onPickCancel}
         onPointerLeave={clearHover}
+        onDoubleClick={onPickDoubleClick}
       />
       {hoverTile && (
         <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: 30 }} role="tooltip">

@@ -219,21 +219,55 @@ export function Dice3D({ state, events, eventBatchId, queue }: Dice3DProps) {
     if (queue.isBusy()) invalidate();
   }, [state, events, eventBatchId, queue, override, handleStarted, applyResting, invalidate]);
 
-  // Tap anywhere while rolling finishes the throw at once — except taps that
-  // land on board tiles (the picking layer marks those via data-tile-hit, set
-  // in its own pointerdown handler, which runs before this window listener).
-  // (The canvas wrapper is pointer-events-none so the HUD keeps receiving
-  // taps; the mesh onPointerDown below covers direct dice taps if that ever
-  // changes.)
+  // Tap-to-skip, recognised on pointer-UP (not down) so camera drags and
+  // pinches on the board never skip the throw: a skip fires only for a
+  // single-pointer tap that stayed within 10px/600ms, did not land on a
+  // board tile, and was not part of a camera gesture (Board3D flags those
+  // via data-camera-gesture on the picking layer; its React pointerup
+  // handler runs before this window listener and clears the flags after).
+  // (The mesh onPointerDown below still skips instantly on a direct dice tap.)
   useEffect(() => {
+    const active = new Set<number>();
+    let multiPointer = false;
+    let down: { id: number; x: number; y: number; time: number } | null = null;
     const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      active.add(e.pointerId);
+      if (active.size > 1) {
+        multiPointer = true;
+        down = null;
+        return;
+      }
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY, time: performance.now() };
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      active.delete(e.pointerId);
+      const wasMulti = multiPointer;
+      if (active.size === 0) multiPointer = false;
+      if (!down || down.id !== e.pointerId) return;
+      const start = down;
+      down = null;
+      if (wasMulti) return;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return;
+      if (performance.now() - start.time > 600) return;
       const layer =
         e.target instanceof Element ? e.target.closest<HTMLElement>('[data-board-pick]') : null;
-      if (layer?.dataset.tileHit === '1') return;
+      if (layer?.dataset.tileHit === '1' || layer?.dataset.cameraGesture === '1') return;
       if (queue.isBusy()) skip();
     };
+    const onPointerCancel = (e: PointerEvent) => {
+      active.delete(e.pointerId);
+      if (active.size === 0) multiPointer = false;
+      if (down?.id === e.pointerId) down = null;
+    };
     window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+    };
   }, [queue, skip]);
 
   useEffect(() => {
