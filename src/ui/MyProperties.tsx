@@ -125,7 +125,7 @@ function ColorGroupSection({
   const groupInfo = COLOR_GROUPS[group];
   const totalInGroup = GROUP_SIZE[group] ?? tiles.length;
   const ownedCount = tiles.length;
-  const isMonopoly = ownedCount === totalInGroup && totalInGroup > 0;
+  const isFullSet = ownedCount === totalInGroup && totalInGroup > 0;
 
   const legal = getLegalActions(state, viewerId);
   const buildableId = tiles.find((id) => legal.some((a) => a.type === 'BUILD' && 'tileId' in a && a.tileId === id));
@@ -136,11 +136,11 @@ function ColorGroupSection({
         <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-white/50">
           <span className="inline-block h-2 w-2 rounded-full" style={{ background: groupColors[groupInfo.key] }} />
           {groupInfo.label}
-          <span className={isMonopoly ? 'text-emerald-300' : 'text-white/40'}>
+          <span className={isFullSet ? 'text-emerald-300' : 'text-white/40'}>
             ({ownedCount}/{totalInGroup})
           </span>
         </div>
-        {isMonopoly && buildableId !== undefined && (
+        {isFullSet && buildableId !== undefined && (
           <button
             className="chip bg-emerald-600/80 px-1.5 py-0.5 text-[10px] text-white transition active:scale-90"
             onClick={() => dispatch({ type: 'BUILD', playerId: viewerId, tileId: buildableId })}
