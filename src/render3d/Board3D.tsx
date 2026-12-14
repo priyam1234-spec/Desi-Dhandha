@@ -512,7 +512,12 @@ function createBoardTexture(
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  // Steep 65° camera: anisotropy 8 covers the grazing bottom edge texels;
+  // mipmaps (explicit here) keep minification shimmer-free at fit view.
   texture.anisotropy = 8;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return texture;
 }
@@ -894,7 +899,7 @@ export interface Board3DProps {
   events?: GameEvent[];
   /** Monotonically increasing batch id; each batch is processed at most once. */
   eventBatchId?: number;
-  /** Use a 1536px texture instead of 2048px (small screens). */
+  /** Narrow canvas (<520px): short label forms in the texture + decision-sheet camera reset. */
   smallScreen?: boolean;
   /** Draw short group markers ("Or", "Ye", ...) inside property bands. */
   showGroupLabels?: boolean;
@@ -940,7 +945,12 @@ export default function Board3D({
     () => boardSignature(state, showGroupLabels, smallScreen),
     [state, showGroupLabels, smallScreen],
   );
-  const size = smallScreen ? 1536 : 2048;
+  // One 2048px texture at every size since Phase 5: at the readability zoom
+  // ceiling (~3x on a 390px canvas, DPR 3) the screen samples ~241 device
+  // px per board unit; 1536px (128 texels/unit) magnified ~1.9x and looked
+  // soft, while 2048px (171 texels/unit, ~16MB) magnifies only ~1.4x. The
+  // `smallScreen` prop now only switches label wrapping + camera behaviour.
+  const size = 2048;
 
   const texture = useMemo(
     () => createBoardTexture(stateRef.current, size, showGroupLabels, smallScreen),
