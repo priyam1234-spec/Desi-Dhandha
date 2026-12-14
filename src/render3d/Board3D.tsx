@@ -22,7 +22,9 @@ import {
   clampCameraView,
   focusCameraViewForTile,
   interpolateCameraView,
+  maxZoomForViewport,
   moveTargetBy,
+  recenterCameraView,
   screenDragTargetDelta,
   zoomAboutBoardPoint,
 } from './cameraControl.ts';
@@ -1007,6 +1009,8 @@ export default function Board3D({
   const invalidateRef = useRef<() => void>(() => {});
   const [zoomed, setZoomed] = useState(false);
   const [focusedTileId, setFocusedTileId] = useState<number | null>(null);
+  const [followMode, setFollowMode] = useState(false);
+  const [atMaxZoom, setAtMaxZoom] = useState(false);
   const animRef = useRef<{ from: CameraViewState; to: CameraViewState; start: number; raf: number } | null>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ distance: number; midX: number; midY: number } | null>(null);
@@ -1052,9 +1056,11 @@ export default function Board3D({
   };
 
   const applyView = (next: CameraViewState) => {
-    const clamped = clampCameraView(next, getCameraViewport());
+    const viewport = getCameraViewport();
+    const clamped = clampCameraView(next, viewport);
     viewRef.current = clamped;
     setZoomed(clamped.zoom > 1.001);
+    setAtMaxZoom(clamped.zoom >= maxZoomForViewport(viewport) - 1e-9);
     invalidateRef.current();
   };
 
@@ -1091,6 +1097,7 @@ export default function Board3D({
 
   const resetCameraView = () => {
     setFocusedTileId(null);
+    setFollowMode(false);
     animateViewTo({ ...DEFAULT_CAMERA_VIEW });
   };
 
@@ -1112,6 +1119,28 @@ export default function Board3D({
     decisionOpenRef.current = open;
     if (open && !wasOpen && smallScreen) resetViewRef.current();
   }, [state, smallScreen]);
+
+  // Follow mode (default off): ease the camera to the current player's
+  // token whenever the state changes (move/turn change). Any manual pan,
+  // pinch or wheel gesture turns it back off and returns control to the
+  // user; reduced motion snaps instead of easing (in animateViewTo).
+  useEffect(() => {
+    if (!followMode) return;
+    const player = state.players[state.currentIdx];
+    if (!player || player.bankrupt) return;
+    const pos = tileIndexToPosition(player.position);
+    const viewport = getCameraViewport();
+    const target = recenterCameraView(viewRef.current, { x: pos.x, z: pos.z }, viewport);
+    const current = viewRef.current;
+    if (
+      Math.abs(target.targetX - current.targetX) < 0.01 &&
+      Math.abs(target.targetZ - current.targetZ) < 0.01
+    ) {
+      return;
+    }
+    animateViewTo(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, followMode]);
 
   const hideTip = () => {
     if (tipRef.current) tipRef.current.style.opacity = '0';
@@ -1250,6 +1279,7 @@ export default function Board3D({
     if (pointersRef.current.size === 2) {
       downRef.current = null;
       draggingRef.current = true;
+      setFollowMode(false);
       lastPanRef.current = null;
       markCameraGesture();
       const [a, b] = [...pointersRef.current.values()];
@@ -1298,6 +1328,7 @@ export default function Board3D({
     const down = downRef.current;
     if (!draggingRef.current && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > TAP_MOVE_PX) {
       draggingRef.current = true;
+      setFollowMode(false);
       markCameraGesture();
       clearHover();
     }
@@ -1384,6 +1415,7 @@ export default function Board3D({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       cancelViewAnimation();
+      setFollowMode(false);
       const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016));
       const anchor =
         pickBoardPoint(e.clientX, e.clientY) ?? { x: viewRef.current.targetX, z: viewRef.current.targetZ };
@@ -1399,6 +1431,15 @@ export default function Board3D({
   const hoverTile = hoverTileId !== null ? getTile(hoverTileId) : null;
   const hoverPs = hoverTile ? state.props[hoverTile.id] : null;
   const hoverOwner = hoverPs?.ownerId ? state.players.find((p) => p.id === hoverPs.ownerId) : null;
+
+  const zoomCameraByButton = (factor: number) => {
+    const view = viewRef.current;
+    animateViewTo(
+      zoomAboutBoardPoint(view, { x: view.targetX, z: view.targetZ }, factor, getCameraViewport()),
+    );
+  };
+  const cameraButtonClass =
+    'flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/55 text-lg font-bold leading-none text-white shadow backdrop-blur-sm transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-default disabled:opacity-40';
 
   return (
     <div ref={wrapRef} className="relative h-full w-full">
@@ -1478,6 +1519,56 @@ export default function Board3D({
         onPointerLeave={clearHover}
         onDoubleClick={onPickDoubleClick}
       />
+      {/* Camera controls: parked over the felt's right edge (right: 29%) so
+          they clear the centre panel/Dice3D (centre-far), the token lanes
+          (tile outer strips) and the parent ActionBar/HUD below the board. */}
+      <div
+        className="absolute top-[30%] z-40 flex flex-col gap-1.5"
+        style={{ right: '29%' }}
+        role="group"
+        aria-label="3D board camera controls"
+      >
+        <button
+          type="button"
+          className={cameraButtonClass}
+          aria-label="Zoom in"
+          title="Zoom in"
+          disabled={atMaxZoom}
+          onClick={() => zoomCameraByButton(1.35)}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className={cameraButtonClass}
+          aria-label="Zoom out"
+          title="Zoom out"
+          disabled={!zoomed}
+          onClick={() => zoomCameraByButton(1 / 1.35)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className={cameraButtonClass}
+          aria-label="Reset view"
+          title="Reset view"
+          disabled={!zoomed && !followMode}
+          onClick={resetCameraView}
+        >
+          ⟲
+        </button>
+        <button
+          type="button"
+          className={`${cameraButtonClass} ${followMode ? 'bg-amber-500/80 hover:bg-amber-500/90' : ''}`}
+          aria-label="Follow current player"
+          aria-pressed={followMode}
+          title="Follow current player"
+          onClick={() => setFollowMode((on) => !on)}
+        >
+          ◎
+        </button>
+      </div>
       {hoverTile && (
         <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: 30 }} role="tooltip">
           <div className="font-display text-[13px] font-bold leading-tight text-gold">{hoverTile.name}</div>
