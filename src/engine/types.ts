@@ -1,5 +1,5 @@
 import type { GameCard, SoundCueType } from '../data/boardData.ts';
-import { STARTING_CASH } from '../data/boardData.ts';
+import { STARTING_CASH, TURN_TIMER_VALUES_SEC } from '../data/boardData.ts';
 
 /** Injected randomness. The server owns the real one; tests use scripted/seeded ones. */
 export interface Rng {
@@ -75,6 +75,9 @@ function parseHouseRuleValue(key: HouseRuleKey, value: unknown): { ok: true; val
     case 'sellRefundPct':
       return isIntInRange(value, 0, 100) ? { ok: true, value } : { ok: false };
     case 'turnTimerSec':
+      return typeof value === 'number' && (TURN_TIMER_VALUES_SEC as readonly number[]).includes(value)
+        ? { ok: true, value }
+        : { ok: false };
     case 'auctionTimerSec':
       return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? { ok: true, value } : { ok: false };
     case 'startingCash':

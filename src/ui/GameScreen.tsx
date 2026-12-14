@@ -22,6 +22,8 @@ import { MyProperties } from './MyProperties.tsx';
 import { InviteButton } from './InviteButton.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
+import { TurnTimerCountdown } from './TurnTimerCountdown.tsx';
+import type { TurnTimerView } from './turnTimer.ts';
 import { isWebGLAvailable } from '../render3d/webgl.ts';
 
 const Board3D = lazy(() => import('../render3d/Board3D.tsx'));
@@ -186,6 +188,9 @@ export function GameScreen({
   spectator = false,
   spectatorCount = 0,
   banner,
+  turnTimer = null,
+  botCover = false,
+  onReclaimSeat,
 }: {
   state: GameState;
   feed: FeedEntry[];
@@ -218,6 +223,12 @@ export function GameScreen({
   spectatorCount?: number;
   /** Shown under the header (connection / away notices). */
   banner?: ReactNode;
+  /** AFK turn-timer view from the latest online snapshot (online only). */
+  turnTimer?: TurnTimerView | null;
+  /** True while the server has a bot covering this viewer's seat (AFK conversion or disconnect). */
+  botCover?: boolean;
+  /** Reclaim the seat from bot cover (online only). */
+  onReclaimSeat?: () => void;
 }) {
   const [heatmap, setHeatmap] = useState(false);
   const [listView, setListView] = useState(false);
@@ -251,6 +262,17 @@ export function GameScreen({
     trackEvent('view_mode_changed', { mode: '2d' });
   }, []);
   const [muted, setMutedState] = useState(isMuted());
+  const [afkToastDismissed, setAfkToastDismissed] = useState(false);
+  const prevBotCoverRef = useRef(false);
+  useEffect(() => {
+    if (!botCover) {
+      prevBotCoverRef.current = false;
+      setAfkToastDismissed(false);
+      return;
+    }
+    if (!prevBotCoverRef.current) setAfkToastDismissed(false); // a fresh conversion episode re-shows the toast
+    prevBotCoverRef.current = true;
+  }, [botCover]);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const [opponentId, setOpponentId] = useState<PlayerId | null>(null);
   const [activeCard, setActiveCard] = useState<FeedEntry | null>(null);
@@ -589,6 +611,7 @@ export function GameScreen({
                   dispatch={dispatchOnce}
                   thinking={thinking}
                   locked={locked}
+                  turnTimer={turnTimer}
                 />
               )}
               {!spectator && state.tradeOffer && (
@@ -608,6 +631,7 @@ export function GameScreen({
                     dispatch={dispatchOnce}
                     thinking={thinking}
                     locked={locked}
+                    turnTimer={turnTimer}
                   />
                 )}
               </div>
@@ -703,6 +727,32 @@ export function GameScreen({
 
       {banner}
 
+      {botCover && !afkToastDismissed && !spectator ? (
+        <div
+          role="alert"
+          className="relative z-20 flex flex-wrap items-center justify-center gap-2 bg-amber-600/90 px-3 py-1.5 text-center text-xs font-semibold text-white"
+        >
+          <span>⏱ AFK timer: a bot is now playing your seat.</span>
+          {onReclaimSeat ? (
+            <button
+              type="button"
+              className="rounded-full bg-white/20 px-2.5 py-0.5 font-bold hover:bg-white/30"
+              onClick={onReclaimSeat}
+            >
+              Take your seat back
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Dismiss AFK bot-cover notice"
+            className="shrink-0 rounded px-1"
+            onClick={() => setAfkToastDismissed(true)}
+          >
+            ✕
+          </button>
+        </div>
+      ) : null}
+
       {viewNotice ? (
         <div
           role="status"
@@ -777,7 +827,7 @@ export function GameScreen({
         {/* RIGHT: Players + Activity/Chat */}
         <aside className="order-3 flex min-h-[300px] flex-col gap-3 lg:order-3 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
           <div className="shrink-0">
-            <PlayerPanel state={state} viewerId={viewerId} onOpen={setOpponentId} />
+            <PlayerPanel state={state} viewerId={viewerId} onOpen={setOpponentId} turnTimer={turnTimer} />
           </div>
           {chatEnabled ? (
             <div className="panel flex min-h-0 flex-1 flex-col p-2">
@@ -843,6 +893,7 @@ export function GameScreen({
           className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/70 p-4"
         >
           <div className="animate-modal-in m-auto flex max-h-full w-full max-w-xs flex-col gap-2 overflow-y-auto">
+            <TurnTimerCountdown view={turnTimer} playerId={viewerId} totalSec={state.houseRules.turnTimerSec} tickSound />
             <div className="buy-deed-modal">
               <BuyDeedCard tileId={buyPhase.tileId} state={state} viewerId={viewerId} />
             </div>
@@ -887,10 +938,11 @@ export function GameScreen({
                 <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} />
               )}
               {decisionKind === 'debt' && (
-                <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} embedded />
+                <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} embedded turnTimer={turnTimer} />
               )}
               {decisionKind === 'trade' && state.tradeOffer && (
                 <div className="flex min-h-0 flex-1 flex-col p-3">
+                  <TurnTimerCountdown view={turnTimer} playerId={viewerId} totalSec={state.houseRules.turnTimerSec} tickSound />
                   <TradeOfferPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} />
                 </div>
               )}

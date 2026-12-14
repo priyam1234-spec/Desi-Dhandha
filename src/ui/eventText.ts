@@ -10,6 +10,8 @@ export interface FeedEntry {
   card?: { deck: DeckName; title: string; text: string };
   /** Sound to play when this entry appears. */
   sound?: SoundName;
+  /** True when the turn timer auto-played the action behind this entry. */
+  autoPlayed?: boolean;
   /** Set on turn-start entries so the UI can ping only the right player. */
   playerId?: string;
 }

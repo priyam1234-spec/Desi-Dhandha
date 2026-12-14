@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { AUCTION_BID_STEP, AUCTION_MIN_INCREMENT, JAIL_BAIL, formatMoney, getTile } from '../data/boardData.ts';
 import type { OwnableTile } from '../data/boardData.ts';
 import { getLegalActions } from '../engine/legal.ts';
@@ -7,6 +8,8 @@ import { BuyDeedCard } from './BuyDeedCard.tsx';
 import { tileColor } from './DeedPreview.tsx';
 import { bidDisabledReason, bidPlusAmount, minimumNextBid, syncBidAmount } from './auctionBid.ts';
 import { MyProperties } from './MyProperties.tsx';
+import { TurnTimerCountdown } from './TurnTimerCountdown.tsx';
+import type { TurnTimerView } from './turnTimer.ts';
 
 /**
  * Thin auction-timer progress bar (rooms only). The deadline itself is
@@ -255,6 +258,7 @@ export function DebtPanel({
   dispatch,
   locked = false,
   embedded = false,
+  turnTimer = null,
 }: {
   state: GameState;
   viewerId: PlayerId;
@@ -268,6 +272,8 @@ export function DebtPanel({
    * debt unpayable. On desktop the wrapped HUD already shows them.
    */
   embedded?: boolean;
+  /** AFK turn-timer view (online only); rendered for the debtor. */
+  turnTimer?: TurnTimerView | null;
 }) {
   const debtor = state.players.find((p) => p.id === state.debtQueue[0]?.debtorId);
   if (!debtor) return null;
@@ -275,6 +281,7 @@ export function DebtPanel({
   const total = state.debtQueue[0].payments.reduce((n, p) => n + p.amount, 0);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
+      <TurnTimerCountdown view={turnTimer} playerId={debtor.id} totalSec={state.houseRules.turnTimerSec} />
       <div className="font-bold text-red-300">
         {debtor.name} must raise {formatMoney(total)}
       </div>
@@ -310,6 +317,7 @@ export function ActionBar({
   allowAll,
   dispatch,
   locked = false,
+  turnTimer = null,
 }: {
   state: GameState;
   viewerId: PlayerId;
@@ -317,6 +325,8 @@ export function ActionBar({
   dispatch: (a: Action) => void;
   thinking: boolean;
   locked?: boolean;
+  /** AFK turn-timer view (online only); countdown shows for whoever must act. */
+  turnTimer?: TurnTimerView | null;
 }) {
   const ph = state.phase;
   const current = state.players[state.currentIdx];
@@ -347,13 +357,28 @@ export function ActionBar({
   }
 
   if (ph.kind === 'DEBT') {
-    return <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} locked={locked} />;
+    return (
+      <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} locked={locked} turnTimer={turnTimer} />
+    );
   }
+
+  // Countdown sits above the buttons: for the current player, the debtor
+  // (handled above), or a trade recipient who must respond. The viewer's own
+  // instance owns the 5s tick sound.
+  const timerBar = (
+    <TurnTimerCountdown view={turnTimer} playerId={viewerId} totalSec={state.houseRules.turnTimerSec} tickSound />
+  );
+  const wrap = (node: ReactNode) => (
+    <div className="flex w-full flex-col items-center gap-1">
+      {timerBar}
+      {node}
+    </div>
+  );
 
   if (ph.kind === 'AWAIT_BUY') {
     const tile = getTile(ph.tileId) as OwnableTile;
-    if (!canAct) return <div className={row} />;
-    return (
+    if (!canAct) return wrap(<div className={row} />);
+    return wrap(
       <div className="flex w-full flex-col items-center gap-2">
         <div className={row}>
           <button
@@ -369,13 +394,13 @@ export function ActionBar({
           </button>
         </div>
         <BuyDeedCard tileId={ph.tileId} state={state} viewerId={viewerId} />
-      </div>
+      </div>,
     );
   }
 
   if (ph.kind === 'AWAIT_ROLL') {
-    if (!canAct) return <div className={row} />;
-    return (
+    if (!canAct) return wrap(<div className={row} />);
+    return wrap(
       <div className={row}>
         <button
           className={primary}
@@ -395,13 +420,13 @@ export function ActionBar({
             Use jail card
           </button>
         )}
-      </div>
+      </div>,
     );
   }
 
   if (ph.kind === 'AWAIT_END') {
-    if (!canAct) return <div className={row} />;
-    return (
+    if (!canAct) return wrap(<div className={row} />);
+    return wrap(
       <div className={row}>
         <button
           className={primary}
@@ -411,9 +436,9 @@ export function ActionBar({
           End turn ➡️
           {hint}
         </button>
-      </div>
+      </div>,
     );
   }
 
-  return <div className={row} />;
+  return wrap(<div className={row} />);
 }

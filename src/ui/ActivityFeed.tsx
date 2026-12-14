@@ -70,6 +70,11 @@ export function ActivityFeed({ feed, state, bare = false }: { feed: FeedEntry[];
                   {group.entries.map((entry) => (
                     <div key={entry.id} className={`${TONE[entry.tone]} ${entry.tone === 'bad' ? 'font-semibold' : ''}`}>
                       {entry.text}
+                      {entry.autoPlayed ? (
+                        <span className="ml-1.5 rounded-full border border-amber-300/40 bg-amber-500/20 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-amber-200">
+                          ⏱ Auto-played
+                        </span>
+                      ) : null}
                     </div>
                   ))}
                 </div>

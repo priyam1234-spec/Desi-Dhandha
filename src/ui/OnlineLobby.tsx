@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { DESI_TOKENS, formatMoney } from '../data/boardData.ts';
+import { DESI_TOKENS, TURN_TIMER_VALUES_SEC, formatMoney } from '../data/boardData.ts';
 import { colorName } from '../data/colorNames.ts';
 import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
@@ -608,6 +608,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
     lobby.houseRules.sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
     lobby.houseRules.startingCash !== DEFAULT_HOUSE_RULES.startingCash,
     lobby.houseRules.tradingAnytime !== DEFAULT_HOUSE_RULES.tradingAnytime,
+    lobby.houseRules.turnTimerSec !== DEFAULT_HOUSE_RULES.turnTimerSec,
   ].filter(Boolean).length;
   const rulesSummary =
     changedRules === 0 ? 'Standard table rules' : `${changedRules} custom rule${changedRules === 1 ? '' : 's'}`;
@@ -928,6 +929,19 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                     onChange={(checked) => void online.setRules({ tradingAnytime: checked })}
                     disabled={!connected}
                   />
+                  <RuleSelect
+                    label="Turn timer"
+                    description="Online only: auto-play a player who takes longer than this. Two auto-plays in a row hand the seat to a bot until the player reclaims it."
+                    value={lobby.houseRules.turnTimerSec}
+                    onChange={(value) => void online.setRules({ turnTimerSec: Number(value) })}
+                    disabled={!connected}
+                  >
+                    {TURN_TIMER_VALUES_SEC.map((sec) => (
+                      <option key={sec} value={sec}>
+                        {sec === 0 ? 'Off' : `${sec}s`}
+                      </option>
+                    ))}
+                  </RuleSelect>
                 </div>
               ) : (
                 <div>
@@ -948,6 +962,10 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                       { label: 'Sell refund', value: `${lobby.houseRules.sellRefundPct}%` },
                       { label: 'Starting cash', value: formatMoney(lobby.houseRules.startingCash) },
                       { label: 'Trading any time', value: lobby.houseRules.tradingAnytime ? 'On' : 'Off' },
+                      {
+                        label: 'Turn timer',
+                        value: lobby.houseRules.turnTimerSec === 0 ? 'Off' : `${lobby.houseRules.turnTimerSec}s`,
+                      },
                     ].map((item) => (
                       <div
                         key={item.label}
