@@ -26,7 +26,11 @@ export function DeedPreview({ tileId, state, onClose }: { tileId: number; state:
           <div className="font-bold leading-tight">{tile.name}</div>
         </div>
         {onClose && (
-          <button className="text-white/50 hover:text-white" onClick={onClose} aria-label="Close deed">
+          <button
+            className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-white/50 hover:text-white"
+            onClick={onClose}
+            aria-label="Close deed"
+          >
             ✕
           </button>
         )}

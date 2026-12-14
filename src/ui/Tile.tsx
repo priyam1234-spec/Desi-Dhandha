@@ -4,6 +4,7 @@ import type { BoardTile } from '../data/boardData.ts';
 import type { GameState } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
 import { groupMarkers, tokens } from '../theme/tokens.ts';
+import { tileDisplayName } from '../utils/tileDisplayName.ts';
 
 const ICONS: Record<string, string> = {
   go: '➡️',
@@ -19,27 +20,8 @@ const ICONS: Record<string, string> = {
   luxury: '💎',
 };
 
-// UI-only display names (board data is untouched).
-// \u00AD is a "soft hyphen": the hyphen only appears if the name actually has to wrap.
-const SHORT_NAMES: Record<number, string> = {
-  1: 'Vado\u00ADdara',
-  9: 'Guwa\u00ADhati',
-  2: 'Comm. Chest',
-  17: 'Comm. Chest',
-  33: 'Comm. Chest',
-  3: 'Bhubanesh\u00ADwar',
-  23: 'Chandi\u00ADgarh',
-  27: 'Hyder\u00ADabad',
-  29: 'Ahmeda\u00ADbad',
-  34: 'Benga\u00ADluru',
-  5: 'Chennai Central',
-  15: 'Howrah Jn',
-  25: 'Delhi Stn',
-  35: 'CST Mumbai',
-  12: 'Electric Co.',
-  31: 'Kol\u00ADkata',
-  39: 'Mum\u00ADbai',
-};
+// Tile display names come from tileDisplayName (shared with the 3D board),
+// keyed by tile id — never re-declare short names here.
 
 const CORNER_LABEL: Record<number, string[]> = {
   0: ['GO'],
@@ -83,7 +65,7 @@ function tipPosition(id: number): string {
   return 'right-full top-1/2 -translate-y-1/2 mr-1';
 }
 
-function TipBody({ tile }: { tile: BoardTile }) {
+export function TipBody({ tile }: { tile: BoardTile }) {
   if (tile.type === 'PROPERTY') {
     return (
       <>
@@ -166,7 +148,7 @@ export function Tile({
   const side = sideOf(tileId);
   const sideways = side === 'left' || side === 'right';
   const isCorner = side === 'corner';
-  const label = SHORT_NAMES[tileId] ?? tile.name;
+  const label = tileDisplayName(tileId);
 
   const bg = heatmap && owner ? `${owner.color}55` : tokens.tile.base;
   const textColor = tokens.tile.text;

@@ -6,21 +6,24 @@
  * no CDN fonts). Player tokens are pawn-style pieces positioned from
  * state (with a fake ground shadow). Loaded lazily via React.lazy so the 2D bundle stays small.
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { BOARD_TILES, formatMoney } from '../data/boardData.ts';
+import { BOARD_TILES, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
 import type { GameEvent, GameState, Player } from '../engine/types.ts';
 import { prefersReducedMotion } from '../ui/motion.ts';
-import { BOARD_UNITS, sideFor, tileIndexToPosition } from './layout.ts';
+import { BOARD_UNITS, sideFor, tileIdAtPoint, tileIndexToPosition } from './layout.ts';
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
 import { tileLabelLines } from './tileLabels.ts';
+import { tileDisplayName } from '../utils/tileDisplayName.ts';
 import { groupColors, groupMarkers, tokens, withAlpha } from '../theme/tokens.ts';
 import { TokenTracker } from './tokenAnimation.ts';
 import type { TokenRenderState } from './tokenAnimation.ts';
 import { DiceQueue, initialDiceValues, parseDiceOverride } from './diceAnimation.ts';
 import { Dice3D } from './Dice3D.tsx';
+import { TipBody } from '../ui/Tile.tsx';
 
 const ICON_GLYPH: Record<TileIcon, string> = {
   go: '★',
@@ -242,7 +245,7 @@ function createBoardTexture(state: GameState, size: number, showGroupLabels = fa
     const bodyW = localW - (isSideStrip && !isCorner ? bandT + buildT : 0);
     const maxTextW = bodyW * 0.88;
 
-    const lines = tileLabelLines(tile.name);
+    const lines = tileLabelLines(tileDisplayName(tile.id));
     const minDim = Math.min(localW, localH);
     let nameFontPx = minDim * (lines.length > 1 ? 0.23 : 0.24);
     for (const line of lines) nameFontPx = Math.min(nameFontPx, fitFont(ctx, line, maxTextW, nameFontPx));
@@ -624,11 +627,12 @@ function DemandRefresh({ signature }: { signature: string }) {
   return null;
 }
 
-function CameraRig() {
+function CameraRig({ cameraRef }: { cameraRef: { current: THREE.Camera | null } }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
+    cameraRef.current = camera;
     const aspect = size.width / Math.max(1, size.height);
     const perspective = camera as THREE.PerspectiveCamera;
     perspective.fov = BOARD_CAMERA_FOV_DEG;
@@ -636,7 +640,7 @@ function CameraRig() {
     perspective.lookAt(0, 0, 0);
     perspective.updateProjectionMatrix();
     invalidate();
-  }, [camera, size, invalidate]);
+  }, [camera, size, invalidate, cameraRef]);
   return null;
 }
 
@@ -652,6 +656,10 @@ export interface Board3DProps {
   showGroupLabels?: boolean;
   /** Called when the WebGL context is lost so the parent can fall back to 2D. */
   onContextLost?: () => void;
+  /** Called with a tile id when the user taps/clicks that tile in 3D (same handler as 2D). */
+  onSelect?: (tileId: number) => void;
+  /** While true (e.g. a deed/modal is open), the desktop hover tooltip stays hidden. */
+  suspendHover?: boolean;
 }
 
 export default function Board3D({
@@ -661,6 +669,8 @@ export default function Board3D({
   smallScreen = false,
   showGroupLabels = false,
   onContextLost,
+  onSelect,
+  suspendHover = false,
 }: Board3DProps) {
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -732,58 +742,247 @@ export default function Board3D({
     };
   }, []);
 
+  // ── Tile picking + hover tooltip ──────────────────────────────
+  // The canvas stays pointer-events-none; an invisible DOM layer above it
+  // (below the parent HUD overlay) raycasts pointer positions onto the board
+  // plane. Hover updates are pointer-event driven only: position/visibility
+  // are written straight to the tooltip DOM node, and React state changes
+  // only when the hovered tile changes.
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const pickRef = useRef<HTMLDivElement | null>(null);
+  const tipRef = useRef<HTMLDivElement | null>(null);
+  const cameraRef = useRef<THREE.Camera | null>(null);
+  const raycasterRef = useRef(new THREE.Raycaster());
+  const boardPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP_Y));
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const suspendHoverRef = useRef(suspendHover);
+  suspendHoverRef.current = suspendHover;
+  const [hoverTileId, setHoverTileId] = useState<number | null>(null);
+  const hoverTileIdRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const downRef = useRef<{ x: number; y: number; time: number; tileId: number | null; diceBusy: boolean } | null>(null);
+
+  const pickTile = (clientX: number, clientY: number): number | null => {
+    const wrap = wrapRef.current;
+    const camera = cameraRef.current;
+    if (!wrap || !camera) return null;
+    const rect = wrap.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -(((clientY - rect.top) / rect.height) * 2 - 1),
+    );
+    raycasterRef.current.setFromCamera(ndc, camera);
+    const point = new THREE.Vector3();
+    if (!raycasterRef.current.ray.intersectPlane(boardPlaneRef.current, point)) return null;
+    return tileIdAtPoint(point.x, point.z);
+  };
+
+  const hideTip = () => {
+    if (tipRef.current) tipRef.current.style.opacity = '0';
+  };
+
+  const clearHover = () => {
+    hideTip();
+    if (hoverTileIdRef.current !== null) {
+      hoverTileIdRef.current = null;
+      setHoverTileId(null);
+    }
+    if (pickRef.current) pickRef.current.style.cursor = 'default';
+  };
+
+  const hoverBlocked = () =>
+    suspendHoverRef.current ||
+    stateRef.current.phase.kind === 'AWAIT_BUY' ||
+    (diceQueueRef.current?.isBusy() ?? false) ||
+    document.hidden;
+
+  const moveTip = (clientX: number, clientY: number) => {
+    const tip = tipRef.current;
+    const wrap = wrapRef.current;
+    if (!tip || !wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const tw = tip.offsetWidth || 220;
+    const th = tip.offsetHeight || 170;
+    const left = x + tw + 16 <= rect.width ? x + 14 : Math.max(4, x - tw - 14);
+    const top = y + th + 16 <= rect.height ? y + 14 : Math.max(4, y - th - 14);
+    tip.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    tip.style.opacity = '1';
+  };
+
+  // Desktop hover: a single window pointermove listener (so moving onto the
+  // parent HUD overlay — e.g. over the Buy/Pass buttons — hides the tooltip
+  // instead of leaving it stale). Mouse only; touch never shows it.
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+      if (e.target !== pickRef.current) {
+        clearHover();
+        return;
+      }
+      if (hoverBlocked()) {
+        hideTip();
+        return;
+      }
+      const id = pickTile(e.clientX, e.clientY);
+      if (id === null) {
+        clearHover();
+        return;
+      }
+      if (pickRef.current) pickRef.current.style.cursor = 'pointer';
+      if (id !== hoverTileIdRef.current) {
+        hoverTileIdRef.current = id;
+        setHoverTileId(id);
+      }
+      moveTip(e.clientX, e.clientY);
+    };
+    const onDown = () => hideTip();
+    const onVisibility = () => {
+      if (document.hidden) clearHover();
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerdown', onDown);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+    // Event-driven handlers read only refs/stable setters (see refs above).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // After a hover-tile change re-renders the tooltip content, re-place it at
+  // the last pointer position (the ref was fresh/empty during pointermove).
+  useEffect(() => {
+    if (hoverTileId === null || hoverBlocked()) {
+      hideTip();
+      return;
+    }
+    const last = lastPointerRef.current;
+    if (last) moveTip(last.x, last.y);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hoverTileId]);
+
+  const onPickDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    downRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      time: performance.now(),
+      tileId: pickTile(e.clientX, e.clientY),
+      diceBusy: diceQueueRef.current?.isBusy() ?? false,
+    };
+  };
+
+  const onPickUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const down = downRef.current;
+    downRef.current = null;
+    if (!down || down.diceBusy || !onSelectRef.current) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    if (moved > 12 || performance.now() - down.time > 600) return;
+    const id = pickTile(e.clientX, e.clientY);
+    if (id !== null && (down.tileId === null || id === down.tileId)) {
+      clearHover();
+      onSelectRef.current(id);
+    }
+  };
+
+  const onPickCancel = () => {
+    downRef.current = null;
+  };
+
+  const hoverTile = hoverTileId !== null ? getTile(hoverTileId) : null;
+  const hoverPs = hoverTile ? state.props[hoverTile.id] : null;
+  const hoverOwner = hoverPs?.ownerId ? state.players.find((p) => p.id === hoverPs.ownerId) : null;
+
   return (
-    <Canvas
-      frameloop="demand"
-      dpr={[1, 2]}
-      shadows={false}
-      camera={{ position: cameraPositionForAspect(1), fov: BOARD_CAMERA_FOV_DEG, near: 0.5, far: 120 }}
-      onCreated={(s) => {
-        s.camera.lookAt(0, 0, 0);
-        s.gl.domElement.addEventListener(
-          'webglcontextlost',
-          (e) => {
-            e.preventDefault();
+    <div ref={wrapRef} className="relative h-full w-full">
+      <div className="pointer-events-none absolute inset-0">
+        <Canvas
+          frameloop="demand"
+          dpr={[1, 2]}
+          shadows={false}
+          camera={{ position: cameraPositionForAspect(1), fov: BOARD_CAMERA_FOV_DEG, near: 0.5, far: 120 }}
+          onCreated={(s) => {
+            s.camera.lookAt(0, 0, 0);
+            s.gl.domElement.addEventListener(
+              'webglcontextlost',
+              (e) => {
+                e.preventDefault();
+                if (!disposedRef.current) onContextLost?.();
+              },
+              { once: true },
+            );
+          }}
+          onError={() => {
             if (!disposedRef.current) onContextLost?.();
-          },
-          { once: true },
-        );
-      }}
-      onError={() => {
-        if (!disposedRef.current) onContextLost?.();
-      }}
-      style={{ width: '100%', height: '100%' }}
-    >
-      <ambientLight intensity={0.55} />
-      <hemisphereLight args={['#fff2df', tokens.texture.felt, 0.35]} />
-      <directionalLight position={[-6, 14, 7]} color="#ffd9a0" intensity={1.2} />
-      <CameraRig />
-      <DemandRefresh signature={signature} />
-      <group>
-        <mesh position={[0, 0, 0]}>
-          <boxGeometry args={[BOARD_UNITS + 0.5, 0.35, BOARD_UNITS + 0.5]} />
-          <meshStandardMaterial color={tokens.texture.slab} roughness={0.85} metalness={0} />
-        </mesh>
-        {BOARD_TILES.map((tile) => {
-          const p = tileIndexToPosition(tile.id);
-          const geometry =
-            p.width >= 1.5 && p.depth >= 1.5 ? tileBoxes.geoCorner : p.width > p.depth ? tileBoxes.geoWide : tileBoxes.geoTall;
-          return (
-            <mesh
-              key={tile.id}
-              geometry={geometry}
-              material={tileBoxes.materials.get(tile.type) ?? tileBoxes.fallback}
-              position={[p.x, TILE_BOX_CENTER_Y, p.z]}
-            />
-          );
-        })}
-        <mesh rotation-x={-Math.PI / 2} position={[0, BOARD_TOP_Y, 0]}>
-          <planeGeometry args={[BOARD_UNITS, BOARD_UNITS]} />
-          <meshStandardMaterial map={texture} roughness={0.9} metalness={0} />
-        </mesh>
-      </group>
-      <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} />
-      <Dice3D state={state} events={events} eventBatchId={eventBatchId} queue={diceQueueRef.current} />
-    </Canvas>
+          }}
+          style={{ width: '100%', height: '100%' }}
+        >
+          <ambientLight intensity={0.55} />
+          <hemisphereLight args={['#fff2df', tokens.texture.felt, 0.35]} />
+          <directionalLight position={[-6, 14, 7]} color="#ffd9a0" intensity={1.2} />
+          <CameraRig cameraRef={cameraRef} />
+          <DemandRefresh signature={signature} />
+          <group>
+            <mesh position={[0, 0, 0]}>
+              <boxGeometry args={[BOARD_UNITS + 0.5, 0.35, BOARD_UNITS + 0.5]} />
+              <meshStandardMaterial color={tokens.texture.slab} roughness={0.85} metalness={0} />
+            </mesh>
+            {BOARD_TILES.map((tile) => {
+              const p = tileIndexToPosition(tile.id);
+              const geometry =
+                p.width >= 1.5 && p.depth >= 1.5
+                  ? tileBoxes.geoCorner
+                  : p.width > p.depth
+                    ? tileBoxes.geoWide
+                    : tileBoxes.geoTall;
+              return (
+                <mesh
+                  key={tile.id}
+                  geometry={geometry}
+                  material={tileBoxes.materials.get(tile.type) ?? tileBoxes.fallback}
+                  position={[p.x, TILE_BOX_CENTER_Y, p.z]}
+                />
+              );
+            })}
+            <mesh rotation-x={-Math.PI / 2} position={[0, BOARD_TOP_Y, 0]}>
+              <planeGeometry args={[BOARD_UNITS, BOARD_UNITS]} />
+              <meshStandardMaterial map={texture} roughness={0.9} metalness={0} />
+            </mesh>
+          </group>
+          <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} />
+          <Dice3D state={state} events={events} eventBatchId={eventBatchId} queue={diceQueueRef.current} />
+        </Canvas>
+      </div>
+      {/* Invisible picking layer: taps/clicks select tiles, mouse hover shows
+          the tooltip. touch-action pan-y keeps vertical page scroll working
+          (a scroll gesture cancels the tap via pointercancel). */}
+      <div
+        ref={pickRef}
+        className="absolute inset-0"
+        style={{ touchAction: 'pan-y' }}
+        onPointerDown={onPickDown}
+        onPointerUp={onPickUp}
+        onPointerCancel={onPickCancel}
+        onPointerLeave={clearHover}
+      />
+      {hoverTile && (
+        <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: 30 }} role="tooltip">
+          <div className="font-display text-[13px] font-bold leading-tight text-gold">{hoverTile.name}</div>
+          <TipBody tile={hoverTile} />
+          {isOwnable(hoverTile) && (
+            <div className="mt-1 border-t border-white/10 pt-1 text-white/80">
+              {hoverOwner ? `Owner: ${hoverOwner.name}` : 'Unowned'}
+              {hoverPs?.mortgaged ? ' · Mortgaged' : ''}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

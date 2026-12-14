@@ -513,7 +513,9 @@ export function GameScreen({
             {turnText}
           </div>
 
-          {use3D ? (
+          {/* During the buy decision the deed card needs the centre height;
+              the dice have already been rolled, so the slot collapses. */}
+          {buyPhase ? null : use3D ? (
             // 3D dice live in the centre of the 3D board; keep the slot's
             // space so the centre panel layout does not jump between modes.
             <div className="dice-slot" aria-hidden="true" />
@@ -655,9 +657,10 @@ export function GameScreen({
               className="relative mx-auto"
               style={{ width: 'min(100%, calc(100dvh - 130px))', aspectRatio: '1 / 1' }}
             >
-              {/* Canvas is display-only (pointer-events-none) behind the HUD/centre
-                  overlay, so taps, buttons and scrolling keep working. */}
-              <div className="pointer-events-none absolute inset-0">
+              {/* The canvas itself is pointer-events-none inside Board3D; its
+                  picking layer receives taps/hover, and this HUD overlay
+                  above it keeps buttons, taps and scrolling working. */}
+              <div className="absolute inset-0">
                 <Board3DErrorBoundary onError={handleContextLost}>
                   <Suspense
                     fallback={<div className="flex h-full items-center justify-center text-sm text-white/70">Loading 3D board…</div>}
@@ -669,6 +672,8 @@ export function GameScreen({
                       smallScreen={boardWidth > 0 && boardWidth < 520}
                       showGroupLabels={groupLabels}
                       onContextLost={handleContextLost}
+                      onSelect={setSelectedTileId}
+                      suspendHover={selectedTileId !== null || activeCard !== null}
                     />
                   </Suspense>
                 </Board3DErrorBoundary>
@@ -761,9 +766,9 @@ export function GameScreen({
           role="dialog"
           aria-modal="true"
           aria-label={`Buy ${getTile(buyPhase.tileId).name}`}
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/70 p-4"
         >
-          <div className="animate-modal-in flex w-full max-w-xs flex-col gap-2">
+          <div className="animate-modal-in m-auto flex max-h-full w-full max-w-xs flex-col gap-2 overflow-y-auto">
             <div className="buy-deed-modal">
               <BuyDeedCard tileId={buyPhase.tileId} state={state} viewerId={viewerId} />
             </div>
@@ -790,8 +795,12 @@ export function GameScreen({
       )}
 
       {selectedTileId !== null && selectedTile && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setSelectedTileId(null)}>
-          <div key={selectedTileId} className="animate-modal-in" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex overflow-y-auto bg-black/60 p-4" onClick={() => setSelectedTileId(null)}>
+          <div
+            key={selectedTileId}
+            className="animate-modal-in m-auto max-h-full w-full max-w-xs overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             {isOwnable(selectedTile) ? (
               <DeedPreview tileId={selectedTileId} state={state} onClose={() => setSelectedTileId(null)} />
             ) : (

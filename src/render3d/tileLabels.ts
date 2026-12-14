@@ -1,23 +1,15 @@
 /**
- * Short texture labels for board tiles. The full tile name is used in cards
- * and lists (boardData); here it is wrapped onto at most two lines (with a
- * few abbreviations for the longest railway names) so the upright 3D label
- * stays large enough to read at small widths.
+ * Texture labels for 3D board tiles. Input is the shared display name from
+ * tileDisplayName(tileId) — the same string the 2D board shows — so 2D and
+ * 3D labels can never disagree. Soft hyphens are dropped (canvas text does
+ * not hyphenate) and the name is wrapped onto at most two short lines so the
+ * upright 3D label stays large enough to read at small widths.
  */
-
-const SPECIAL_LABELS: Readonly<Record<string, readonly string[]>> = {
-  'Chennai Central Railway Station': ['Chennai', 'Central Rly'],
-  'Chhatrapati Shivaji Terminus': ['Chhatrapati', 'Shivaji Term.'],
-  'Howrah Railway Station': ['Howrah', 'Railway Stn'],
-  'Jail / Just Visiting': ['Jail', 'Just Visiting'],
-  'New Delhi Railway Station': ['New Delhi', 'Railway Stn'],
-};
 
 const MAX_LINE_CHARS = 9;
 
-export function tileLabelLines(name: string): string[] {
-  const special = SPECIAL_LABELS[name];
-  if (special) return [...special];
+export function tileLabelLines(displayName: string): string[] {
+  const name = displayName.replaceAll('\u00AD', '');
   if (name.length <= 9) return [name];
 
   const words = name.split(/\s+/).filter(Boolean);

@@ -48,8 +48,7 @@ function trackCenter(track: number): number {
   return before + trackWidth(track) / 2 - BOARD_UNITS / 2;
 }
 
-/**
- * Center position and size of tile `index` (0..39) on the XZ plane.
+/** Center position and size of tile `index` (0..39) on the XZ plane.
  * Throws on out-of-range indices (unlike getTile, layout does not wrap).
  */
 export function tileIndexToPosition(index: number): TileLayout {
@@ -63,4 +62,20 @@ export function tileIndexToPosition(index: number): TileLayout {
     width: trackWidth(col),
     depth: trackWidth(row),
   };
+}
+
+/**
+ * Which tile contains the board-plane point (x, z), for 3D tap/hover
+ * picking. Rects expand by `tolerance` (default 0.04 units) so taps that
+ * land in the hairline gaps between raised tile boxes still register.
+ * Returns null over the centre felt or off the board.
+ */
+export function tileIdAtPoint(x: number, z: number, tolerance = 0.04): number | null {
+  for (let id = 0; id < 40; id++) {
+    const p = tileIndexToPosition(id);
+    if (Math.abs(x - p.x) <= p.width / 2 + tolerance && Math.abs(z - p.z) <= p.depth / 2 + tolerance) {
+      return id;
+    }
+  }
+  return null;
 }

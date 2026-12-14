@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_UNITS, tileIndexToPosition } from './layout.ts';
+import { BOARD_UNITS, tileIdAtPoint, tileIndexToPosition } from './layout.ts';
 
 describe('tileIndexToPosition corners (larger 1.5 x 1.5 tiles)', () => {
   it('0 GO is bottom-right', () => {
@@ -84,5 +84,28 @@ describe('tileIndexToPosition whole board', () => {
     expect(() => tileIndexToPosition(-1)).toThrow(RangeError);
     expect(() => tileIndexToPosition(40)).toThrow(RangeError);
     expect(() => tileIndexToPosition(1.5)).toThrow(RangeError);
+  });
+});
+
+describe('tileIdAtPoint (3D picking)', () => {
+  it('finds every tile at its own centre', () => {
+    for (let id = 0; id < 40; id++) {
+      const p = tileIndexToPosition(id);
+      expect(tileIdAtPoint(p.x, p.z)).toBe(id);
+    }
+  });
+
+  it('returns null over the centre felt and off the board', () => {
+    expect(tileIdAtPoint(0, 0)).toBeNull();
+    expect(tileIdAtPoint(2, -2)).toBeNull();
+    expect(tileIdAtPoint(6.5, 0)).toBeNull();
+    expect(tileIdAtPoint(0, 7)).toBeNull();
+  });
+
+  it('tolerates the hairline gaps between tile boxes', () => {
+    const a = tileIndexToPosition(1);
+    const b = tileIndexToPosition(2);
+    const gapX = (a.x + b.x) / 2;
+    expect(tileIdAtPoint(gapX, a.z)).not.toBeNull();
   });
 });
