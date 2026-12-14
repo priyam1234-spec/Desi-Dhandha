@@ -162,7 +162,7 @@ export interface ClientToServerEvents {
   'lobby:setToken': (payload: SetTokenPayload, ack: (res: Ack) => void) => void;
   'lobby:removePlayer': (payload: { playerId: string }, ack: (res: Ack) => void) => void;
   'lobby:rules': (payload: Partial<HouseRules>, ack: (res: Ack) => void) => void;
-  'room:start': (ack: (res: Ack) => void) => void;
+  'room:start': (payload: Record<string, never>, ack: (res: Ack) => void) => void;
   action: (action: Action) => void;
   reaction: (payload: { emoji: string }) => void;
   'chat:send': (payload: ChatSendPayload, ack: (res: Ack) => void) => void;

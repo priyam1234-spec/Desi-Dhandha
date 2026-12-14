@@ -813,7 +813,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('room:start', (ack) => {
+  socket.on('room:start', (_payload, ack) => {
     const room = roomOf();
     const me = room ? meOf(room) : undefined;
     if (!room || !me) return fail(ack, 'Not in a room');
