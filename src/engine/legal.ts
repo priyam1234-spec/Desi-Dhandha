@@ -1,4 +1,4 @@
-import { JAIL_BAIL, getTile } from '../data/boardData.ts';
+import { ZAMANAT_FEE, getTile } from '../data/boardData.ts';
 import type { OwnableTile } from '../data/boardData.ts';
 import { checkBuild, checkMortgage, checkSell, checkUnmortgage } from './manage.ts';
 import { OWNABLE_TILE_IDS } from './rent.ts';
@@ -20,7 +20,7 @@ export function getLegalActions(s: GameState, playerId: PlayerId): Action[] {
     case 'AWAIT_ROLL':
       if (isCur) {
         out.push({ type: 'ROLL_DICE', playerId });
-        if (player.inJail && player.cash >= JAIL_BAIL) out.push({ type: 'PAY_BAIL', playerId });
+        if (player.inJail && player.cash >= ZAMANAT_FEE) out.push({ type: 'PAY_BAIL', playerId });
         if (player.inJail && player.jailCards.length > 0) out.push({ type: 'USE_JAIL_CARD', playerId });
       }
       break;

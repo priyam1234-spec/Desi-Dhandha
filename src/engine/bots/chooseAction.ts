@@ -1,6 +1,6 @@
 import {
   COLOR_GROUPS,
-  JAIL_BAIL,
+  ZAMANAT_FEE,
   RAILWAY_RENT,
   UTILITY_MULTIPLIERS,
   formatMoney,
@@ -185,7 +185,7 @@ export function chooseBotAction(
     if (!isCur) return null;
     if (player.inJail) {
       if (player.jailCards.length > 0) return of('USE_JAIL_CARD')[0] ?? null;
-      if (level !== 'CASUAL' && player.cash >= JAIL_BAIL + 100) return of('PAY_BAIL')[0] ?? null;
+      if (level !== 'CASUAL' && player.cash >= ZAMANAT_FEE + 100) return of('PAY_BAIL')[0] ?? null;
     }
     const manage = level === 'SHARK' ? chooseManageAction(s, playerId, level) : null;
     if (manage) return manage;

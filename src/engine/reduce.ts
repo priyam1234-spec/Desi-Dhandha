@@ -5,7 +5,7 @@ import {
   COLOR_GROUPS,
   DOUBLES_TO_JAIL,
   GO_SALARY,
-  JAIL_BAIL,
+  ZAMANAT_FEE,
   JAIL_TILE_ID,
   MAX_JAIL_TURNS,
   RAILWAY_TILE_IDS,
@@ -224,16 +224,16 @@ function apply(c: Ctx, a: Action): string | null {
 
     case 'PAY_BAIL':
       if (ph.kind !== 'AWAIT_ROLL' || !isCur || !player.inJail) return 'You cannot pay zamanat right now';
-      if (player.cash < JAIL_BAIL) return 'Not enough cash for zamanat';
-      transfer(c, player.id, 'BANK', JAIL_BAIL, 'BAIL');
-      leaveJail(c, player, 'BAIL');
+      if (player.cash < ZAMANAT_FEE) return 'Not enough cash for zamanat';
+      transfer(c, player.id, 'BANK', ZAMANAT_FEE, 'BAIL');
+      leaveThana(c, player, 'BAIL');
       return null;
 
     case 'USE_JAIL_CARD':
       if (ph.kind !== 'AWAIT_ROLL' || !isCur || !player.inJail) return 'You cannot use a card right now';
       if (player.jailCards.length === 0) return 'You have no Zamanat Card';
-      returnJailCard(c, player);
-      leaveJail(c, player, 'CARD');
+      returnZamanatCard(c, player);
+      leaveThana(c, player, 'CARD');
       return null;
 
     case 'BUY': {
@@ -377,16 +377,16 @@ function handleRoll(c: Ctx): void {
   if (p.inJail) {
     if (doubles) {
       // The doubles roll is the move out of jail; no extra roll for it.
-      leaveJail(c, p, 'DOUBLES');
+      leaveThana(c, p, 'DOUBLES');
       c.s.turn.extraRoll = false;
       moveAndResolve(c, total);
     } else {
       p.jailTurns += 1;
       if (p.jailTurns >= MAX_JAIL_TURNS) {
         // Third failed turn: bail is mandatory (a held card is used first), then move by this roll.
-        if (p.jailCards.length > 0) returnJailCard(c, p);
-        else c.s.debtQueue.push({ debtorId: p.id, payments: [{ to: 'BANK', amount: JAIL_BAIL }], reason: 'BAIL' });
-        leaveJail(c, p, 'FORCED');
+        if (p.jailCards.length > 0) returnZamanatCard(c, p);
+        else c.s.debtQueue.push({ debtorId: p.id, payments: [{ to: 'BANK', amount: ZAMANAT_FEE }], reason: 'BAIL' });
+        leaveThana(c, p, 'FORCED');
         c.s.turn.pendingMove = total;
         c.s.after = 'MOVE_AFTER_DEBT';
       }
@@ -398,7 +398,7 @@ function handleRoll(c: Ctx): void {
   if (doubles) {
     c.s.turn.doubles += 1;
     if (c.s.turn.doubles >= DOUBLES_TO_JAIL) {
-      sendToJail(c, p); // straight to jail, tile not resolved, no GO
+      sendToThana(c, p); // straight to jail, tile not resolved, no GO
       continueFlow(c);
       return;
     }
@@ -426,7 +426,7 @@ function moveForward(c: Ctx, p: Player, steps: number, collectGo: boolean): void
   if (passedGo && collectGo) transfer(c, 'BANK', p.id, GO_SALARY, 'GO');
 }
 
-function sendToJail(c: Ctx, p: Player): void {
+function sendToThana(c: Ctx, p: Player): void {
   p.position = JAIL_TILE_ID;
   p.inJail = true;
   p.jailTurns = 0;
@@ -434,14 +434,14 @@ function sendToJail(c: Ctx, p: Player): void {
   c.ev.push({ type: 'SENT_TO_JAIL', playerId: p.id });
 }
 
-function leaveJail(c: Ctx, p: Player, how: 'DOUBLES' | 'BAIL' | 'CARD' | 'FORCED'): void {
+function leaveThana(c: Ctx, p: Player, how: 'DOUBLES' | 'BAIL' | 'CARD' | 'FORCED'): void {
   p.inJail = false;
   p.jailTurns = 0;
   c.ev.push({ type: 'LEFT_JAIL', playerId: p.id, how });
 }
 
 /** A played Get Out of Jail Free card goes to the bottom of its own deck. */
-function returnJailCard(c: Ctx, p: Player): void {
+function returnZamanatCard(c: Ctx, p: Player): void {
   const id = p.jailCards.shift()!;
   c.s.decks[c.s.cards[id].deck].draw.push(id);
 }
@@ -569,7 +569,7 @@ function resolveLanding(c: Ctx, p: Player, rule?: NearestRentRule): void {
       drawAndApply(c, p, 'COMMUNITY_CHEST');
       return;
     case 'GO_TO_JAIL':
-      sendToJail(c, p);
+      sendToThana(c, p);
       return;
     default:
       return; // GO, JAIL (just visiting), FREE_PARKING
@@ -663,7 +663,7 @@ function applyCard(c: Ctx, p: Player, card: GameCard, target: Player | null): vo
       return;
     }
     case 'GO_TO_JAIL':
-      sendToJail(c, p);
+      sendToThana(c, p);
       return;
     case 'GET_OUT_OF_JAIL':
       return; // already held, see drawAndApply

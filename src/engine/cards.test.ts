@@ -10,14 +10,14 @@ function putOnTop(s: GameState, deck: 'CHANCE' | 'COMMUNITY_CHEST', cardId: stri
   d.draw = [cardId, ...d.draw.filter((id) => id !== cardId)];
 }
 
-function landOnChance(s: GameState): void {
+function landOnKismat(s: GameState): void {
   s.players[0].position = 0;
 }
 
 describe('cards', () => {
   it('collects money from the bank', () => {
     const s = makeGame(2);
-    landOnChance(s);
+    landOnKismat(s);
     putOnTop(s, 'CHANCE', 'ch_15'); // collect 100
     const { state, events } = act(s, { type: 'ROLL_DICE', playerId: P(0) }, scriptedRng(diceScript([3, 4])));
     expect(state.players[0].position).toBe(7);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AUCTION_BID_STEP, AUCTION_MIN_INCREMENT, JAIL_BAIL, formatMoney, getTile } from '../data/boardData.ts';
+import { AUCTION_BID_STEP, AUCTION_MIN_INCREMENT, ZAMANAT_FEE, formatMoney, getTile } from '../data/boardData.ts';
 import type { OwnableTile } from '../data/boardData.ts';
 import { getLegalActions } from '../engine/legal.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
@@ -387,7 +387,7 @@ export function ActionBar({
         </button>
         {current.inJail && has('PAY_BAIL') && (
           <button className={secondary} disabled={locked} onClick={() => dispatch({ type: 'PAY_BAIL', playerId: current.id })}>
-            Pay zamanat {formatMoney(JAIL_BAIL)}
+            Pay zamanat {formatMoney(ZAMANAT_FEE)}
           </button>
         )}
         {current.inJail && has('USE_JAIL_CARD') && (

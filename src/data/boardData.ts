@@ -27,7 +27,7 @@ export const GO_SALARY = 200;
 export const GO_TILE_ID = 0;
 export const JAIL_TILE_ID = 10;
 export const GO_TO_JAIL_TILE_ID = 30;
-export const JAIL_BAIL = 50;
+export const ZAMANAT_FEE = 50;
 export const MAX_JAIL_TURNS = 3;
 export const DOUBLES_TO_JAIL = 3;
 
