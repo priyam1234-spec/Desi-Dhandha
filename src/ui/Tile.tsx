@@ -4,6 +4,7 @@ import { colorName } from '../data/colorNames.ts';
 import type { BoardTile } from '../data/boardData.ts';
 import type { GameState } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
+import { groupMarkers, tokens, withAlpha } from '../theme/tokens.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 
@@ -48,10 +49,14 @@ const CORNER_LABEL: Record<number, string[]> = {
 
 const RENT_LABELS = ['Rent', '1 house', '2 houses', '3 houses', '4 houses', 'Hotel'];
 
+// Band marker text is dark on the light groups, ivory on the dark ones.
+const LIGHT_MARKER_GROUPS = new Set(['LIGHT_BLUE', 'YELLOW', 'ORANGE']);
+
 // Text sizes (all scale with the board width)
 const NAME_FS = 'clamp(8px, 1.5cqw, 17px)';
 const PRICE_FS = 'clamp(8px, 1.45cqw, 16px)';
 const ICON_FS = 'clamp(11px, 1.9cqw, 22px)';
+const BIG_ICON_FS = 'clamp(18px, 4.5cqw, 42px)';
 const CORNER_ICON_FS = 'clamp(22px, 5cqw, 54px)';
 const CORNER_FS = 'clamp(12px, 2.5cqw, 27px)';
 
@@ -119,6 +124,26 @@ function TipBody({ tile }: { tile: BoardTile }) {
   return <div className="text-white/60">{tile.type.replaceAll('_', ' ')}</div>;
 }
 
+/** Ivory house with a dark outline (two layered pentagons), visible on every group color. */
+function HouseIcon() {
+  return (
+    <svg viewBox="0 0 20 18" style={{ width: 'clamp(6px, 1.5cqw, 13px)', height: 'auto' }} aria-hidden="true">
+      <polygon points="10,0 20,9 17.4,9 17.4,18 2.6,18 2.6,9 0,9" fill={tokens.texture.houseOutline} />
+      <polygon points="10,2.8 16.8,9.6 15,9.6 15,16 5,16 5,9.6 3.2,9.6" fill={tokens.texture.house} />
+    </svg>
+  );
+}
+
+/** One wider hotel: dark body with a gold edge. */
+function HotelIcon() {
+  return (
+    <svg viewBox="0 0 26 20" style={{ width: 'clamp(14px, 3.2cqw, 26px)', height: 'auto' }} aria-hidden="true">
+      <polygon points="13,1 25,9 1,9" fill={tokens.texture.hotel} stroke={tokens.colors.goldTrim} strokeWidth="1.6" />
+      <rect x="3" y="9" width="20" height="10" fill={tokens.texture.hotel} stroke={tokens.colors.goldTrim} strokeWidth="1.6" />
+    </svg>
+  );
+}
+
 export function Tile({
   tileId,
   state,
@@ -138,20 +163,111 @@ export function Tile({
   const color = tileColor(tile);
   const side = sideOf(tileId);
   const sideways = side === 'left' || side === 'right';
+  const isCorner = side === 'corner';
   const label = SHORT_NAMES[tileId] ?? tile.name;
-  const bg = heatmap && owner ? `${owner.color}55` : 'rgba(14,14,17,0.92)';
 
-  // Where the color band sits (always on the inner edge, facing the board center):
-  //   top row: band at the bottom   bottom row: band at the top
-  //   left column: band on the right   right column: band on the left
-  const wrapClass =
-    side === 'top' ? 'flex-col' : side === 'bottom' ? 'flex-col-reverse' : side === 'left' ? 'flex-row' : 'flex-row-reverse';
+  const bg =
+    heatmap && owner
+      ? `${owner.color}55`
+      : isCorner || tile.type === 'CHANCE' || tile.type === 'COMMUNITY_CHEST'
+        ? tokens.texture.byType[tile.type]
+        : 'var(--tile-base)';
+  const textColor =
+    heatmap && owner
+      ? tokens.tile.textLight
+      : isCorner
+        ? tile.type === 'JAIL'
+          ? tokens.tile.text
+          : tokens.tile.textLight
+        : tokens.tile.text;
 
-  const priceEl = isOwnable(tile) ? (
-    <span className="tile-price text-center font-semibold leading-none text-gold" style={{ fontSize: PRICE_FS }}>
+  const priceChip = isOwnable(tile) ? (
+    <span
+      className="inline-block rounded-full border px-[6px] py-[1px] font-semibold leading-none"
+      style={{
+        fontSize: PRICE_FS,
+        backgroundColor: withAlpha(tokens.tile.text, 0.08),
+        borderColor: withAlpha(tokens.tile.text, 0.18),
+        color: tokens.tile.text,
+      }}
+    >
       {formatMoney(tile.price)}
     </span>
   ) : null;
+
+  const buildingsEl = ps?.buildings ? (
+    ps.buildings === 5 ? (
+      <span role="img" aria-label="1 hotel" className="animate-pop grid h-full place-items-center">
+        <HotelIcon />
+      </span>
+    ) : (
+      <span
+        role="img"
+        aria-label={`${ps.buildings} ${ps.buildings === 1 ? 'house' : 'houses'}`}
+        className={`animate-pop h-full ${
+          sideways ? 'grid grid-cols-2 content-center items-center justify-items-center gap-[2px]' : 'flex flex-row items-center justify-center gap-[2px]'
+        }`}
+      >
+        {Array.from({ length: ps.buildings }, (_, i) => (
+          <HouseIcon key={i} />
+        ))}
+      </span>
+    )
+  ) : null;
+
+  const stripEl = buildingsEl ? (
+    <div
+      className={`flex shrink-0 items-center justify-center ${sideways ? 'h-full flex-col border-x' : 'w-full flex-row border-y'}`}
+      style={{
+        flexBasis: 'clamp(9px, 2cqw, 17px)',
+        background: tokens.tile.buildingStrip,
+        borderColor: withAlpha(tokens.tile.text, 0.18),
+      }}
+    >
+      {buildingsEl}
+    </div>
+  ) : null;
+
+  const bandEl = color ? (
+    <div
+      className="relative flex shrink-0 items-center justify-center overflow-hidden"
+      style={{
+        flexBasis: 'clamp(11px, 2.4cqw, 22px)',
+        background: color,
+        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.28)',
+      }}
+    >
+      {tile.type === 'PROPERTY' && (
+        <span
+          className="font-extrabold leading-none"
+          style={{
+            fontSize: 'clamp(6px, 1.15cqw, 11px)',
+            color: LIGHT_MARKER_GROUPS.has(tile.colorGroup) ? tokens.tile.text : tokens.tile.textLight,
+          }}
+        >
+          {groupMarkers[tile.colorGroup]}
+        </span>
+      )}
+    </div>
+  ) : null;
+
+  const bodyEl = (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col px-[3px] py-[2px] text-center">
+      <span className="font-bold leading-[1.1]" style={{ fontSize: NAME_FS, overflowWrap: 'normal', hyphens: 'manual' }}>
+        {label}
+      </span>
+      {tile.icon && (
+        <span
+          className="flex flex-1 items-center justify-center leading-none"
+          style={{ fontSize: tile.type === 'CHANCE' || tile.type === 'COMMUNITY_CHEST' ? BIG_ICON_FS : ICON_FS }}
+        >
+          {ICONS[tile.icon] ?? '•'}
+        </span>
+      )}
+      {!tile.icon && <span className="flex-1" />}
+      {priceChip && <span className="shrink-0 pb-[1px]">{priceChip}</span>}
+    </div>
+  );
 
   return (
     <div className="group relative h-full w-full hover:z-40">
@@ -159,19 +275,26 @@ export function Tile({
         type="button"
         onClick={() => onSelect(tileId)}
         aria-label={tile.name}
-        style={{ ...style, background: bg, borderColor: owner ? owner.color : 'rgba(255,255,255,0.1)' }}
+        style={{
+          ...style,
+          background: bg,
+          backgroundImage: `repeating-linear-gradient(135deg, ${withAlpha(tokens.tile.text, 0.035)} 0 1px, transparent 1px 3px)`,
+          borderColor: owner ? owner.color : withAlpha(tokens.tile.text, 0.18),
+          color: textColor,
+          ...(isCorner ? { boxShadow: `inset 0 0 0 2px ${tokens.colors.goldTrim}` } : {}),
+        }}
         className={`relative block h-full w-full overflow-hidden rounded-[5px] text-left transition duration-150 hover:brightness-125 active:scale-[0.97] ${
           owner ? 'border-2' : 'border'
         } ${tile.isHomeTurf ? 'ring-1 ring-gold' : ''}`}
       >
-        {side === 'corner' ? (
+        {isCorner ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-[2px] text-center">
             {tile.icon && (
               <span className="leading-none" style={{ fontSize: CORNER_ICON_FS }}>
                 {ICONS[tile.icon]}
               </span>
             )}
-            <span className="font-display font-extrabold uppercase leading-[1.05] text-ink" style={{ fontSize: CORNER_FS }}>
+            <span className="font-display font-extrabold uppercase leading-[1.05]" style={{ fontSize: CORNER_FS }}>
               {CORNER_LABEL[tileId].map((l) => (
                 <span key={l} className="block">
                   {l}
@@ -180,87 +303,40 @@ export function Tile({
             </span>
           </div>
         ) : (
-          <div className={`absolute inset-0 flex ${wrapClass}`}>
-            {/* top/bottom tiles: price sits on the outer edge */}
-            {!sideways && priceEl && <div className="shrink-0 py-[3px] text-center">{priceEl}</div>}
-
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-[2px] px-[3px] py-[1px] text-center">
-              {tile.icon && (
-                <span className="leading-none" style={{ fontSize: ICON_FS }}>
-                  {ICONS[tile.icon] ?? '•'}
-                </span>
-              )}
-              <span
-                className="font-bold leading-[1.1] text-ink"
-                style={{ fontSize: NAME_FS, overflowWrap: 'normal', hyphens: 'manual' }}
-              >
-                {label}
-              </span>
-              {/* left/right tiles: price goes under the name */}
-              {sideways && priceEl}
-            </div>
-
-            {color && (
-              <div
-                className={`relative flex shrink-0 items-center justify-center ${sideways ? 'flex-col' : 'flex-row'}`}
-                style={{
-                  flex: ps?.buildings ? '0 0 clamp(7px, 2.2cqw, 18px)' : '0 0 clamp(6px, 1.4cqw, 16px)',
-                  background: color,
-                }}
-              >
-                {ps?.buildings ? (
-                  ps.buildings === 5 ? (
-                    <span
-                      key={ps.buildings}
-                      role="img"
-                      aria-label="1 hotel"
-                      className="animate-pop"
-                      style={{
-                        width: 'clamp(7px, 1.9cqw, 16px)',
-                        height: 'clamp(8px, 2.2cqw, 19px)',
-                        background: '#ef4444',
-                        clipPath: 'polygon(50% 0, 100% 22%, 100% 100%, 0 100%, 0 22%)',
-                        filter: 'drop-shadow(0 0 1px rgba(0,0,0,0.9))',
-                      }}
-                    />
-                  ) : (
-                    <span
-                      key={ps.buildings}
-                      role="img"
-                      aria-label={`${ps.buildings} ${ps.buildings === 1 ? 'house' : 'houses'}`}
-                      className={`animate-pop ${sideways ? 'grid' : 'flex flex-row'}`}
-                      style={{
-                        gridTemplateColumns: sideways ? 'repeat(2, auto)' : undefined,
-                        gap: 'clamp(1px, 0.3cqw, 3px)',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      {Array.from({ length: ps.buildings }, (_, i) => (
-                        <span
-                          key={i}
-                          style={{
-                            width: 'clamp(4px, 1.15cqw, 10px)',
-                            height: 'clamp(4px, 1.15cqw, 10px)',
-                            background: '#22c55e',
-                            clipPath: 'polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%)',
-                            filter: 'drop-shadow(0 0 1px rgba(0,0,0,0.85))',
-                          }}
-                        />
-                      ))}
-                    </span>
-                  )
-                ) : null}
-              </div>
+          <div className={`absolute inset-0 flex ${sideways ? 'flex-row' : 'flex-col'}`}>
+            {(side === 'bottom' || side === 'right') && (
+              <>
+                {bandEl}
+                {stripEl}
+              </>
+            )}
+            {bodyEl}
+            {(side === 'top' || side === 'left') && (
+              <>
+                {stripEl}
+                {bandEl}
+              </>
             )}
           </div>
         )}
 
         {ps?.mortgaged && (
-          <div
-            className="pointer-events-none absolute inset-0 opacity-60"
-            style={{ backgroundImage: 'repeating-linear-gradient(45deg, rgba(0,0,0,0.55) 0 4px, transparent 4px 8px)' }}
-          />
+          <>
+            <div className="pointer-events-none absolute inset-0" style={{ background: tokens.texture.mortgagedDim }} />
+            <span
+              className="pointer-events-none absolute bottom-[2px] left-[2px] grid place-items-center rounded-full font-extrabold leading-none"
+              style={{
+                width: 'clamp(11px, 1.9cqw, 19px)',
+                height: 'clamp(11px, 1.9cqw, 19px)',
+                fontSize: 'clamp(7px, 1.25cqw, 11px)',
+                background: tokens.texture.mortgagedBadge,
+                color: tokens.texture.mortgagedBadgeText,
+                border: `1px solid ${tokens.texture.mortgagedBadgeStroke}`,
+              }}
+            >
+              M
+            </span>
+          </>
         )}
 
         {owner && (

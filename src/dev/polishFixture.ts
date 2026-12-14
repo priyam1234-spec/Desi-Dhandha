@@ -12,8 +12,9 @@ import { tokens } from '../theme/tokens.ts';
  *
  * Shows, in one frame: two tokens sharing a tile (Panaji (Goa), bottom row),
  * a mortgaged property (Chennai Central Railway Station), a hotel
- * (Mumbai) and houses (Ludhiana, Patna). Both seats are human so the
- * state never advances on its own.
+ * (Mumbai), houses (Ludhiana, Electric Company) and houses on the green
+ * group (Kolkata, Bengaluru). Both seats are human so the state never
+ * advances on its own.
  */
 export function createPolishFixture(): { config: LocalConfig; state: GameState } {
   const config: LocalConfig = {
@@ -41,7 +42,9 @@ export function createPolishFixture(): { config: LocalConfig; state: GameState }
   fixture.props[39] = { ownerId: you.id, mortgaged: false, buildings: 5 };
   fixture.props[11] = { ownerId: you.id, mortgaged: false, buildings: 2 };
   fixture.props[12] = { ownerId: you.id, mortgaged: false, buildings: 3 };
-  fixture.houseSupply = Math.max(0, fixture.houseSupply - 5);
+  fixture.props[31] = { ownerId: you.id, mortgaged: false, buildings: 3 };
+  fixture.props[34] = { ownerId: you.id, mortgaged: false, buildings: 2 };
+  fixture.houseSupply = Math.max(0, fixture.houseSupply - 10);
   fixture.hotelSupply = Math.max(0, fixture.hotelSupply - 1);
 
   return { config, state: fixture };

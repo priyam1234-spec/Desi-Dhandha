@@ -188,7 +188,7 @@ function AnimatedToken({
         fontSize: 'clamp(7px, 1.3cqw, 14px)',
         background: 'rgba(0,0,0,0.92)',
         boxShadow: `0 0 0 2px ${player.color}, 0 3px 8px rgba(0,0,0,0.7)${
-          isCurrent ? ', 0 0 12px 3px rgba(242,193,78,0.85)' : ''
+          isCurrent ? `, 0 0 12px 3px ${withAlpha(tokens.colors.gold, 0.85)}` : ''
         }`,
         transform: `translate(calc(-50% + ${dx}cqw), calc(-50% + ${dy}cqw))`,
         transition: `left ${stepMs}ms linear, top ${stepMs}ms linear, transform ${stepMs}ms linear`,
@@ -268,7 +268,7 @@ export function GameBoard({
           style={{
             gridRow: '2 / 11',
             gridColumn: '2 / 11',
-            backgroundColor: 'rgba(0,0,0,0.55)',
+            backgroundColor: withAlpha(tokens.texture.felt, 0.94),
             backgroundImage: `radial-gradient(circle at 50% 35%, ${withAlpha(tokens.colors.gold, 0.08)}, transparent 65%), var(--board-texture)`,
             boxShadow: 'inset 0 0 40px rgba(0,0,0,0.6)',
           }}
