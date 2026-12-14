@@ -44,4 +44,25 @@ describe('tokens', () => {
     console.info(`closest group pair: ${closest?.pair.join(' vs ')} (distance ${closest?.distance.toFixed(1)})`);
     expect(closest?.distance).toBeGreaterThan(60);
   });
+
+  it('special-tile accent colors are distinct from every group color', () => {
+    const specials: Record<string, string> = {
+      CHANCE: tokens.texture.chanceStrip,
+      COMMUNITY_CHEST: tokens.texture.chestStrip,
+      RAILWAY: tokens.texture.railwayStrip,
+      UTILITY: tokens.texture.utilityStrip,
+      ...Object.fromEntries(Object.entries(tokens.texture.byType).map(([k, v]) => [`byType:${k}`, v])),
+    };
+    let closest: { pair: [string, string]; distance: number } | null = null;
+    for (const [specialName, specialColor] of Object.entries(specials)) {
+      for (const group of COLOR_GROUP_ORDER) {
+        const distance = perceptualDistance(specialColor, tokens.groupColors[group]);
+        if (!closest || distance < closest.distance) closest = { pair: [specialName, group], distance };
+      }
+    }
+    console.info(
+      `closest special-vs-group pair: ${closest?.pair.join(' vs ')} (distance ${closest?.distance.toFixed(1)})`,
+    );
+    expect(closest?.distance).toBeGreaterThan(60);
+  });
 });
