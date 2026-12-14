@@ -105,7 +105,7 @@ export function Home({ onLocal, onOnline }: { onLocal: () => void; onOnline: () 
       <footer className="mx-auto w-full max-w-2xl px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center text-xs leading-5 text-ink/70 sm:px-6">
         <CreditFooter />
         <p className="mt-1 text-[11px] leading-5 text-ink/55">
-          Fan-made game; all art, names and sounds here are original.
+          An independent board game inspired by Indian cities.
         </p>
       </footer>
 
