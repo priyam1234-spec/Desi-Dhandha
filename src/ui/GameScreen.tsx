@@ -498,9 +498,15 @@ export function GameScreen({
             {turnText}
           </div>
 
-          <div className="dice-slot">
-            <Dice dice={state.turn.lastDice} rollKey={rollKey} diceKey={diceKey} />
-          </div>
+          {use3D ? (
+            // 3D dice live in the centre of the 3D board; keep the slot's
+            // space so the centre panel layout does not jump between modes.
+            <div className="dice-slot" aria-hidden="true" />
+          ) : (
+            <div className="dice-slot">
+              <Dice dice={state.turn.lastDice} rollKey={rollKey} diceKey={diceKey} />
+            </div>
+          )}
 
           <div
             role="status"

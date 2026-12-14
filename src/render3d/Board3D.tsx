@@ -19,6 +19,8 @@ import { tileLabelLines } from './tileLabels.ts';
 import { groupColors, groupMarkers, tokens, withAlpha } from '../theme/tokens.ts';
 import { TokenTracker } from './tokenAnimation.ts';
 import type { TokenRenderState } from './tokenAnimation.ts';
+import { DiceQueue, initialDiceValues, parseDiceOverride } from './diceAnimation.ts';
+import { Dice3D } from './Dice3D.tsx';
 
 const ICON_GLYPH: Record<TileIcon, string> = {
   go: '★',
@@ -522,7 +524,18 @@ function applyTokenPositions(
   });
 }
 
-function Tokens({ state, events, eventBatchId }: { state: GameState; events: GameEvent[]; eventBatchId: number }) {
+function Tokens({
+  state,
+  events,
+  eventBatchId,
+  diceQueue,
+}: {
+  state: GameState;
+  events: GameEvent[];
+  eventBatchId: number;
+  /** While the dice throw/pause runs, token segments wait (see DiceQueue). */
+  diceQueue: DiceQueue;
+}) {
   const invalidate = useThree((s) => s.invalidate);
   const trackerRef = useRef<TokenTracker | null>(null);
   if (!trackerRef.current) trackerRef.current = new TokenTracker(state.players);
@@ -581,11 +594,12 @@ function Tokens({ state, events, eventBatchId }: { state: GameState; events: Gam
   useFrame((_, delta) => {
     const tracker = trackerRef.current;
     if (!tracker) return;
-    if (tracker.hasActiveAnimations() && !document.hidden) {
+    const diceBusy = diceQueue.isBusy();
+    if (tracker.hasActiveAnimations() && !document.hidden && !diceBusy) {
       tracker.advance(delta * 1000);
     }
     applyTokenPositions(meshes, tracker, state.players);
-    if (tracker.hasActiveAnimations()) invalidate();
+    if (tracker.hasActiveAnimations() || diceBusy) invalidate();
   });
 
   return (
@@ -650,6 +664,24 @@ export default function Board3D({
 }: Board3DProps) {
   const stateRef = useRef(state);
   stateRef.current = state;
+  // Shared dice gate, created once from the resting faces (rejoin/first
+  // render show the current dice at rest). Tokens wait while it is busy.
+  const diceQueueRef = useRef<DiceQueue | null>(null);
+  if (!diceQueueRef.current) {
+    const override =
+      typeof window === 'undefined'
+        ? null
+        : parseDiceOverride(window.location.search, {
+            dev: import.meta.env.DEV,
+            hostname: window.location.hostname,
+          });
+    const lastDice = state.turn.lastDice;
+    diceQueueRef.current = new DiceQueue(
+      initialDiceValues(lastDice, override),
+      Math.random,
+      override ? override[0] === override[1] : lastDice ? lastDice[0] === lastDice[1] : false,
+    );
+  }
   const signature = useMemo(() => boardSignature(state, showGroupLabels), [state, showGroupLabels]);
   const size = smallScreen ? 1536 : 2048;
 
@@ -750,7 +782,8 @@ export default function Board3D({
           <meshStandardMaterial map={texture} roughness={0.9} metalness={0} />
         </mesh>
       </group>
-      <Tokens state={state} events={events} eventBatchId={eventBatchId} />
+      <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} />
+      <Dice3D state={state} events={events} eventBatchId={eventBatchId} queue={diceQueueRef.current} />
     </Canvas>
   );
 }
