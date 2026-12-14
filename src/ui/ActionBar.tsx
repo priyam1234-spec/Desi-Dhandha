@@ -6,6 +6,7 @@ import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { BuyDeedCard } from './BuyDeedCard.tsx';
 import { tileColor } from './DeedPreview.tsx';
 import { bidDisabledReason, bidPlusAmount, minimumNextBid, syncBidAmount } from './auctionBid.ts';
+import { MyProperties } from './MyProperties.tsx';
 
 /**
  * Thin auction-timer progress bar (rooms only). The deadline itself is
@@ -251,12 +252,20 @@ export function DebtPanel({
   allowAll,
   dispatch,
   locked = false,
+  embedded = false,
 }: {
   state: GameState;
   viewerId: PlayerId;
   allowAll: boolean;
   dispatch: (a: Action) => void;
   locked?: boolean;
+  /**
+   * True when this panel is the only thing on screen (mobile bottom sheet):
+   * the debtor's own property controls are embedded here, because the
+   * property panel behind the sheet would otherwise be unreachable and the
+   * debt unpayable. On desktop the wrapped HUD already shows them.
+   */
+  embedded?: boolean;
 }) {
   const debtor = state.players.find((p) => p.id === state.debtQueue[0]?.debtorId);
   if (!debtor) return null;
@@ -268,8 +277,15 @@ export function DebtPanel({
         {debtor.name} must raise {formatMoney(total)}
       </div>
       <div className="text-white/60">
-        Sell buildings or mortgage in the property panel, then declare bankruptcy only if truly stuck.
+        {embedded
+          ? 'Sell buildings or mortgage below, then declare bankruptcy only if truly stuck.'
+          : 'Sell buildings or mortgage in the property panel, then declare bankruptcy only if truly stuck.'}
       </div>
+      {embedded && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <MyProperties state={state} viewerId={debtor.id} dispatch={dispatch} />
+        </div>
+      )}
       {canDebtAct && (
         <div className="mt-auto">
           <button

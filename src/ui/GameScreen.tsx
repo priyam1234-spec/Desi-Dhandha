@@ -887,7 +887,7 @@ export function GameScreen({
                 <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} />
               )}
               {decisionKind === 'debt' && (
-                <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} />
+                <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} embedded />
               )}
               {decisionKind === 'trade' && state.tradeOffer && (
                 <div className="flex min-h-0 flex-1 flex-col p-3">

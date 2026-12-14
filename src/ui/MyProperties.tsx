@@ -37,7 +37,7 @@ function OwnedRow({
   state: GameState;
   viewerId: PlayerId;
   dispatch: (a: Action) => void;
-  onSelect: (id: number) => void;
+  onSelect?: (id: number) => void;
 }) {
   const tile = getTile(tileId);
   const ps = state.props[tileId];
@@ -57,7 +57,7 @@ function OwnedRow({
 
   return (
     <div className="rounded-lg bg-white/5 py-1 pl-2 pr-2" style={{ borderLeft: `3px solid ${swatch}` }}>
-      <button className="flex w-full items-center justify-between gap-1 text-left text-xs" onClick={() => onSelect(tileId)}>
+      <button className="flex w-full items-center justify-between gap-1 text-left text-xs" onClick={() => onSelect?.(tileId)}>
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: swatch }} />
           <span className="truncate">
@@ -120,7 +120,7 @@ function ColorGroupSection({
   state: GameState;
   viewerId: PlayerId;
   dispatch: (a: Action) => void;
-  onSelect: (id: number) => void;
+  onSelect?: (id: number) => void;
 }) {
   const groupInfo = COLOR_GROUPS[group];
   const totalInGroup = GROUP_SIZE[group] ?? tiles.length;
@@ -205,7 +205,7 @@ export function MyProperties({
   state: GameState;
   viewerId: PlayerId;
   dispatch: (a: Action) => void;
-  onSelect: (id: number) => void;
+  onSelect?: (id: number) => void;
 }) {
   const me = state.players.find((p) => p.id === viewerId);
   if (!me) return null;
