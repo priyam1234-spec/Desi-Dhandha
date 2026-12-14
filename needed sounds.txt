@@ -1,4 +1,4 @@
-Sound list (all synthesized; drop public/sounds/<name>.mp3 to override any) 
+Sound list (all synthesized in code; the loader would accept a public/sounds/<name>.mp3 override, but no audio files ship — the former pay/UPI mp3s were unlicensed and replaced by synth pay/COIN_CHIME. See SOUNDS.md)
 Cue	When it plays
 dice	Dice rolled / opening rolls
 step	Token hops tile by tile
@@ -23,6 +23,6 @@ bankrupt	Player goes bankrupt
 win	Game over / winner
 error	Invalid action
 react	Emoji reaction appears
-Card/meme jingles (from boardData.ts soundCue): UPI_CHIME, CID_JAIL, PAISA_HI_PAISA, KHATAM_TATA — played on card draw alongside the card swipe.
+Card/meme jingles (from boardData.ts soundCue): COIN_CHIME, CID_JAIL, PAISA_HI_PAISA, KHATAM_TATA — all synthesized originals, played on card draw alongside the card swipe.
 Mute persists via localStorage; audio unlocks on first interaction (browser autoplay policy).
-Verified: typecheck clean, lint (only the pre-existing ActionBar.tsx warning), test 75/75 passing.
+Verified: typecheck clean, lint clean, tests passing (236 at time of writing — see AUDIT.md/REPORT.md for the current count).

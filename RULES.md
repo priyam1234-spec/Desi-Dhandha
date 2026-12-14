@@ -16,9 +16,9 @@ The engine takes a `HouseRules` object at game start. Defaults:
 | `maxBuildsPerTurn` | `1` | Custom rule: a player may place at most this many houses or hotels per turn; `null` = unlimited (build as many as cash/supply allow). Replaces the old `oneBuildPerTurn` boolean (`true` → `1`, `false` → `null`); saved/lobby data with the legacy key is migrated automatically. |
 | `evenBuilding` | `true` | Standard rule: build and sell evenly across a complete set. `false` = custom rule: build/sell on any owned property, in any order. |
 | `sellRefundPct` | `50` | Buildings sell back at 50% of `houseCost` (configurable, e.g. 80%). |
-| `freeParkingJackpot` | `false` | ⚙️ Free Parking does nothing. `true` = taxes and bank fees fill a pot, paid out to whoever lands there. |
+| `freeParkingJackpot` | `false` | ⚙️ **Not yet implemented** (parsed/stored only; Free Parking pays nothing). When implemented: Free Parking does nothing. `true` = taxes and bank fees fill a pot, paid out to whoever lands there. |
 | `tradingAnytime` | `false` | Trades can only be proposed by the player whose turn it is (see §7). `true` = any time. |
-| `turnTimerSec` | `0` | ⚙️ `0` = off. Otherwise an AFK player's turn is auto-played by a bot after this many seconds. |
+| `turnTimerSec` | `0` | ⚙️ **Not yet implemented** (parsed/stored only; the server ignores it). `0` = off. Otherwise an AFK player's turn is auto-played by a bot after this many seconds. |
 | `startingCash` | `1500` | |
 | `auctionTimerSec` | `15` | ⚙️ Auction ends this long after the last bid. |
 
@@ -54,7 +54,7 @@ Landing on Jail normally is *Just Visiting*. A jailed player can still collect r
   - **Property:** the ladder on the tile. With a full colour set, none mortgaged, and **no buildings**: **2× base rent**.
   - **Railway:** M25 / M50 / M100 / M200 for 1 / 2 / 3 / 4 owned.
   - **Utility:** 4× dice total (1 owned), 10× (both).
-- **Taxes:** Income Tax M200, Luxury Tax M100, paid to the Bank (or the jackpot if enabled).
+- **Taxes:** Income Tax M200, Luxury Tax M100, paid to the Bank (the Free Parking jackpot — when implemented, see §0 — would take them instead).
 
 ## 4. Building
 
@@ -86,7 +86,7 @@ Requirements: own the property and it must not be mortgaged. With `requireFullSe
   - `MOVE_BACK`: move back N tiles, **never collecting GO**, and **resolve the tile you land on**. From Chance at tile 7 you land on Income Tax; from tile 36 you land on Community Chest and draw again. Chains always terminate: the only card tile `MOVE_BACK` can reach is Community Chest (tile 33), and no Community Chest card moves a player onto another card tile.
   - `COLLECT_FROM_ALL` / `PAY_TO_ALL`: each other non-bankrupt player pays or is paid. A player who can't pay enters the debt flow (§8) owing the drawer.
   - `REPAIRS`: per house and per hotel on the drawer's properties.
-- **Custom cards:** limits in `CUSTOM_CARD_LIMITS`. Text is escaped when rendered; the host can remove any card before the game starts. Custom cards are shuffled into the matching deck.
+- **Custom cards:** **Not yet implemented.** The data limits (`CUSTOM_CARD_LIMITS`) and engine deck-merge exist, but there is no creator UI, no server wiring, and no host-removal flow yet. When implemented: text is escaped when rendered; the host can remove any card before the game starts; custom cards are shuffled into the matching deck.
 
 ## 7. Trading
 
@@ -98,7 +98,7 @@ Requirements: own the property and it must not be mortgaged. With `requireFullSe
 
 ## 8. Debt & bankruptcy
 
-When a player owes more cash than they have, they enter the **debt flow**: they can sell buildings, mortgage, and trade, and they can't end their turn until the debt is paid or they declare bankruptcy.
+When a player owes more cash than they have, they enter the **debt flow**: they can sell buildings and mortgage (trades are blocked while a debt is unresolved — see §7), and they can't end their turn until the debt is paid or they declare bankruptcy.
 
 A player is **bankrupt** when their cash plus everything they could liquidate (buildings sold at the refund rate, plus mortgage values of all properties) can't cover the debt.
 
@@ -112,9 +112,9 @@ A player is **bankrupt** when their cash plus everything they could liquidate (b
 ## 9. Multiplayer
 
 - **Server-authoritative:** the server runs the engine, owns the RNG (dice, shuffles, `{target}` picks) and validates every action. Clients send *intents* and receive *state + events*.
-- **Room codes:** 4 letters from `BCDFGHJKLMNPQRSTVWXZ` (⚙️ no vowels, so codes can't spell words). Check for collisions among live rooms; expire empty rooms after 10 minutes.
-- **Reconnect:** ⚙️ a dropped player keeps their seat for 2 minutes, then a Casual bot takes over. They can reclaim the seat by rejoining with the same nickname and room code. If the host drops, host rights pass to the next-joined human.
-- **Lobby:** nickname, token (`DESI_TOKENS`, unique per player), theme colour (unique), house rules (host only), custom cards, bots.
+- **Room codes:** 4 letters from `BCDFGHJKLMNPQRSTVWXZ` (⚙️ no vowels, so codes can't spell words). Check for collisions among live rooms; a room with no human present pauses its bot loop after 5 minutes and is deleted after 30 minutes.
+- **Reconnect:** ⚙️ a dropped player keeps their seat for 60 seconds, then a Casual bot takes over. They can reclaim the seat by rejoining with the same nickname and room code. If the host drops, host rights pass to the next-joined human.
+- **Lobby:** nickname, token (`DESI_TOKENS`, unique per player), theme colour (unique), house rules (host only), custom cards (**not yet implemented** — see §6), bots.
 
 ## 10. Bots
 
@@ -122,11 +122,13 @@ Bots are plain functions: `chooseAction(state, playerId, legalActions, rng) → 
 
 | Level | Buying | Building | Trading | Auctions |
 |---|---|---|---|---|
-| **Casual** | Buys ~60% of the time if affordable | Builds only when flush | Rarely proposes; accepts clearly good offers | Bids up to ~80% of price |
-| **Balanced** | Buys if M200+ stays in hand | Builds when a set completes, keeps a cash buffer | Proposes fair swaps to complete sets | Bids up to value, adjusted for set progress |
-| **Shark** | Prioritises completing sets and blocking opponents' sets | Builds hard, uses non-even building | Evaluates trades by monopoly gain, makes lopsided offers | Bids aggressively for set-completing tiles |
+| **Casual** | Buys ~60% of the time if affordable | Builds only when flush | **Does not propose trades yet** (incoming offers only: accepts clearly good ones) | Bids up to ~80% of price |
+| **Balanced** | Buys if M200+ stays in hand | Builds when a set completes, keeps a cash buffer | **Does not propose trades yet** (incoming offers only: accepts fair ones) | Bids up to value, adjusted for set progress |
+| **Shark** | Prioritises completing sets and blocking opponents' sets | Builds hard, uses non-even building | **Does not propose trades yet** (incoming offers only: evaluates by monopoly gain) | Bids aggressively for set-completing tiles |
 
-All bots sell buildings back at the configured refund rate when raising cash, and only propose trades on their own turn. Bot actions get a short artificial delay so humans can follow.
+**Bot trade proposals are not yet implemented:** all bot levels only evaluate incoming offers (accept/decline by value, never counter). The "proposes trades" behaviour in this table is the intended design once proposals land.
+
+All bots sell buildings back at the configured refund rate when raising cash, and (once proposals exist) will only propose trades on their own turn. Bot actions get a short artificial delay so humans can follow.
 
 ## 11. UI/UX requirements
 
