@@ -7,13 +7,16 @@
  * state. Loaded lazily via React.lazy so the 2D bundle stays small.
  */
 import { useEffect, useMemo, useRef } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BOARD_TILES, COLOR_GROUPS, formatMoney } from '../data/boardData.ts';
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
-import type { GameState } from '../engine/types.ts';
+import type { GameEvent, GameState, Player } from '../engine/types.ts';
+import { prefersReducedMotion } from '../ui/motion.ts';
 import { BOARD_UNITS, sideFor, tileIndexToPosition } from './layout.ts';
 import type { BoardSide } from './layout.ts';
+import { TokenTracker } from './tokenAnimation.ts';
+import type { TokenRenderState } from './tokenAnimation.ts';
 
 const ICON_GLYPH: Record<TileIcon, string> = {
   go: '★',
@@ -267,25 +270,150 @@ const TOKEN_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [0.24, 0],
 ];
 
-function Tokens({ state }: { state: GameState }) {
-  const counts = new Map<number, number>();
+const TOKEN_BASE_Y = 0.27;
+const HOP_HEIGHT = 0.22;
+const EMPTY_EVENTS: GameEvent[] = [];
+
+function tokenWorldPosition(tile: number, playerIndex: number): { x: number; z: number } {
+  const pos = tileIndexToPosition(tile);
+  const [ox, oz] = TOKEN_OFFSETS[playerIndex % TOKEN_OFFSETS.length];
+  const step = Math.min(pos.width, pos.depth);
+  return { x: pos.x + ox * step, z: pos.z + oz * step };
+}
+
+function tokenRenderPosition(
+  renderState: TokenRenderState | undefined,
+  fallbackTile: number,
+  playerIndex: number,
+): [number, number, number] {
+  if (!renderState || renderState.kind === 'idle') {
+    const world = tokenWorldPosition(renderState?.toTile ?? fallbackTile, playerIndex);
+    return [world.x, TOKEN_BASE_Y, world.z];
+  }
+  const from = tokenWorldPosition(renderState.fromTile, playerIndex);
+  const to = tokenWorldPosition(renderState.toTile, playerIndex);
+  const t = renderState.progress;
+  const eased = renderState.kind === 'arc' ? t * t * (3 - 2 * t) : t;
+  const distance = Math.hypot(to.x - from.x, to.z - from.z);
+  const height =
+    renderState.kind === 'arc' ? Math.min(1.6, Math.max(0.6, 0.5 + distance * 0.08)) : HOP_HEIGHT;
+  return [
+    from.x + (to.x - from.x) * eased,
+    TOKEN_BASE_Y + Math.sin(Math.PI * t) * height,
+    from.z + (to.z - from.z) * eased,
+  ];
+}
+
+/** Builds one player token. Kept behind a factory so a GLB model can replace the primitive later. */
+export function createTokenMesh(player: Pick<Player, 'color'>): THREE.Group {
+  const group = new THREE.Group();
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.17, 0.19, 0.16, 20),
+    new THREE.MeshStandardMaterial({ color: player.color, roughness: 0.35, metalness: 0.05 }),
+  );
+  group.add(mesh);
+  return group;
+}
+
+function disposeTokenMesh(mesh: THREE.Group): void {
+  mesh.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.geometry.dispose();
+      const material = child.material;
+      if (Array.isArray(material)) material.forEach((m) => m.dispose());
+      else material.dispose();
+    }
+  });
+}
+
+function applyTokenPositions(
+  meshes: ReadonlyMap<string, THREE.Group>,
+  tracker: TokenTracker,
+  players: readonly Player[],
+): void {
+  players.forEach((player, index) => {
+    const mesh = meshes.get(player.id);
+    if (!mesh) return;
+    const [x, y, z] = tokenRenderPosition(tracker.getRenderState(player.id), player.position, index);
+    mesh.position.set(x, y, z);
+  });
+}
+
+function Tokens({ state, events, eventBatchId }: { state: GameState; events: GameEvent[]; eventBatchId: number }) {
+  const invalidate = useThree((s) => s.invalidate);
+  const trackerRef = useRef<TokenTracker | null>(null);
+  if (!trackerRef.current) trackerRef.current = new TokenTracker(state.players);
+  const processedBatchRef = useRef(eventBatchId);
+  const latestPlayersRef = useRef(state.players);
+  latestPlayersRef.current = state.players;
+  const meshCacheRef = useRef(new Map<string, THREE.Group>());
+
+  const visiblePlayers = state.players.filter((p) => !p.bankrupt);
+  const meshes = new Map<string, THREE.Group>();
+  for (const player of visiblePlayers) {
+    const key = `${player.id}:${player.color}`;
+    let mesh = meshCacheRef.current.get(key);
+    if (!mesh) {
+      mesh = createTokenMesh(player);
+      meshCacheRef.current.set(key, mesh);
+    }
+    meshes.set(player.id, mesh);
+  }
+
+  useEffect(() => {
+    const tracker = trackerRef.current!;
+    if (eventBatchId > processedBatchRef.current) {
+      processedBatchRef.current = eventBatchId;
+      if (document.hidden || prefersReducedMotion()) {
+        tracker.snapToState(state.players);
+      } else {
+        tracker.applyEvents(events, state.cards);
+      }
+    }
+    tracker.syncToState(state.players);
+    applyTokenPositions(meshes, tracker, state.players);
+    if (tracker.hasActiveAnimations()) invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, events, eventBatchId, invalidate]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      trackerRef.current?.snapToState(latestPlayersRef.current);
+      invalidate();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [invalidate]);
+
+  useEffect(() => {
+    const cache = meshCacheRef.current;
+    return () => {
+      trackerRef.current?.clear();
+      cache.forEach(disposeTokenMesh);
+      cache.clear();
+    };
+  }, []);
+
+  useFrame((_, delta) => {
+    const tracker = trackerRef.current;
+    if (!tracker) return;
+    if (tracker.hasActiveAnimations() && !document.hidden) {
+      tracker.advance(delta * 1000);
+    }
+    applyTokenPositions(meshes, tracker, state.players);
+    if (tracker.hasActiveAnimations()) invalidate();
+  });
+
   return (
     <group>
-      {state.players
-        .filter((p) => !p.bankrupt)
-        .map((p) => {
-          const slot = counts.get(p.position) ?? 0;
-          counts.set(p.position, slot + 1);
-          const pos = tileIndexToPosition(p.position);
-          const [ox, oz] = TOKEN_OFFSETS[slot % TOKEN_OFFSETS.length];
-          const step = Math.min(pos.width, pos.depth);
-          return (
-            <mesh key={p.id} position={[pos.x + ox * step, 0.27, pos.z + oz * step]}>
-              <cylinderGeometry args={[0.17, 0.19, 0.16, 20]} />
-              <meshStandardMaterial color={p.color} roughness={0.35} metalness={0.05} />
-            </mesh>
-          );
-        })}
+      {visiblePlayers.map((player) => {
+        const mesh = meshes.get(player.id)!;
+        const index = state.players.findIndex((p) => p.id === player.id);
+        const tile = trackerRef.current?.getCurrentTile(player.id) ?? player.position;
+        const world = tokenWorldPosition(tile, index);
+        return <primitive key={player.id} object={mesh} position={[world.x, TOKEN_BASE_Y, world.z]} />;
+      })}
     </group>
   );
 }
@@ -311,13 +439,23 @@ function CameraRig() {
 
 export interface Board3DProps {
   state: GameState;
+  /** Raw events from the latest action/snapshot, for token animation. */
+  events?: GameEvent[];
+  /** Monotonically increasing batch id; each batch is processed at most once. */
+  eventBatchId?: number;
   /** Use a 1024px texture instead of 2048px (small screens). */
   smallScreen?: boolean;
   /** Called when the WebGL context is lost so the parent can fall back to 2D. */
   onContextLost?: () => void;
 }
 
-export default function Board3D({ state, smallScreen = false, onContextLost }: Board3DProps) {
+export default function Board3D({
+  state,
+  events = EMPTY_EVENTS,
+  eventBatchId = 0,
+  smallScreen = false,
+  onContextLost,
+}: Board3DProps) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const signature = useMemo(() => boardSignature(state), [state]);
@@ -369,7 +507,7 @@ export default function Board3D({ state, smallScreen = false, onContextLost }: B
           <meshStandardMaterial map={texture} roughness={0.9} metalness={0} />
         </mesh>
       </group>
-      <Tokens state={state} />
+      <Tokens state={state} events={events} eventBatchId={eventBatchId} />
     </Canvas>
   );
 }

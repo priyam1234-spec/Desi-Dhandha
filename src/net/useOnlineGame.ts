@@ -99,6 +99,8 @@ export function useOnlineGame() {
   const [unreadChat, setUnreadChat] = useState(0);
   const [mutedSenders, setMutedSenders] = useState<Set<string>>(loadMutedSenders);
   const [chatRateLimited, setChatRateLimited] = useState(false);
+  const [eventBatch, setEventBatch] = useState<{ events: GameEvent[]; batchId: number }>({ events: [], batchId: 0 });
+  const eventBatchIdRef = useRef(0);
   const versionRef = useRef(-1);
   const feedIdRef = useRef(0);
   const sessionRef = useRef<SavedSession | null>(readSession());
@@ -209,6 +211,7 @@ export function useOnlineGame() {
           if (event.type === 'CARD_DRAWN' && event.soundCue) playSoundCue(event.soundCue);
         }
         setFeed((old) => [...old, ...entries].slice(-MAX_FEED));
+        setEventBatch({ events: snap.events as GameEvent[], batchId: ++eventBatchIdRef.current });
       }
     };
     const onError = (msg: string) => setError(msg);
@@ -411,6 +414,8 @@ export function useOnlineGame() {
     lobby,
     state,
     feed,
+    events: eventBatch.events,
+    eventBatchId: eventBatch.batchId,
     error,
     playerId,
     role,

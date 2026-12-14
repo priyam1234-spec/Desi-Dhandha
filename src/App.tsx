@@ -14,7 +14,7 @@ import { initialScreenForSearch } from './utils/roomCode.ts';
 type Screen = 'menu' | 'local-setup' | 'local-game' | 'online';
 
 function LocalGame({ config, onExit }: { config: LocalConfig; onExit: () => void }) {
-  const { state, feed, error, dispatch, thinking } = useLocalGame(config, onExit);
+  const { state, feed, events, eventBatchId, error, dispatch, thinking } = useLocalGame(config, onExit);
   const currentId = state.players[state.currentIdx].id;
   const debtorId = state.phase.kind === 'DEBT' ? state.debtQueue[0]?.debtorId : undefined;
   const viewerId = debtorId ?? currentId;
@@ -23,6 +23,8 @@ function LocalGame({ config, onExit }: { config: LocalConfig; onExit: () => void
     <GameScreen
       state={state}
       feed={feed}
+      events={events}
+      eventBatchId={eventBatchId}
       error={error}
       dispatch={dispatch}
       thinking={thinking}
@@ -44,6 +46,8 @@ function OnlineMode({ onBack }: { onBack: () => void }) {
       <GameScreen
         state={online.state}
         feed={online.feed}
+        events={online.events}
+        eventBatchId={online.eventBatchId}
         error={online.error}
         dispatch={online.dispatch}
         thinking={false}

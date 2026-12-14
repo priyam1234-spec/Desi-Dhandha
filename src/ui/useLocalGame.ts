@@ -60,6 +60,11 @@ export function useLocalGame(config: LocalConfig, onExit: () => void) {
   });
   const [error, setError] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
+  const [eventBatch, setEventBatch] = useState<{ events: GameEvent[]; batchId: number }>(() => ({
+    events: initialRef.current!.events,
+    batchId: 0,
+  }));
+  const eventBatchIdRef = useRef(0);
   const stateRef = useRef(state);
   const diceStartedKey = useRef<string | null>(null);
   const diceStartedAt = useRef(0);
@@ -73,6 +78,7 @@ export function useLocalGame(config: LocalConfig, onExit: () => void) {
     stateRef.current = result.state;
     setState(result.state);
     setError(null);
+    setEventBatch({ events: result.events, batchId: ++eventBatchIdRef.current });
     setFeed((old) => {
       const { feed: next, nextId } = appendEvents(old, result.events, result.state, idRef.current);
       idRef.current = nextId;
@@ -119,5 +125,5 @@ export function useLocalGame(config: LocalConfig, onExit: () => void) {
     return () => window.clearTimeout(timer);
   }, [state, dispatch]);
 
-  return { state, feed, error, dispatch, thinking, onExit };
+  return { state, feed, events: eventBatch.events, eventBatchId: eventBatch.batchId, error, dispatch, thinking, onExit };
 }

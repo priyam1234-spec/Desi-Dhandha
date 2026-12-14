@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import { getLegalActions } from '../engine/legal.ts';
-import type { Action, GameState, PlayerId } from '../engine/types.ts';
+import type { Action, GameEvent, GameState, PlayerId } from '../engine/types.ts';
 import { isMuted, playSound, queueSound, setMuted } from '../utils/soundEffects.ts';
 import { ActivityFeed, TONE } from './ActivityFeed.tsx';
 import { ActionBar } from './ActionBar.tsx';
@@ -57,6 +57,7 @@ class Board3DErrorBoundary extends Component<{ onError: () => void; children: Re
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 const EMPTY_MUTED_SENDERS: ReadonlySet<string> = new Set();
+const EMPTY_EVENTS: GameEvent[] = [];
 
 /** One sentence describing what is happening, derived from the current phase. */
 function describePhase(state: GameState, viewerId: PlayerId): string {
@@ -140,6 +141,8 @@ function TileList({ state, onSelect }: { state: GameState; onSelect: (id: number
 export function GameScreen({
   state,
   feed,
+  events = EMPTY_EVENTS,
+  eventBatchId = 0,
   error,
   dispatch,
   thinking,
@@ -165,6 +168,10 @@ export function GameScreen({
 }: {
   state: GameState;
   feed: FeedEntry[];
+  /** Raw events from the latest action/snapshot (for 3D token animation); feed stays the source for text. */
+  events?: GameEvent[];
+  /** Monotonically increasing batch id so the same event batch is never processed twice. */
+  eventBatchId?: number;
   error: string | null;
   dispatch: (a: Action) => void;
   thinking: boolean;
@@ -590,7 +597,13 @@ export function GameScreen({
                   <Suspense
                     fallback={<div className="flex h-full items-center justify-center text-sm text-white/70">Loading 3D board…</div>}
                   >
-                    <Board3D state={state} smallScreen={boardWidth > 0 && boardWidth < 520} onContextLost={handleContextLost} />
+                    <Board3D
+                      state={state}
+                      events={events}
+                      eventBatchId={eventBatchId}
+                      smallScreen={boardWidth > 0 && boardWidth < 520}
+                      onContextLost={handleContextLost}
+                    />
                   </Suspense>
                 </Board3DErrorBoundary>
               </div>
