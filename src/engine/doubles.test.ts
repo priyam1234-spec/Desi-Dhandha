@@ -11,7 +11,7 @@ function ownEverything(s: ReturnType<typeof makeGame>, id = P(0)): void {
 describe('doubles', () => {
   it('grants another roll after the landing resolves', () => {
     const s = makeGame(2);
-    s.players[0].position = 18; // roll 1+1 → Free Parking (no action)
+    s.players[0].position = 18; // roll 1+1 → Chai Tapri (no action)
     const rng = scriptedRng(diceScript([1, 1]));
     const { state, events } = act(s, { type: 'ROLL_DICE', playerId: P(0) }, rng);
     expect(events.some((e) => e.type === 'DICE' && e.doubles)).toBe(true);

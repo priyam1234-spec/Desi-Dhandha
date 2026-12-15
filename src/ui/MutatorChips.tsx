@@ -67,9 +67,9 @@ export function MutatorChips({ state }: { state: GameState }) {
           ))}
           {active.length === 0 && jackpot ? (
             <li className="rounded-xl border border-white/10 bg-black/20 px-3 py-2">
-              <p className="text-sm font-semibold text-ink">🅿️ Free Parking Jackpot</p>
+              <p className="text-sm font-semibold text-ink">🅿️ Chai Tapri Jackpot</p>
               <p className="mt-0.5 text-xs leading-5 text-ink/70">
-                Taxes, card fines and jail fees fill a pot instead of the Bank. Land on Free Parking to collect it
+                Taxes, card fines and Thana fees fill a pot instead of the Bank. Land on Chai Tapri to collect it
                 all.
               </p>
               <p className="mt-1 text-xs font-semibold text-gold">Current pot: {formatMoney(pot)}</p>

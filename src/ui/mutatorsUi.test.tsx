@@ -19,7 +19,7 @@ describe('MutatorChips', () => {
     own(s, 6, P(0));
     s.hotPropertyTileId = 6;
     const html = renderToStaticMarkup(<MutatorChips state={s} />);
-    expect(html).toContain('Free Parking Jackpot');
+    expect(html).toContain('Chai Tapri Jackpot');
     expect(html).toContain('Rent Rush');
     expect(html).toContain('Hot Property');
     expect(html).toContain('Pot ₹250');
@@ -41,7 +41,7 @@ describe('MutatorPicker', () => {
     const html = renderToStaticMarkup(<MutatorPicker value={['rent-rush']} onChange={() => undefined} />);
     expect(html).toContain('Mutators (optional)');
     for (const name of [
-      'Free Parking Jackpot',
+      'Chai Tapri Jackpot',
       'Random Starting Deals',
       'Rent Rush',
       'Hot Property',
@@ -49,7 +49,7 @@ describe('MutatorPicker', () => {
     ]) {
       expect(html).toContain(name);
     }
-    expect(html).toContain('Land on Free Parking to collect it all');
+    expect(html).toContain('Land on Chai Tapri to collect it all');
     expect(html).toContain('checked');
   });
 });

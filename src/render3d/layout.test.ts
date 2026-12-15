@@ -22,7 +22,7 @@ describe('tileIndexToPosition corners (larger 1.5 x 1.5 tiles)', () => {
   it('10 Jail is bottom-left', () => {
     expect(tileIndexToPosition(10)).toEqual({ x: -5.25, z: 5.25, width: 1.5, depth: 1.5 });
   });
-  it('20 Free Parking is top-left', () => {
+  it('20 Chai Tapri is top-left', () => {
     expect(tileIndexToPosition(20)).toEqual({ x: -5.25, z: -5.25, width: 1.5, depth: 1.5 });
   });
   it('30 Go To Jail is top-right', () => {

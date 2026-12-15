@@ -510,7 +510,7 @@ describe('chaos instant effects at the round wrap', () => {
     expect(checkInvariants(wrapped.state)).toEqual([]);
   });
 
-  it('Jailbreak frees everyone before the next turn and keeps their jail cards', () => {
+  it('Thana Break frees everyone before the next turn and keeps their Thana cards', () => {
     const s = makeGame(2, { houseRules: { chaosLevel: 'medium' } });
     const gojfId = Object.values(s.cards).find((c) => c.action === 'GET_OUT_OF_JAIL')!.id;
     const deck = s.decks[s.cards[gojfId].deck];

@@ -10,7 +10,7 @@ describe('tileLabelLines', () => {
   });
 
   it('wraps medium names onto two lines', () => {
-    expect(tileLabelLines('Community Chest')).toEqual(['Community', 'Chest']);
+    expect(tileLabelLines('Chai Tapri')).toEqual(['Chai', 'Tapri']);
     expect(tileLabelLines('Electric Company')).toEqual(['Electric', 'Company']);
     expect(tileLabelLines('Income Tax')).toEqual(['Income', 'Tax']);
   });

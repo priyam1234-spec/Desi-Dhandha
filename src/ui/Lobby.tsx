@@ -515,7 +515,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
                 />
                 <RuleSelect
                   label="Chaos level"
-                  description="Random events that shake up rent, cash and jail at the start of some rounds."
+                  description="Random events that shake up rent, cash and Thana at the start of some rounds."
                   value={chaosLevel}
                   onChange={(value) => setChaosLevel(value as ChaosLevel)}
                 >

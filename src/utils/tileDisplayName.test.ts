@@ -23,7 +23,7 @@ describe('tileDisplayName', () => {
       const impostors = BOARD_TILES.filter((t) => t.id !== tile.id && t.name === display);
       const sameNamedIds = BOARD_TILES.filter((t) => t.name === getTile(tile.id).name).map((t) => t.id);
       for (const impostor of impostors) {
-        // Repeated data names (Chance ×3, Community Chest ×3) legitimately share a label.
+        // Repeated data names (Kismat ×3, Chanda ×3) legitimately share a label.
         expect(sameNamedIds, `tile ${tile.id} "${display}" is tile ${impostor.id}'s name`).toContain(impostor.id);
       }
       // Shortenings only: dropping the soft-hyphen breaks must give either the

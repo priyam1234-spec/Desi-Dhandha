@@ -1089,7 +1089,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                   />
                   <RuleSelect
                     label="Chaos level"
-                    description="Random events that shake up rent, cash and jail at the start of some rounds."
+                    description="Random events that shake up rent, cash and Thana at the start of some rounds."
                     value={lobby.houseRules.chaosLevel}
                     onChange={(value) => void online.setRules({ chaosLevel: value as ChaosLevel })}
                     disabled={!connected}

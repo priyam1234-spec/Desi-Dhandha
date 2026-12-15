@@ -96,7 +96,7 @@ describe('Random Starting Deals', () => {
   });
 });
 
-describe('Free Parking Jackpot', () => {
+describe('Chai Tapri Jackpot', () => {
   const jackpotGame = () =>
     makeGame(2, { houseRules: { chaosLevel: 'off', mutators: ['free-parking-jackpot'] } });
 
@@ -155,7 +155,7 @@ describe('Free Parking Jackpot', () => {
     expect(freeParkingPotOf(wrapped)).toBe(0);
   });
 
-  it('pays the whole pot on Free Parking and empties it', () => {
+  it('pays the whole pot on Chai Tapri and empties it', () => {
     const s = jackpotGame();
     s.freeParkingPot = 350;
     s.players[0].position = 18;

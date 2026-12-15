@@ -67,12 +67,12 @@ export function TradeOfferPanel({
         <div>
           <b>{from.name}</b> gives: {names(offer.giveTileIds)}
           {offer.giveCash > 0 ? ` + ${formatMoney(offer.giveCash)}` : ''}
-          {offer.giveJailCardIds.length ? ` + ${offer.giveJailCardIds.length} jail card(s)` : ''}
+          {offer.giveJailCardIds.length ? ` + ${offer.giveJailCardIds.length} Thana card(s)` : ''}
         </div>
         <div>
           <b>{to.name}</b> gives: {names(offer.getTileIds)}
           {offer.getCash > 0 ? ` + ${formatMoney(offer.getCash)}` : ''}
-          {offer.getJailCardIds.length ? ` + ${offer.getJailCardIds.length} jail card(s)` : ''}
+          {offer.getJailCardIds.length ? ` + ${offer.getJailCardIds.length} Thana card(s)` : ''}
         </div>
         <SetImpactLine state={state} offer={offer} playerId={offer.fromId} name={from.name} />
         <SetImpactLine state={state} offer={offer} playerId={offer.toId} name={to.name} />

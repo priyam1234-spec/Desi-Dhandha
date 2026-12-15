@@ -65,7 +65,7 @@ describe('jail', () => {
     expect(state.phase.kind).toBe('AWAIT_ROLL');
   });
 
-  it('a Get Out of Jail Free card releases the player and returns to the deck', () => {
+  it('a Get Out of Thana Free card releases the player and returns to the deck', () => {
     const s = makeGame(2);
     jailPlayer(s);
     s.players[0].jailCards = ['ch_6'];

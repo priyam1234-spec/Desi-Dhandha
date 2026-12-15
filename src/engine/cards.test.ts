@@ -26,7 +26,7 @@ describe('cards', () => {
     expect(events.some((e) => e.type === 'CARD_DRAWN' && e.cardId === 'ch_15')).toBe(true);
   });
 
-  it('keeps a Get Out of Jail Free card in hand (not discarded)', () => {
+  it('keeps a Get Out of Thana Free card in hand (not discarded)', () => {
     const s = makeGame(2);
     putOnTop(s, 'CHANCE', 'ch_6');
     const { state } = act(s, { type: 'ROLL_DICE', playerId: P(0) }, scriptedRng(diceScript([3, 4])));
@@ -71,7 +71,7 @@ describe('cards', () => {
 
   it('collects from every other player', () => {
     const s = makeGame(3);
-    s.players[0].position = 14; // +3 → Community Chest 17
+    s.players[0].position = 14; // +3 → Chanda 17
     putOnTop(s, 'COMMUNITY_CHEST', 'cc_1'); // collect 50 from each
     const { state } = act(s, { type: 'ROLL_DICE', playerId: P(0) }, scriptedRng(diceScript([1, 2])));
     expect(state.players[0].cash).toBe(1600);

@@ -64,7 +64,7 @@ const PAYMENT_LABELS: Record<PaymentReason, string> = {
   CARD_COLLECT: 'card payout',
   CHAOS: 'chaos',
   TRADE: 'trade',
-  JACKPOT: 'Free Parking jackpot',
+  JACKPOT: 'Chai Tapri jackpot',
   UNDERDOG: 'underdog boost',
 };
 
@@ -147,13 +147,13 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
       const name = nameOf(s, event.playerId);
       return {
         id: index,
-        text: name === 'You' ? 'You were sent to Jail.' : `${name} was sent to Jail.`,
+        text: name === 'You' ? 'You were sent to Thana.' : `${name} was sent to Thana.`,
         tone: 'jail',
         sound: 'jail',
       };
     }
     case 'LEFT_JAIL':
-      return { id: index, text: `${nameOf(s, event.playerId)} left Jail (${event.how.toLowerCase()}).`, tone: 'good', sound: 'free' };
+      return { id: index, text: `${nameOf(s, event.playerId)} left Thana (${event.how.toLowerCase()}).`, tone: 'good', sound: 'free' };
     case 'BUILT':
       return {
         id: index,
@@ -298,9 +298,9 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
       });
       const suffix =
         event.eventId === 'jailbreak'
-          ? ' left Jail.'
+          ? ' left Thana.'
           : event.eventId === 'raid'
-            ? ' was raided to Jail.'
+            ? ' was raided to Thana.'
             : '.';
       const resultTone: FeedEntry['tone'] =
         event.eventId === 'raid'

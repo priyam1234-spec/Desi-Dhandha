@@ -551,7 +551,7 @@ export function ActionBar({
         )}
         {current.inJail && has('USE_JAIL_CARD') && (
           <button className={secondary} disabled={locked} onClick={() => dispatch({ type: 'USE_JAIL_CARD', playerId: current.id })}>
-            Use jail card
+            Use Thana card
           </button>
         )}
       </div>,

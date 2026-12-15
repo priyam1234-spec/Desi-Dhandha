@@ -91,13 +91,13 @@ export function describeSpecialTile(tile: BoardTile, state?: GameState): string 
     case 'GO':
       return `Pass GO to collect ${formatMoney(state ? goSalaryFor(state) : GO_SALARY)}.`;
     case 'CHANCE':
-      return 'Draw a Chance card.';
+      return 'Draw a Kismat card.';
     case 'COMMUNITY_CHEST':
-      return 'Draw a Community Chest card.';
+      return 'Draw a Chanda card.';
     case 'JAIL':
-      return 'Just visiting — roll doubles or pay bail from inside Jail.';
+      return 'Just visiting — roll doubles or pay bail from inside Thana.';
     case 'GO_TO_JAIL':
-      return 'Go directly to Jail.';
+      return 'Go directly to Thana.';
     case 'FREE_PARKING':
       return 'Rest stop — nothing happens.';
     default:

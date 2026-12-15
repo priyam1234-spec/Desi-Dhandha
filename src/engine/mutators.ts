@@ -14,9 +14,9 @@ export interface MutatorDef {
 export const MUTATORS: Record<MutatorId, MutatorDef> = {
   'free-parking-jackpot': {
     id: 'free-parking-jackpot',
-    name: 'Free Parking Jackpot',
+    name: 'Chai Tapri Jackpot',
     emoji: '🅿️',
-    description: 'Taxes, card fines and jail fees fill a pot instead of the Bank. Land on Free Parking to collect it all.',
+    description: 'Taxes, card fines and Thana fees fill a pot instead of the Bank. Land on Chai Tapri to collect it all.',
   },
   'random-starting-deals': {
     id: 'random-starting-deals',

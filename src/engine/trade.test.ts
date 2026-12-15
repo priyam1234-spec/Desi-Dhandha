@@ -146,7 +146,7 @@ describe('trades', () => {
     expect(checkInvariants(state)).toEqual([]);
   });
 
-  it('moves Get Out of Jail Free cards between players', () => {
+  it('moves Get Out of Thana Free cards between players', () => {
     const s = tradeSetup();
     s.players[0].jailCards = ['ch_6'];
     s.decks.CHANCE.draw = s.decks.CHANCE.draw.filter((id) => id !== 'ch_6');

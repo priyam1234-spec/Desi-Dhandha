@@ -29,8 +29,8 @@ const ICONS: Record<string, string> = {
 const CORNER_LABEL: Record<number, string[]> = {
   0: ['GO'],
   10: ['Just', 'Visiting'],
-  20: ['Free', 'Parking'],
-  30: ['Go To', 'Jail'],
+  20: ['Chai', 'Tapri'],
+  30: ['Go To', 'Thana'],
 };
 
 const RENT_LABELS = ['Rent', '1 house', '2 houses', '3 houses', '4 houses', 'Hotel'];

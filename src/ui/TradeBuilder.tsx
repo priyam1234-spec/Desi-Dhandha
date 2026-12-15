@@ -164,7 +164,7 @@ export function TradeBuilder({
             />
             {me.jailCards.length > 0 && (
               <div className="mt-2 text-[11px] text-white/60">
-                Jail cards:
+                Thana cards:
                 {me.jailCards.map((id) => (
                   <label key={id} className="ml-2 inline-flex items-center gap-1">
                     <input type="checkbox" checked={giveCards.includes(id)} onChange={() => toggleCard(giveCards, setGiveCards, id)} className="accent-yellow-400" />
@@ -191,7 +191,7 @@ export function TradeBuilder({
             />
             {partner.jailCards.length > 0 && (
               <div className="mt-2 text-[11px] text-white/60">
-                Jail cards:
+                Thana cards:
                 {partner.jailCards.map((id) => (
                   <label key={id} className="ml-2 inline-flex items-center gap-1">
                     <input type="checkbox" checked={getCards.includes(id)} onChange={() => toggleCard(getCards, setGetCards, id)} className="accent-yellow-400" />
@@ -212,7 +212,7 @@ export function TradeBuilder({
         {impactLine(partner.name, partnerImpact)}
         {isEmpty && (
           <div className="mt-2 text-[11px] text-white/50">
-            Choose at least one property, jail card or cash amount to send {mode === 'COUNTER' ? 'a counter-offer' : 'an offer'}.
+            Choose at least one property, Thana card or cash amount to send {mode === 'COUNTER' ? 'a counter-offer' : 'an offer'}.
           </div>
         )}
 

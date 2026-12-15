@@ -216,7 +216,7 @@ describe('chaos feed entries', () => {
       s,
       1,
     );
-    expect(raid?.text).toContain('raided to Jail.');
+    expect(raid?.text).toContain('raided to Thana.');
     expect(raid?.tone).toBe('jail');
     expect(raid?.sound).toBe('jail');
 

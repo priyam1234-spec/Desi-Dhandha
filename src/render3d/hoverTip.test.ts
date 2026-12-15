@@ -133,9 +133,9 @@ describe('describeSpecialTile', () => {
     expect(describeSpecialTile(getTile(0))).toMatch(/Pass GO/);
     expect(describeSpecialTile(getTile(10))).toMatch(/Just visiting/);
     expect(describeSpecialTile(getTile(20))).toMatch(/Rest stop/);
-    expect(describeSpecialTile(getTile(30))).toMatch(/directly to Jail/);
-    expect(describeSpecialTile(getTile(7))).toBe('Draw a Chance card.');
-    expect(describeSpecialTile(getTile(2))).toBe('Draw a Community Chest card.');
+    expect(describeSpecialTile(getTile(30))).toMatch(/directly to Thana/);
+    expect(describeSpecialTile(getTile(7))).toBe('Draw a Kismat card.');
+    expect(describeSpecialTile(getTile(2))).toBe('Draw a Chanda card.');
   });
 
   it('uses the doubled salary during Bonus Salary', () => {

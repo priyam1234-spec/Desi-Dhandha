@@ -125,7 +125,7 @@ function describePhase(state: GameState, viewerId: PlayerId): string {
   switch (ph.kind) {
     case 'AWAIT_ROLL':
       if (current.inJail) {
-        return yourTurn ? 'Roll for doubles, or pay bail to get out' : `${current.name} is stuck in Jail…`;
+        return yourTurn ? 'Roll for doubles, or pay bail to get out' : `${current.name} is stuck in Thana…`;
       }
       return yourTurn ? 'Your turn to roll' : `${current.name} is rolling…`;
     case 'AWAIT_BUY': {
