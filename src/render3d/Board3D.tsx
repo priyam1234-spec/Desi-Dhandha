@@ -19,27 +19,39 @@ import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
 import {
   AZIMUTH_PER_PX,
   DEFAULT_CAMERA_VIEW,
+  ELEVATION_PRESETS,
   FOLLOW_PAUSE_MS,
+  MAX_ELEVATION_DEG,
+  MIN_ELEVATION_DEG,
   TAP_MOVE_PX,
+  cameraDistanceForView,
   cameraPositionForView,
   clampCameraView,
+  classifyDragAxis,
+  classifyPinchGesture,
+  currentElevationPresetId,
+  cycleElevationPreset,
+  elevationOf,
   focusCameraViewForTile,
   followTargetPoint,
   initialDprCap,
   interpolateCameraView,
+  isFitView,
   isFollowPaused,
   isTap,
   maxZoomForViewport,
   moveTargetBy,
+  parseCameraSettings,
   recenterCameraView,
   rotateCameraView,
   screenDragTargetDelta,
   shouldSnapCamera,
   shouldStepDownDpr,
   stepDownDpr,
+  tiltCameraView,
   zoomAboutBoardPoint,
 } from './cameraControl.ts';
-import type { BoardPoint, CameraViewState, CameraViewport } from './cameraControl.ts';
+import type { BoardPoint, CameraViewState, CameraViewport, PinchGestureKind } from './cameraControl.ts';
 import { TILE_LABEL_SHORT_MAX_CHARS, tileLabelLines, tileLabelShortForm } from './tileLabels.ts';
 import { tileDisplayName } from '../utils/tileDisplayName.ts';
 import { groupColors, groupMarkers, tokens, withAlpha } from '../theme/tokens.ts';
@@ -1165,11 +1177,13 @@ function DemandRefresh({ state }: { state: GameState }) {
 }
 
 /**
- * Applies the camera-control view (target + zoom at the fixed 65°
- * elevation) to the R3F camera every rendered frame. The view lives in a
- * ref owned by Board3D; gestures/animation mutate it and invalidate, so
- * `frameloop="demand"` still rests between frames. On resize the view is
- * re-clamped against the new aspect (fit distance changed).
+ * Applies the camera-control view (target + zoom at the view's elevation,
+ * 40°–88°, default 65°) to the R3F camera every rendered frame. The view
+ * lives in a ref owned by Board3D; gestures/animation mutate it and
+ * invalidate, so `frameloop="demand"` still rests between frames. On resize
+ * the view is re-clamped against the new aspect (fit distance changed).
+ * Near/far planes track the current camera distance so close zoomed views
+ * at a low tilt never clip the slab and distant fits never z-fight.
  */
 function CameraRig({
   cameraRef,
@@ -1201,6 +1215,14 @@ function CameraRig({
     const view = viewRef.current;
     perspective.position.set(...cameraPositionForView(view, viewport));
     perspective.lookAt(view.targetX, 0, view.targetZ);
+    const distance = cameraDistanceForView(view, viewport);
+    const near = Math.max(0.05, Math.min(1, distance * 0.02));
+    const far = distance + 160;
+    if (Math.abs(perspective.near - near) > 0.001 || Math.abs(perspective.far - far) > 0.01) {
+      perspective.near = near;
+      perspective.far = far;
+      perspective.updateProjectionMatrix();
+    }
   });
   return null;
 }
@@ -1379,12 +1401,17 @@ export default function Board3D({
     viewLoadedRef.current = true;
     try {
       const raw = localStorage.getItem(CAMERA_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { preset?: unknown };
-        const p = parsed.preset as Partial<CameraViewState> | undefined;
-        if (p && typeof p.targetX === 'number' && typeof p.targetZ === 'number' && typeof p.zoom === 'number') {
-          viewRef.current = { targetX: p.targetX, targetZ: p.targetZ, zoom: Math.min(Math.max(p.zoom, 1), 5) };
-        }
+      const preset = parseCameraSettings(raw).preset;
+      if (preset) {
+        // Persisted preset carries zoom/target plus clamped azimuth and
+        // elevation (parseCameraSettings falls back to defaults when absent).
+        viewRef.current = {
+          targetX: preset.targetX,
+          targetZ: preset.targetZ,
+          zoom: preset.zoom,
+          ...(preset.azimuthRad !== undefined ? { azimuthRad: preset.azimuthRad } : {}),
+          ...(preset.elevationDeg !== undefined ? { elevationDeg: preset.elevationDeg } : {}),
+        };
       }
     } catch {
       // ignore invalid data
@@ -1443,6 +1470,13 @@ export default function Board3D({
     [ownerTintMesh],
   );
   const [zoomed, setZoomed] = useState(false);
+  // Toolbar tilt UI: rounded elevation (degrees) + whether the view is the
+  // resting fit, mirrored from the view ref in applyView (integers/booleans
+  // bail out of re-rendering once settled). The live region announces tilt
+  // changes for screen readers via textContent writes (no re-render).
+  const [elevationUiDeg, setElevationUiDeg] = useState(() => Math.round(elevationOf(viewRef.current)));
+  const [cameraAtRest, setCameraAtRest] = useState(() => isFitView(viewRef.current));
+  const tiltLiveRef = useRef<HTMLSpanElement | null>(null);
   const [focusedTileId, setFocusedTileId] = useState<number | null>(null);
   const [followMode, setFollowMode] = useState<boolean>(() => {
     try {
@@ -1454,11 +1488,25 @@ export default function Board3D({
       return false;
     }
   });
+  // Ref mirror so once-bound handlers (keyboard) persist the live follow flag.
+  const followModeRef = useRef(followMode);
+  followModeRef.current = followMode;
   const [dprCap, setDprCap] = useState<number>(() => initialDprCap(smallScreen));
   const [atMaxZoom, setAtMaxZoom] = useState(false);
   const animRef = useRef<{ from: CameraViewState; to: CameraViewState; start: number; raf: number } | null>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
-  const pinchRef = useRef<{ distance: number; midX: number; midY: number } | null>(null);
+  const pinchRef = useRef<{
+    distance: number;
+    midX: number;
+    midY: number;
+    startDistance: number;
+    startMidY: number;
+    kind: PinchGestureKind;
+  } | null>(null);
+  /** Fit-view / orbit drag: locked dominant axis, and pan-vs-orbit mode for the current pointer. */
+  const dragAxisRef = useRef<'x' | 'y' | null>(null);
+  const dragModeRef = useRef<'pan' | 'orbit'>('pan');
+  const tiltDraggedRef = useRef(false);
   const lastPanRef = useRef<{ x: number; y: number } | null>(null);
   const draggingRef = useRef(false);
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
@@ -1469,7 +1517,7 @@ export default function Board3D({
   const [hoverTileId, setHoverTileId] = useState<number | null>(null);
   const hoverTileIdRef = useRef<number | null>(null);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
-  const downRef = useRef<{ x: number; y: number; time: number; tileId: number | null; diceBusy: boolean } | null>(null);
+  const downRef = useRef<{ x: number; y: number; time: number; tileId: number | null; diceBusy: boolean; orbitOnly: boolean } | null>(null);
   const dwellTimerRef = useRef<number | null>(null);
   const dwellCandidateRef = useRef<{ tileId: number; since: number } | null>(null);
   const cancelDwell = () => {
@@ -1527,8 +1575,34 @@ export default function Board3D({
     const clamped = clampCameraView(next, viewport);
     viewRef.current = clamped;
     setZoomed(clamped.zoom > 1.001);
-    setAtMaxZoom(clamped.zoom >= maxZoomForViewport(viewport) - 1e-9);
+    setAtMaxZoom(
+      clamped.zoom >= maxZoomForViewport(viewport, { elevationDeg: elevationOf(clamped) }) - 1e-9,
+    );
+    setElevationUiDeg(Math.round(elevationOf(clamped)));
+    setCameraAtRest(isFitView(clamped));
     invalidateRef.current();
+  };
+
+  /** Persist follow mode + the current (or given) preset view, tilt included. */
+  const persistCameraSettings = (preset?: CameraViewState) => {
+    try {
+      localStorage.setItem(
+        CAMERA_STORAGE_KEY,
+        JSON.stringify({ follow: followModeRef.current, preset: preset ?? viewRef.current }),
+      );
+    } catch {
+      // storage unavailable — settings just won't persist
+    }
+  };
+
+  /** Announce the tilt to screen readers ("Tilt 45 degrees"), polite priority. */
+  const announceTilt = (elevationDeg: number) => {
+    const el = tiltLiveRef.current;
+    if (!el) return;
+    el.textContent = '';
+    window.requestAnimationFrame(() => {
+      el.textContent = `Tilt ${Math.round(elevationDeg)} degrees`;
+    });
   };
 
   const cancelViewAnimation = () => {
@@ -1550,6 +1624,7 @@ export default function Board3D({
     }
     const viewport = getCameraViewport();
     const target = clampCameraView(to, viewport);
+    persistCameraSettings(target);
     if (shouldSnapCamera(prefersReducedMotion(), document.hidden) || durationMs <= 0) {
       applyView(target);
       return;
@@ -1783,15 +1858,19 @@ export default function Board3D({
   }, [hoverTileId]);
 
   // ── Gestures on the pick layer ────────────────────────────────
-  // One finger/mouse drag pans (only meaningful zoomed in — the clamp pins
-  // the target at fit view), two fingers pinch-zoom about the moving
-  // midpoint, wheel zooms about the cursor, double-tap/click resets. A
-  // press that stays within TAP_MOVE_PX/TAP_TIME_MS is a tap and selects
-  // the tile (step 3 also focuses it); anything else is a camera gesture
-  // and must never select. dataset flags on the pick layer tell Dice3D's
-  // tap-to-skip listener about tile taps and camera gestures.
+  // At the fit view a drag orbits (dominant-axis locked: horizontal
+  // rotates, vertical tilts — mouse only; one-finger touch vertical stays
+  // page scroll). Zoomed in, left-drag/one-finger pans while right-drag or
+  // Shift+left-drag orbits. Two fingers classify as pinch-zoom or
+  // midpoint-tilt per gesture, wheel zooms about the cursor, double-tap/
+  // click resets. A press that stays within TAP_MOVE_PX/TAP_TIME_MS is a
+  // tap and selects the tile (step 3 also focuses it); anything else is a
+  // camera gesture and must never select. dataset flags on the pick layer
+  // tell Dice3D's tap-to-skip listener about tile taps and camera gestures.
   const DOUBLE_TAP_MS = 320;
   const DOUBLE_TAP_PX = 48;
+  /** Drag distance → tilt: degrees per vertical pixel in an orbit/tilt drag. */
+  const TILT_DEG_PER_PX = 0.15;
 
   const markCameraGesture = () => {
     if (pickRef.current) pickRef.current.dataset.cameraGesture = '1';
@@ -1808,7 +1887,10 @@ export default function Board3D({
 
   const onPickDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     cancelViewAnimation();
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const isMouse = e.pointerType === 'mouse';
+    // Left button (or touch) starts a gesture; the right button starts an
+    // orbit drag when zoomed (context menu is suppressed on the pick layer).
+    if (isMouse && e.button !== 0 && e.button !== 2) return;
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -1829,21 +1911,33 @@ export default function Board3D({
       markCameraGesture();
       const [a, b] = [...pointersRef.current.values()];
       if (a && b) {
-        pinchRef.current = {
-          distance: Math.hypot(a.x - b.x, a.y - b.y),
-          midX: (a.x + b.x) / 2,
-          midY: (a.y + b.y) / 2,
-        };
+        const distance = Math.hypot(a.x - b.x, a.y - b.y);
+        const midX = (a.x + b.x) / 2;
+        const midY = (a.y + b.y) / 2;
+        pinchRef.current = { distance, midX, midY, startDistance: distance, startMidY: midY, kind: 'undecided' };
       }
       return;
     }
     if (pointersRef.current.size > 2) return;
+    // Single-pointer mode: orbit (rotate/tilt, dominant-axis locked) at the
+    // fit view for any pointer, and for mouse right-drag / Shift+left-drag
+    // when zoomed; otherwise pan (zoomed left-drag / one-finger touch).
+    dragAxisRef.current = null;
+    tiltDraggedRef.current = false;
+    dragModeRef.current =
+      isMouse && (e.button === 2 || e.shiftKey)
+        ? 'orbit'
+        : viewRef.current.zoom > 1.001
+          ? 'pan'
+          : 'orbit';
     downRef.current = {
       x: e.clientX,
       y: e.clientY,
       time: performance.now(),
       tileId,
       diceBusy: diceQueueRef.current?.isBusy() ?? false,
+      // Right-button / Shift orbit presses are camera-only, never taps.
+      orbitOnly: isMouse && (e.button === 2 || e.shiftKey),
     };
     lastPanRef.current = { x: e.clientX, y: e.clientY };
     draggingRef.current = false;
@@ -1859,14 +1953,31 @@ export default function Board3D({
       const midX = (a.x + b.x) / 2;
       const midY = (a.y + b.y) / 2;
       const prev = pinchRef.current;
-      if (prev.distance > 0 && distance > 0) {
+      // Classify once per gesture: dominant pinch-distance change zooms,
+      // dominant vertical midpoint travel tilts; neither acts until decided.
+      const kind = classifyPinchGesture({
+        pinchChangePx: distance - prev.startDistance,
+        midpointVerticalPx: midY - prev.startMidY,
+        locked: prev.kind,
+      });
+      const viewport = getCameraViewport();
+      if (kind === 'tilt') {
+        const dMidY = midY - prev.midY;
+        if (dMidY !== 0) {
+          // Dragging the midpoint up tilts toward top-down, down lowers.
+          applyView(tiltCameraView(viewRef.current, -dMidY * TILT_DEG_PER_PX, viewport));
+          tiltDraggedRef.current = true;
+          markCameraGesture();
+          clearHover();
+        }
+      } else if (kind === 'pinch' && prev.distance > 0 && distance > 0) {
         const anchor =
           pickBoardPoint(prev.midX, prev.midY) ?? { x: viewRef.current.targetX, z: viewRef.current.targetZ };
-        applyView(zoomAboutBoardPoint(viewRef.current, anchor, distance / prev.distance, getCameraViewport()));
+        applyView(zoomAboutBoardPoint(viewRef.current, anchor, distance / prev.distance, viewport));
         markCameraGesture();
         clearHover();
       }
-      pinchRef.current = { distance, midX, midY };
+      pinchRef.current = { ...prev, distance, midX, midY, kind };
       return;
     }
     if (pointersRef.current.size !== 1) return;
@@ -1883,11 +1994,23 @@ export default function Board3D({
       if (dx !== 0 || dy !== 0) {
         const viewport = getCameraViewport();
         const view = viewRef.current;
-        if (view.zoom <= 1.001) {
-          // Fit view: pan is pinned to centre, so a horizontal drag rotates
-          // azimuth instead (clamped ±35°); vertical swipes are left to the
-          // page scroll (touch-action: pan-y) and never reach here as pans.
-          if (dx !== 0) applyView(rotateCameraView(view, dx * AZIMUTH_PER_PX, viewport));
+        if (dragModeRef.current === 'orbit') {
+          // Dominant-axis lock from total travel: horizontal rotates the
+          // azimuth, vertical tilts. One-finger touch at the fit view never
+          // tilts (vertical stays page scroll under touch-action: pan-y);
+          // mouse orbit and two-finger gestures own the vertical axis.
+          if (dragAxisRef.current === null && down) {
+            dragAxisRef.current = classifyDragAxis(e.clientX - down.x, e.clientY - down.y);
+          }
+          if (dragAxisRef.current === 'x') {
+            if (dx !== 0) applyView(rotateCameraView(view, dx * AZIMUTH_PER_PX, viewport));
+          } else if (dragAxisRef.current === 'y') {
+            const touchAtFit = e.pointerType !== 'mouse' && view.zoom <= 1.001;
+            if (!touchAtFit && dy !== 0) {
+              applyView(tiltCameraView(view, -dy * TILT_DEG_PER_PX, viewport));
+              tiltDraggedRef.current = true;
+            }
+          }
         } else {
           applyView(moveTargetBy(view, screenDragTargetDelta(dx, dy, view, viewport), viewport));
         }
@@ -1902,6 +2025,8 @@ export default function Board3D({
       // Pinch released into a one-finger pan: continue panning, never tap.
       pinchRef.current = null;
       draggingRef.current = true;
+      dragModeRef.current = 'pan';
+      dragAxisRef.current = null;
       markCameraGesture();
       const [remaining] = [...pointersRef.current.values()];
       lastPanRef.current = remaining ? { ...remaining } : null;
@@ -1916,7 +2041,15 @@ export default function Board3D({
     const down = downRef.current;
     downRef.current = null;
     clearGestureFlagsSoon();
-    if (!down || wasDragging || down.diceBusy) return;
+    if (wasDragging) {
+      // Gesture ended: persist the final view (tilt included) and announce
+      // the tilt once, rather than on every drag move.
+      persistCameraSettings();
+      if (tiltDraggedRef.current) announceTilt(elevationOf(viewRef.current));
+    }
+    dragAxisRef.current = null;
+    tiltDraggedRef.current = false;
+    if (!down || wasDragging || down.diceBusy || down.orbitOnly) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     if (!isTap(moved, performance.now() - down.time)) return;
     const now = performance.now();
@@ -1937,7 +2070,7 @@ export default function Board3D({
       // Tap-to-focus: ease to the tile at readable zoom, highlight it, and
       // open the same deed preview the 2D board opens (parent's onSelect).
       setFocusedTileId(id);
-      animateViewTo(focusCameraViewForTile(id, getCameraViewport()));
+      animateViewTo(focusCameraViewForTile(id, getCameraViewport(), undefined, elevationOf(viewRef.current)));
       onSelectRef.current?.(id);
     }
   };
@@ -1947,6 +2080,8 @@ export default function Board3D({
     if (pointersRef.current.size === 0) {
       pinchRef.current = null;
       draggingRef.current = false;
+      dragAxisRef.current = null;
+      tiltDraggedRef.current = false;
       lastPanRef.current = null;
       downRef.current = null;
       clearGestureFlagsSoon();
@@ -1977,9 +2112,11 @@ export default function Board3D({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keyboard camera controls (desktop): arrow keys rotate, +/- zoom, 0 resets.
-  // Only active when the canvas wrapper or its camera buttons are focused,
-  // and never while typing in an input/textarea/contentEditable.
+  // Keyboard camera controls (desktop): Left/Right rotate, Up/Down tilt
+  // (PageUp/PageDown larger tilt steps), +/- zoom, 0 resets everything
+  // (including tilt). Only active when the canvas wrapper or its camera
+  // buttons are focused, and never while typing in an
+  // input/textarea/contentEditable.
   useEffect(() => {
     const wrap = rootRef.current;
     if (!wrap) return;
@@ -2002,14 +2139,21 @@ export default function Board3D({
         pauseFollow();
         const step = 0.09;
         applyView(rotateCameraView(view, e.key === 'ArrowRight' ? step : -step, viewport));
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      } else if (
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'PageUp' ||
+        e.key === 'PageDown'
+      ) {
         e.preventDefault();
         pauseFollow();
-        const step = 0.4;
-        applyView({
-          ...view,
-          targetZ: view.targetZ + (e.key === 'ArrowDown' ? step : -step),
-        });
+        cancelViewAnimation();
+        const big = e.key === 'PageUp' || e.key === 'PageDown';
+        const towardTopDown = e.key === 'ArrowUp' || e.key === 'PageUp';
+        const stepDeg = big ? 15 : 5;
+        applyView(tiltCameraView(view, towardTopDown ? stepDeg : -stepDeg, viewport));
+        announceTilt(elevationOf(viewRef.current));
+        persistCameraSettings();
       } else if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         pauseFollow();
@@ -2049,6 +2193,71 @@ export default function Board3D({
       zoomAboutBoardPoint(view, { x: view.targetX, z: view.targetZ }, factor, getCameraViewport()),
     );
   };
+  // Tilt buttons: one eased ~5° step per press (~250ms; snaps instantly
+  // under reduced motion via animateViewTo), hold to repeat every ~80ms.
+  // The pointerdown step suppresses the ensuing click so a press applies
+  // exactly once; keyboard activation (click without pointerdown) steps too.
+  const tiltByButton = (deltaDeg: number) => {
+    const view = viewRef.current;
+    const elev = elevationOf(view);
+    if (deltaDeg > 0 && elev >= MAX_ELEVATION_DEG) return;
+    if (deltaDeg < 0 && elev <= MIN_ELEVATION_DEG) return;
+    pauseFollow();
+    const target = tiltCameraView(view, deltaDeg, getCameraViewport());
+    animateViewTo(target, 250);
+    announceTilt(elevationOf(target));
+  };
+  const cycleViewPreset = () => {
+    pauseFollow();
+    const target = cycleElevationPreset(viewRef.current, getCameraViewport());
+    animateViewTo(target, 250);
+    announceTilt(elevationOf(target));
+  };
+  const tiltHoldRef = useRef<{ delay: number; interval: number | null } | null>(null);
+  const tiltClickSuppressedRef = useRef(false);
+  const stopTiltHold = () => {
+    const hold = tiltHoldRef.current;
+    if (!hold) return;
+    window.clearTimeout(hold.delay);
+    if (hold.interval !== null) window.clearInterval(hold.interval);
+    tiltHoldRef.current = null;
+  };
+  useEffect(
+    () => () => {
+      const hold = tiltHoldRef.current;
+      if (hold) {
+        window.clearTimeout(hold.delay);
+        if (hold.interval !== null) window.clearInterval(hold.interval);
+      }
+    },
+    [],
+  );
+  const tiltButtonHandlers = (deltaDeg: number) => ({
+    onPointerDown: () => {
+      tiltByButton(deltaDeg);
+      tiltClickSuppressedRef.current = true;
+      stopTiltHold();
+      const delay = window.setTimeout(() => {
+        const interval = window.setInterval(() => tiltByButton(deltaDeg), 80);
+        if (tiltHoldRef.current) tiltHoldRef.current.interval = interval;
+      }, 300);
+      tiltHoldRef.current = { delay, interval: null };
+    },
+    onPointerUp: stopTiltHold,
+    onPointerLeave: stopTiltHold,
+    onPointerCancel: stopTiltHold,
+    onClick: () => {
+      if (tiltClickSuppressedRef.current) {
+        tiltClickSuppressedRef.current = false;
+        return;
+      }
+      tiltByButton(deltaDeg);
+    },
+  });
+  const currentPresetLabel =
+    ELEVATION_PRESETS.find(
+      (p) => p.id === currentElevationPresetId({ targetX: 0, targetZ: 0, zoom: 1, elevationDeg: elevationUiDeg }),
+    )?.label ?? 'Default';
   const cameraButtonClass =
     'flex h-10 min-w-11 items-center justify-center gap-1 rounded-full border border-white/25 bg-black/55 px-2 text-lg font-bold leading-none text-white shadow backdrop-blur-sm transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-default disabled:opacity-40';
 
@@ -2136,13 +2345,16 @@ export default function Board3D({
       {/* Invisible picking layer: taps/clicks select tiles, mouse hover shows
           the tooltip, drags/pinches/wheel drive the camera. touch-action is
           pan-y at the fit view (vertical page scroll still works and cancels
-          the gesture via pointercancel) and none once zoomed in (the board
-          captures every move; two-finger pinch always zooms). */}
+          the gesture via pointercancel; horizontal drags rotate) and none
+          once zoomed in (the board captures every move). Two fingers are
+          classified per gesture: pinch-zoom or vertical-travel tilt.
+          Right-drag orbits and the context menu is suppressed here. */}
       <div
         ref={pickRef}
         data-board-pick="true"
         className="absolute inset-0"
         style={{ touchAction: zoomed ? 'none' : 'pan-y' }}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={onPickDown}
         onPointerMove={onPickMove}
         onPointerUp={onPickUp}
@@ -2185,12 +2397,47 @@ export default function Board3D({
           <span aria-hidden="true">−</span>
           <span className="hidden text-xs font-semibold min-[1280px]:inline">Zoom out</span>
         </button>
+        {/* Tilt up/down are desktop/tablet-only (>=640px): on phones the
+            cycling View button below is the tilt control, keeping the slim
+            row inside 360px (plus two-finger tilt on the canvas itself). */}
+        <button
+          type="button"
+          className="hidden h-11 min-w-11 items-center justify-center gap-1 rounded-full border border-white/25 bg-black/55 px-2 text-lg font-bold leading-none text-white shadow backdrop-blur-sm transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 min-[640px]:flex aria-disabled:cursor-default aria-disabled:opacity-40"
+          aria-label="Tilt up"
+          title="Tilt up"
+          aria-disabled={elevationUiDeg >= MAX_ELEVATION_DEG}
+          {...tiltButtonHandlers(5)}
+        >
+          <span aria-hidden="true">▲</span>
+          <span className="hidden text-xs font-semibold min-[1280px]:inline">Tilt up</span>
+        </button>
+        <button
+          type="button"
+          className="hidden h-11 min-w-11 items-center justify-center gap-1 rounded-full border border-white/25 bg-black/55 px-2 text-lg font-bold leading-none text-white shadow backdrop-blur-sm transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 min-[640px]:flex aria-disabled:cursor-default aria-disabled:opacity-40"
+          aria-label="Tilt down"
+          title="Tilt down"
+          aria-disabled={elevationUiDeg <= MIN_ELEVATION_DEG}
+          {...tiltButtonHandlers(-5)}
+        >
+          <span aria-hidden="true">▼</span>
+          <span className="hidden text-xs font-semibold min-[1280px]:inline">Tilt down</span>
+        </button>
+        <button
+          type="button"
+          className={cameraButtonClass.replace('h-10', 'h-11')}
+          aria-label="Cycle camera view preset (Low, Default, Top)"
+          title={`Camera view: ${currentPresetLabel} — activate to cycle Low / Default / Top`}
+          onClick={cycleViewPreset}
+        >
+          <span aria-hidden="true">◐</span>
+          <span className="hidden text-xs font-semibold min-[1280px]:inline">View · {currentPresetLabel}</span>
+        </button>
         <button
           type="button"
           className={cameraButtonClass}
           aria-label="Reset view"
           title="Reset view"
-          disabled={!zoomed && !followMode}
+          disabled={cameraAtRest && !followMode}
           onClick={resetCameraView}
         >
           <span aria-hidden="true">⟲</span>
@@ -2215,7 +2462,9 @@ export default function Board3D({
           onClick={() => {
             const me = viewerId ? state.players.find((p) => p.id === viewerId) : null;
             if (me && !me.bankrupt) {
-              animateViewTo(focusCameraViewForTile(me.position, getCameraViewport()));
+              animateViewTo(
+                focusCameraViewForTile(me.position, getCameraViewport(), undefined, elevationOf(viewRef.current)),
+              );
             }
           }}
         >
@@ -2223,6 +2472,8 @@ export default function Board3D({
           <span className="hidden text-xs font-semibold min-[1280px]:inline">My token</span>
         </button>
       </div>
+      {/* Polite announcements for tilt changes (buttons, presets, keys). */}
+      <span ref={tiltLiveRef} className="sr-only" role="status" aria-live="polite" />
       {hoverTile && (
         <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: Z_INDEX.hoverCard }} role="tooltip">
           <div className="font-display text-[13px] font-bold leading-tight text-gold">{hoverTile.name}</div>

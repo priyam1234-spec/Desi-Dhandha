@@ -3,12 +3,25 @@ import {
   ABSOLUTE_MAX_ZOOM,
   AZIMUTH_LIMIT_RAD,
   DEFAULT_CAMERA_VIEW,
+  DEFAULT_ELEVATION_DEG,
   DPR_LEVELS,
+  ELEVATION_PRESETS,
   FOLLOW_PAUSE_MS,
+  MAX_ELEVATION_DEG,
+  MIN_ELEVATION_DEG,
   MIN_MAX_ZOOM,
+  PINCH_MIN_DISTANCE_CHANGE_PX,
+  PINCH_TILT_MIN_VERTICAL_PX,
   SMALLEST_SIDE_FONT_UNITS,
   TARGET_MIN_FONT_PX,
+  applyElevationPreset,
   azimuthOf,
+  classifyDragAxis,
+  classifyPinchGesture,
+  clampElevationDeg,
+  currentElevationPresetId,
+  cycleElevationPreset,
+  elevationOf,
   followTargetPoint,
   initialDprCap,
   isFollowPaused,
@@ -20,6 +33,7 @@ import {
   shouldSnapCamera,
   shouldStepDownDpr,
   stepDownDpr,
+  tiltCameraView,
   cameraPositionForView,
   clampCameraView,
   easeInOutCubic,
@@ -425,5 +439,169 @@ describe('azimuth rotation (±35°)', () => {
   it('focus resets azimuth to 0 for readability', () => {
     const focused = focusCameraViewForTile(5, SQUARE_390);
     expect(focused.azimuthRad).toBe(0);
+  });
+});
+
+/** Elevation-aware pinhole projection (azimuth 0) for board-corner checks. */
+function projectAtElevation(
+  elevationDeg: number,
+  viewport: CameraViewport,
+  px: number,
+  pz: number,
+): { x: number; y: number } {
+  const aspect = viewport.widthPx / viewport.heightPx;
+  const distance = fitCameraDistance(aspect, BOARD_CAMERA_FOV_DEG, elevationDeg);
+  const elevation = (elevationDeg * Math.PI) / 180;
+  const tanVertical = Math.tan(((BOARD_CAMERA_FOV_DEG * Math.PI) / 180) / 2);
+  const tanHorizontal = tanVertical * aspect;
+  const depth = distance - pz * Math.cos(elevation);
+  return {
+    x: px / (depth * tanHorizontal),
+    y: (-pz * Math.sin(elevation)) / (depth * tanVertical),
+  };
+}
+
+describe('elevation (tilt) model', () => {
+  it('defaults to 65 and clamps to 40–88', () => {
+    expect(DEFAULT_ELEVATION_DEG).toBe(65);
+    expect(elevationOf(DEFAULT_CAMERA_VIEW)).toBe(65);
+    expect(elevationOf({ targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 10 })).toBe(MIN_ELEVATION_DEG);
+    expect(elevationOf({ targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 120 })).toBe(MAX_ELEVATION_DEG);
+    expect(clampElevationDeg(Number.NaN)).toBe(65);
+    expect(clampElevationDeg(45)).toBe(45);
+  });
+
+  it('keeps every board-slab corner inside the frustum at 40, 65 and 88 degrees', () => {
+    const h = BOARD_FIT_HALF_EXTENT;
+    const corners = [
+      [-h, -h],
+      [h, -h],
+      [-h, h],
+      [h, h],
+    ] as const;
+    for (const vp of VIEWPORTS) {
+      for (const elev of [MIN_ELEVATION_DEG, 65, MAX_ELEVATION_DEG]) {
+        for (const [px, pz] of corners) {
+          const ndc = projectAtElevation(elev, vp, px, pz);
+          expect(Math.abs(ndc.x), `elev ${elev} corner ${px},${pz} x`).toBeLessThanOrEqual(1 + 1e-9);
+          expect(Math.abs(ndc.y), `elev ${elev} corner ${px},${pz} y`).toBeLessThanOrEqual(1 + 1e-9);
+        }
+        // The clamped view itself must agree: zoom-1 target pinned centre.
+        const view = clampCameraView({ targetX: 5, targetZ: 5, zoom: 1, elevationDeg: elev }, vp);
+        expect(view.elevationDeg).toBe(elev);
+        expect(view.targetX).toBe(0);
+        expect(view.targetZ).toBe(0);
+      }
+    }
+  });
+
+  it('pan slab clamp respects elevation-specific extents at several zooms', () => {
+    for (const elev of [MIN_ELEVATION_DEG, 55, 65, MAX_ELEVATION_DEG]) {
+      for (const zoom of [1.5, 3]) {
+        const clamped = clampCameraView({ targetX: 100, targetZ: 100, zoom, elevationDeg: elev }, SQUARE_390);
+        const ext = visibleHalfExtents(clamped, SQUARE_390);
+        const h = BOARD_FIT_HALF_EXTENT;
+        expect(Math.abs(clamped.targetX)).toBeLessThanOrEqual(Math.max(0, h - ext.halfWidthX * (1 + 0)) + 1e-9);
+        expect(clamped.targetZ).toBeLessThanOrEqual(Math.max(0, h - ext.halfNearZ) + 1e-9);
+        expect(clamped.targetZ).toBeGreaterThanOrEqual(-Math.max(0, h - ext.halfFarZ) - 1e-9);
+      }
+    }
+  });
+
+  it('tiltCameraView steps and clamps at both limits', () => {
+    const base: CameraViewState = { targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 65 };
+    expect(tiltCameraView(base, 5, SQUARE_390).elevationDeg).toBe(70);
+    expect(tiltCameraView(base, -5, SQUARE_390).elevationDeg).toBe(60);
+    expect(tiltCameraView(base, 100, SQUARE_390).elevationDeg).toBe(MAX_ELEVATION_DEG);
+    expect(tiltCameraView(base, -100, SQUARE_390).elevationDeg).toBe(MIN_ELEVATION_DEG);
+    expect(() => tiltCameraView(base, Number.NaN, SQUARE_390)).toThrow(RangeError);
+  });
+
+  it('presets cycle Low → Default → Top → Low from the nearest preset', () => {
+    expect(ELEVATION_PRESETS.map((p) => p.id)).toEqual(['low', 'default', 'top']);
+    expect(ELEVATION_PRESETS.map((p) => p.elevationDeg)).toEqual([40, 65, 85]);
+    const low: CameraViewState = { targetX: 0, targetZ: 0, zoom: 2, elevationDeg: 40 };
+    expect(currentElevationPresetId(low)).toBe('low');
+    expect(currentElevationPresetId({ ...low, elevationDeg: 55 })).toBe('default');
+    expect(currentElevationPresetId({ ...low, elevationDeg: 80 })).toBe('top');
+    expect(cycleElevationPreset(low, SQUARE_390).elevationDeg).toBe(65);
+    expect(cycleElevationPreset({ ...low, elevationDeg: 65 }, SQUARE_390).elevationDeg).toBe(85);
+    expect(cycleElevationPreset({ ...low, elevationDeg: 85 }, SQUARE_390).elevationDeg).toBe(40);
+    // Presets keep zoom/target, and unknown ids are rejected.
+    const applied = applyElevationPreset({ targetX: 0, targetZ: 0, zoom: 2, elevationDeg: 40 }, 'top', SQUARE_390);
+    expect(applied.zoom).toBe(2);
+    expect(applied.elevationDeg).toBe(85);
+    expect(() => applyElevationPreset(low, 'sideways' as never, SQUARE_390)).toThrow(RangeError);
+  });
+
+  it('rotate/focus/interpolate preserve the chosen tilt', () => {
+    const tilted: CameraViewState = { targetX: 0, targetZ: 0, zoom: 2, elevationDeg: 40 };
+    expect(rotateCameraView(tilted, 0.2, SQUARE_390).elevationDeg).toBe(40);
+    expect(moveTargetBy(tilted, { x: 0.5, z: 0.5 }, SQUARE_390).elevationDeg).toBe(40);
+    expect(zoomAboutBoardPoint(tilted, { x: 0, z: 0 }, 1.2, SQUARE_390).elevationDeg).toBe(40);
+    expect(recenterCameraView(tilted, { x: 1, z: 1 }, SQUARE_390).elevationDeg).toBe(40);
+    const focused = focusCameraViewForTile(5, SQUARE_390, undefined, 40);
+    expect(focused.elevationDeg).toBe(40);
+    expect(focused.zoom).toBe(maxZoomForViewport(SQUARE_390, { elevationDeg: 40 }));
+    const mid = interpolateCameraView(tilted, { ...tilted, elevationDeg: 80 }, 0.5);
+    expect(mid.elevationDeg).toBeCloseTo(60, 9);
+    // Absent on both endpoints stays absent (endpoint equality preserved).
+    const plain: CameraViewState = { targetX: 0, targetZ: 0, zoom: 1 };
+    expect(interpolateCameraView(plain, plain, 0.5).elevationDeg).toBeUndefined();
+  });
+
+  it('isFitView and the zoom ceiling account for elevation', () => {
+    expect(isFitView({ targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 40 })).toBe(false);
+    expect(isFitView({ targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 65 })).toBe(true);
+    const atMin = maxZoomForViewport(SQUARE_390, { elevationDeg: MIN_ELEVATION_DEG });
+    expect(atMin).toBeGreaterThanOrEqual(MIN_MAX_ZOOM);
+    expect(atMin).toBeLessThanOrEqual(ABSOLUTE_MAX_ZOOM);
+    // Camera height follows the elevation angle.
+    const low = cameraPositionForView({ targetX: 0, targetZ: 0, zoom: 1, elevationDeg: MIN_ELEVATION_DEG }, SQUARE_390);
+    const steep = cameraPositionForView({ targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 88 }, SQUARE_390);
+    expect(Math.atan2(low[1], low[2])).toBeCloseTo((MIN_ELEVATION_DEG * Math.PI) / 180, 9);
+    expect(Math.atan2(steep[1], steep[2])).toBeCloseTo((88 * Math.PI) / 180, 9);
+  });
+
+  it('persists elevationDeg clamped, dropping invalid values', () => {
+    const saved = parseCameraSettings(
+      JSON.stringify({ follow: false, preset: { targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 45 } }),
+    );
+    expect(saved.preset?.elevationDeg).toBe(45);
+    const over = parseCameraSettings(
+      JSON.stringify({ follow: false, preset: { targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 200 } }),
+    );
+    expect(over.preset?.elevationDeg).toBe(MAX_ELEVATION_DEG);
+    const invalid = parseCameraSettings(
+      JSON.stringify({ follow: false, preset: { targetX: 0, targetZ: 0, zoom: 1, elevationDeg: 'high' } }),
+    );
+    expect(invalid.preset?.elevationDeg).toBeUndefined();
+  });
+});
+
+describe('gesture classifiers (drag axis, pinch vs tilt)', () => {
+  it('classifyDragAxis honours the deadzone and picks the dominant axis', () => {
+    expect(classifyDragAxis(0, 0)).toBeNull();
+    expect(classifyDragAxis(8, 0)).toBeNull();
+    expect(classifyDragAxis(0, 8)).toBeNull();
+    expect(classifyDragAxis(30, 4)).toBe('x');
+    expect(classifyDragAxis(4, -30)).toBe('y');
+    expect(classifyDragAxis(-20, -20)).toBe('x');
+    expect(() => classifyDragAxis(Number.NaN, 0)).toThrow(RangeError);
+  });
+
+  it('classifyPinchGesture locks tilt only on dominant vertical travel', () => {
+    const vertMin = PINCH_TILT_MIN_VERTICAL_PX;
+    const distMin = PINCH_MIN_DISTANCE_CHANGE_PX;
+    expect(classifyPinchGesture({ pinchChangePx: 0, midpointVerticalPx: 0 })).toBe('undecided');
+    expect(classifyPinchGesture({ pinchChangePx: 60, midpointVerticalPx: 10 })).toBe('pinch');
+    expect(classifyPinchGesture({ pinchChangePx: distMin, midpointVerticalPx: 0 })).toBe('pinch');
+    expect(classifyPinchGesture({ pinchChangePx: 4, midpointVerticalPx: -vertMin })).toBe('tilt');
+    // Vertical travel not dominating 1.5× the pinch change stays undecided.
+    expect(classifyPinchGesture({ pinchChangePx: 40, midpointVerticalPx: 50 })).toBe('undecided');
+    // A locked kind never flips for the rest of the gesture.
+    expect(classifyPinchGesture({ pinchChangePx: 200, midpointVerticalPx: 0, locked: 'tilt' })).toBe('tilt');
+    expect(classifyPinchGesture({ pinchChangePx: 0, midpointVerticalPx: 300, locked: 'pinch' })).toBe('pinch');
+    expect(() => classifyPinchGesture({ pinchChangePx: Number.NaN, midpointVerticalPx: 0 })).toThrow(RangeError);
   });
 });

@@ -5,11 +5,17 @@
  * runs headless in unit tests. `Board3D` is the only consumer and stays a
  * read-only view; this module only moves the camera.
  *
- * Camera model (unchanged from `camera.ts`): fixed 65° elevation from the
- * south (+Z), 32° vertical FOV, looking at the view target on the board
- * plane. Zoom 1 is the aspect-fitted distance that shows the whole board;
- * zoom `z` is that distance divided by `z`. There is deliberately no
- * rotation/elevation control.
+ * Camera model (extends `camera.ts`): elevation starts at the fixed 65°
+ * look-down angle from due south (+Z), 32° vertical FOV, looking at the
+ * view target on the board plane. Zoom 1 is the aspect-fitted distance
+ * that shows the whole board; zoom `z` is that distance divided by `z`.
+ * The player may also tilt the elevation (clamped 40°–88°; the floor was
+ * raised from 25° after a 30° fit-view check showed side-tile names
+ * illegible under foreshortening); every derived
+ * quantity — fit distance, zoom ceiling, pan clamp, px-per-unit — is
+ * recomputed from the view's clamped elevation. Azimuth is clamped to
+ * ±35° and there is still no elevation *flip*: elevation stays within
+ * (0°, 90°) so the camera never goes under the board or over the top.
  *
  * Pan clamping keeps the visible rectangle on the board plane inside the
  * base slab (half-extent `BOARD_FIT_HALF_EXTENT`), so the camera centre can
@@ -40,6 +46,12 @@ export interface CameraViewState {
   zoom: number;
   /** Azimuth rotation around the target, radians (0 = due south). Clamped to ±35°. */
   azimuthRad?: number;
+  /**
+   * Elevation (tilt) angle in degrees from the board plane: 65 = the
+   * default steep look-down, lower = more grazing, higher = nearer
+   * top-down. Absent means the default (65°); clamped to 40°–88°.
+   */
+  elevationDeg?: number;
 }
 
 export interface CameraViewport {
@@ -59,6 +71,43 @@ export const DEFAULT_CAMERA_VIEW: CameraViewState = { targetX: 0, targetZ: 0, zo
 export const AZIMUTH_LIMIT_RAD = (35 * Math.PI) / 180;
 /** Drag distance → azimuth: radians per horizontal pixel at fit view. */
 export const AZIMUTH_PER_PX = 0.005;
+
+/** The resting elevation (the original fixed camera angle). */
+export const DEFAULT_ELEVATION_DEG = BOARD_CAMERA_ELEVATION_DEG;
+/** Lowest tilt: still clearly a 2D-plan view; below ~40° side-tile names become illegible at fit view. */
+export const MIN_ELEVATION_DEG = 40;
+/** Highest tilt: near top-down, never flipping over the board. */
+export const MAX_ELEVATION_DEG = 88;
+
+/** Clamp an elevation angle into [MIN_ELEVATION_DEG, MAX_ELEVATION_DEG]; non-finite falls back to the default. */
+export function clampElevationDeg(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_ELEVATION_DEG;
+  return clamp(value, MIN_ELEVATION_DEG, MAX_ELEVATION_DEG);
+}
+
+/** The view's clamped elevation in degrees (absent/invalid ⇒ default 65°). */
+export function elevationOf(view: CameraViewState): number {
+  return clampElevationDeg(view.elevationDeg ?? DEFAULT_ELEVATION_DEG);
+}
+
+export type ElevationPresetId = 'low' | 'default' | 'top';
+
+/** Named tilt presets cycled by the toolbar "View" button. */
+export const ELEVATION_PRESETS: ReadonlyArray<{ id: ElevationPresetId; label: string; elevationDeg: number }> = [
+  { id: 'low', label: 'Low', elevationDeg: 40 },
+  { id: 'default', label: 'Default', elevationDeg: DEFAULT_ELEVATION_DEG },
+  { id: 'top', label: 'Top', elevationDeg: 85 },
+];
+
+/** Nearest preset to the view's current elevation (ties resolve to the lower preset). */
+export function currentElevationPresetId(view: CameraViewState): ElevationPresetId {
+  const elev = elevationOf(view);
+  let best = ELEVATION_PRESETS[0];
+  for (const preset of ELEVATION_PRESETS) {
+    if (Math.abs(preset.elevationDeg - elev) < Math.abs(best.elevationDeg - elev)) best = preset;
+  }
+  return best.id;
+}
 
 /** Azimuth of a view in radians (absent ⇒ 0, due south). */
 export function azimuthOf(view: CameraViewState): number {
@@ -114,24 +163,24 @@ function tanHalfFov(): number {
   return Math.tan(toRad(BOARD_CAMERA_FOV_DEG / 2));
 }
 
-function elevationRad(): number {
-  return toRad(BOARD_CAMERA_ELEVATION_DEG);
+function elevationRad(view: CameraViewState): number {
+  return toRad(elevationOf(view));
 }
 
-/** Camera distance (target to camera) at the view's zoom for this viewport. */
+/** Camera distance (target to camera) at the view's zoom for this viewport, fit at the view's elevation. */
 export function cameraDistanceForView(view: CameraViewState, viewport: CameraViewport): number {
   assertView(view);
   assertViewport(viewport);
-  return fitCameraDistance(viewport.widthPx / viewport.heightPx) / view.zoom;
+  return fitCameraDistance(viewport.widthPx / viewport.heightPx, BOARD_CAMERA_FOV_DEG, elevationOf(view)) / view.zoom;
 }
 
-/** World position of the camera for a view (target + fixed-elevation offset, rotated by azimuth). */
+/** World position of the camera for a view (target + view-elevation offset, rotated by azimuth). */
 export function cameraPositionForView(
   view: CameraViewState,
   viewport: CameraViewport,
 ): [number, number, number] {
   const distance = cameraDistanceForView(view, viewport);
-  const elevation = elevationRad();
+  const elevation = elevationRad(view);
   const az = azimuthOf(view);
   const cosEl = Math.cos(elevation);
   return [
@@ -151,7 +200,7 @@ export function cameraPositionForView(
  */
 export function maxZoomForViewport(
   viewport: CameraViewport,
-  options?: { targetFontPx?: number; fontUnits?: number },
+  options?: { targetFontPx?: number; fontUnits?: number; elevationDeg?: number },
 ): number {
   assertViewport(viewport);
   const targetFontPx = options?.targetFontPx ?? TARGET_MIN_FONT_PX;
@@ -160,7 +209,8 @@ export function maxZoomForViewport(
   assertFinite('fontUnits', fontUnits);
   if (targetFontPx <= 0) throw new RangeError(`Invalid targetFontPx: ${targetFontPx}`);
   if (fontUnits <= 0) throw new RangeError(`Invalid fontUnits: ${fontUnits}`);
-  const fitDistance = fitCameraDistance(viewport.widthPx / viewport.heightPx);
+  const elevationDeg = clampElevationDeg(options?.elevationDeg ?? DEFAULT_ELEVATION_DEG);
+  const fitDistance = fitCameraDistance(viewport.widthPx / viewport.heightPx, BOARD_CAMERA_FOV_DEG, elevationDeg);
   const pxPerUnitAtFit = viewport.widthPx / (2 * fitDistance * tanHalfFov());
   const readableZoom = targetFontPx / (fontUnits * pxPerUnitAtFit);
   return clamp(readableZoom, MIN_MAX_ZOOM, ABSOLUTE_MAX_ZOOM);
@@ -192,8 +242,8 @@ export interface VisibleHalfExtents {
 export function visibleHalfExtents(view: CameraViewState, viewport: CameraViewport): VisibleHalfExtents {
   const distance = cameraDistanceForView(view, viewport);
   const tan = tanHalfFov();
-  const sinE = Math.sin(elevationRad());
-  const cosE = Math.cos(elevationRad());
+  const sinE = Math.sin(elevationRad(view));
+  const cosE = Math.cos(elevationRad(view));
   const aspect = viewport.widthPx / viewport.heightPx;
   const halfFarZ = (distance * tan) / (sinE - cosE * tan);
   const halfNearZ = (distance * tan) / (sinE + cosE * tan);
@@ -219,7 +269,8 @@ export function clampCameraView(
 ): CameraViewState {
   assertView(view);
   assertViewport(viewport);
-  const maxZoom = limits?.maxZoom ?? maxZoomForViewport(viewport);
+  const elevationDeg = elevationOf(view);
+  const maxZoom = limits?.maxZoom ?? maxZoomForViewport(viewport, { elevationDeg });
   assertFinite('maxZoom', maxZoom);
   if (maxZoom < 1) throw new RangeError(`Invalid maxZoom: ${maxZoom}`);
   const zoom = clamp(view.zoom, 1, maxZoom);
@@ -237,6 +288,7 @@ export function clampCameraView(
     targetZ: clamp(view.targetZ, -boundFarZ, boundNearZ),
     zoom,
     azimuthRad,
+    ...(view.elevationDeg !== undefined ? { elevationDeg } : {}),
   };
 }
 
@@ -260,13 +312,14 @@ export function zoomAboutBoardPoint(
   assertFinite('anchor.z', anchor.z);
   assertFinite('factor', factor);
   if (factor <= 0) throw new RangeError(`Invalid zoom factor: ${factor}`);
-  const maxZoom = limits?.maxZoom ?? maxZoomForViewport(viewport);
+  const elevationDeg = elevationOf(view);
+  const maxZoom = limits?.maxZoom ?? maxZoomForViewport(viewport, { elevationDeg });
   const zoom = clamp(view.zoom * factor, 1, maxZoom);
   if (zoom === view.zoom) return clampCameraView(view, viewport, limits);
-  const elevation = elevationRad();
+  const elevation = elevationRad(view);
   const cosE = Math.cos(elevation);
   const aspect = viewport.widthPx / viewport.heightPx;
-  const fitDistance = fitCameraDistance(aspect);
+  const fitDistance = fitCameraDistance(aspect, BOARD_CAMERA_FOV_DEG, elevationDeg);
   const oldDistance = fitDistance / view.zoom;
   const newDistance = fitDistance / zoom;
   const dx = anchor.x - view.targetX;
@@ -278,7 +331,13 @@ export function zoomAboutBoardPoint(
   const newTargetX = anchor.x - ratioX * newDepth;
   const newTargetZ = anchor.z - ratioZ * newDepth;
   return clampCameraView(
-    { targetX: newTargetX, targetZ: newTargetZ, zoom, azimuthRad: view.azimuthRad },
+    {
+      targetX: newTargetX,
+      targetZ: newTargetZ,
+      zoom,
+      azimuthRad: view.azimuthRad,
+      ...(view.elevationDeg !== undefined ? { elevationDeg: elevationDeg } : {}),
+    },
     viewport,
     limits,
   );
@@ -295,7 +354,13 @@ export function moveTargetBy(
   assertFinite('delta.x', delta.x);
   assertFinite('delta.z', delta.z);
   return clampCameraView(
-    { targetX: view.targetX + delta.x, targetZ: view.targetZ + delta.z, zoom: view.zoom, azimuthRad: view.azimuthRad },
+    {
+      targetX: view.targetX + delta.x,
+      targetZ: view.targetZ + delta.z,
+      zoom: view.zoom,
+      azimuthRad: view.azimuthRad,
+      ...(view.elevationDeg !== undefined ? { elevationDeg: elevationOf(view) } : {}),
+    },
     viewport,
     limits,
   );
@@ -310,7 +375,7 @@ export function pixelsPerUnit(
   const tan = tanHalfFov();
   return {
     x: viewport.widthPx / (2 * distance * tan * (viewport.widthPx / viewport.heightPx)),
-    z: (viewport.heightPx / (2 * distance * tan)) * Math.sin(elevationRad()),
+    z: (viewport.heightPx / (2 * distance * tan)) * Math.sin(elevationRad(view)),
   };
 }
 
@@ -346,7 +411,13 @@ export function recenterCameraView(
   assertFinite('point.x', point.x);
   assertFinite('point.z', point.z);
   return clampCameraView(
-    { targetX: point.x, targetZ: point.z, zoom: view.zoom, azimuthRad: view.azimuthRad },
+    {
+      targetX: point.x,
+      targetZ: point.z,
+      zoom: view.zoom,
+      azimuthRad: view.azimuthRad,
+      ...(view.elevationDeg !== undefined ? { elevationDeg: elevationOf(view) } : {}),
+    },
     viewport,
     limits,
   );
@@ -362,11 +433,23 @@ export function focusCameraViewForTile(
   tileId: number,
   viewport: CameraViewport,
   limits?: CameraLimits,
+  elevationDeg?: number,
 ): CameraViewState {
   const pos = tileIndexToPosition(tileId);
-  const maxZoom = limits?.maxZoom ?? maxZoomForViewport(viewport);
   // Azimuth 0 (due south) keeps the printed tile text upright/readable.
-  return clampCameraView({ targetX: pos.x, targetZ: pos.z, zoom: maxZoom, azimuthRad: 0 }, viewport, limits);
+  // Elevation is the caller's current tilt when given (focus preserves the
+  // user's chosen tilt); absent ⇒ the 65° default.
+  return clampCameraView(
+    {
+      targetX: pos.x,
+      targetZ: pos.z,
+      zoom: maxZoomForViewport(viewport, { elevationDeg }),
+      azimuthRad: 0,
+      ...(elevationDeg !== undefined ? { elevationDeg: clampElevationDeg(elevationDeg) } : {}),
+    },
+    viewport,
+    limits,
+  );
 }
 
 /** Standard cubic ease-in-out on t clamped to [0, 1]. */
@@ -401,10 +484,14 @@ export function interpolateCameraView(
     const fromAz = azimuthOf(from);
     result.azimuthRad = fromAz + (azimuthOf(to) - fromAz) * e;
   }
+  // Include elevation only when an endpoint carries it (endpoint equality).
+  if (from.elevationDeg !== undefined || to.elevationDeg !== undefined) {
+    result.elevationDeg = elevationOf(from) + (elevationOf(to) - elevationOf(from)) * e;
+  }
   return result;
 }
 
-/** Rotate the view by `deltaRad` of azimuth (clamped to ±35°), target/zoom kept. */
+/** Rotate the view by `deltaRad` of azimuth (clamped to ±35°), target/zoom/tilt kept. */
 export function rotateCameraView(
   view: CameraViewState,
   deltaRad: number,
@@ -414,10 +501,104 @@ export function rotateCameraView(
   assertView(view);
   assertFinite('deltaRad', deltaRad);
   return clampCameraView(
-    { targetX: view.targetX, targetZ: view.targetZ, zoom: view.zoom, azimuthRad: azimuthOf(view) + deltaRad },
+    {
+      targetX: view.targetX,
+      targetZ: view.targetZ,
+      zoom: view.zoom,
+      azimuthRad: azimuthOf(view) + deltaRad,
+      ...(view.elevationDeg !== undefined ? { elevationDeg: elevationOf(view) } : {}),
+    },
     viewport,
     limits,
   );
+}
+
+/** Tilt the view by `deltaDeg` degrees (positive toward top-down), clamped to 40°–88°; pan re-clamps to the slab at the new elevation. */
+export function tiltCameraView(
+  view: CameraViewState,
+  deltaDeg: number,
+  viewport: CameraViewport,
+  limits?: CameraLimits,
+): CameraViewState {
+  assertView(view);
+  assertFinite('deltaDeg', deltaDeg);
+  return clampCameraView(
+    { ...view, elevationDeg: clampElevationDeg(elevationOf(view) + deltaDeg) },
+    viewport,
+    limits,
+  );
+}
+
+/** Apply an elevation preset (Low/Default/Top), keeping target/zoom/azimuth. */
+export function applyElevationPreset(
+  view: CameraViewState,
+  presetId: ElevationPresetId,
+  viewport: CameraViewport,
+  limits?: CameraLimits,
+): CameraViewState {
+  assertView(view);
+  const preset = ELEVATION_PRESETS.find((p) => p.id === presetId);
+  if (!preset) throw new RangeError(`Unknown elevation preset: ${presetId}`);
+  return clampCameraView({ ...view, elevationDeg: preset.elevationDeg }, viewport, limits);
+}
+
+/** Cycle Low → Default → Top → Low from the preset nearest the current tilt. */
+export function cycleElevationPreset(
+  view: CameraViewState,
+  viewport: CameraViewport,
+  limits?: CameraLimits,
+): CameraViewState {
+  const current = currentElevationPresetId(view);
+  const idx = ELEVATION_PRESETS.findIndex((p) => p.id === current);
+  const next = ELEVATION_PRESETS[(idx + 1) % ELEVATION_PRESETS.length];
+  return applyElevationPreset(view, next.id, viewport, limits);
+}
+
+/** Deadzone (px) before a fit-view drag locks to its dominant axis. */
+export const DRAG_AXIS_DEADZONE_PX = 8;
+
+/**
+ * Dominant-axis lock for a fit-view drag: total travel within the deadzone
+ * decides nothing (`null`); beyond it the larger axis wins — `x` rotates
+ * the azimuth, `y` tilts the elevation. Locking on the first decisive
+ * sample keeps a straight sideways drag from wobbling the tilt.
+ */
+export function classifyDragAxis(totalDx: number, totalDy: number, deadzonePx: number = DRAG_AXIS_DEADZONE_PX): 'x' | 'y' | null {
+  assertFinite('totalDx', totalDx);
+  assertFinite('totalDy', totalDy);
+  assertFinite('deadzonePx', deadzonePx);
+  if (Math.abs(totalDx) <= deadzonePx && Math.abs(totalDy) <= deadzonePx) return null;
+  return Math.abs(totalDx) >= Math.abs(totalDy) ? 'x' : 'y';
+}
+
+export type PinchGestureKind = 'undecided' | 'pinch' | 'tilt';
+
+/** Minimum midpoint vertical travel (px) before a two-finger gesture may classify as tilt. */
+export const PINCH_TILT_MIN_VERTICAL_PX = 24;
+/** Minimum pinch-distance change (px) before a two-finger gesture may classify as pinch. */
+export const PINCH_MIN_DISTANCE_CHANGE_PX = 12;
+
+/**
+ * Two-finger gesture classifier: once a kind is locked it never changes
+ * for that gesture (a pinch must not start tilting midway, or vice versa).
+ * Undecided gestures compare the pinch-distance change against the
+ * midpoint's vertical travel — tilt requires ≥24px of vertical travel
+ * dominating the distance change by 1.5×; pinch requires ≥12px of
+ * distance change at least matching the vertical travel.
+ */
+export function classifyPinchGesture(input: {
+  pinchChangePx: number;
+  midpointVerticalPx: number;
+  locked?: PinchGestureKind;
+}): PinchGestureKind {
+  assertFinite('pinchChangePx', input.pinchChangePx);
+  assertFinite('midpointVerticalPx', input.midpointVerticalPx);
+  if (input.locked && input.locked !== 'undecided') return input.locked;
+  const dist = Math.abs(input.pinchChangePx);
+  const vert = Math.abs(input.midpointVerticalPx);
+  if (vert >= PINCH_TILT_MIN_VERTICAL_PX && vert > dist * 1.5) return 'tilt';
+  if (dist >= PINCH_MIN_DISTANCE_CHANGE_PX && dist >= vert) return 'pinch';
+  return 'undecided';
 }
 
 /** True when the view is the resting whole-board fit (within epsilon). */
@@ -427,7 +608,8 @@ export function isFitView(view: CameraViewState): boolean {
     Math.abs(view.zoom - 1) < 1e-9 &&
     Math.abs(view.targetX) < 1e-9 &&
     Math.abs(view.targetZ) < 1e-9 &&
-    Math.abs(azimuthOf(view)) < 1e-9
+    Math.abs(azimuthOf(view)) < 1e-9 &&
+    Math.abs(elevationOf(view) - DEFAULT_ELEVATION_DEG) < 1e-9
   );
 }
 
@@ -497,6 +679,14 @@ export function parseCameraSettings(raw: string | null): CameraSettings {
       p.zoom > 0
     ) {
       preset = { targetX: p.targetX, targetZ: p.targetZ, zoom: Math.min(Math.max(p.zoom, 1), ABSOLUTE_MAX_ZOOM) };
+      // Elevation persists with the preset: finite numbers clamp into
+      // range; missing/invalid values are dropped (default 65° applies).
+      if (typeof p.elevationDeg === 'number' && Number.isFinite(p.elevationDeg)) {
+        preset.elevationDeg = clampElevationDeg(p.elevationDeg);
+      }
+      if (typeof p.azimuthRad === 'number' && Number.isFinite(p.azimuthRad)) {
+        preset.azimuthRad = clamp(p.azimuthRad, -AZIMUTH_LIMIT_RAD, AZIMUTH_LIMIT_RAD);
+      }
     }
     return { follow, preset };
   } catch {
