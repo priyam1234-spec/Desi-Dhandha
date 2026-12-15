@@ -24,6 +24,7 @@ import {
   MAX_ELEVATION_DEG,
   MIN_ELEVATION_DEG,
   TAP_MOVE_PX,
+  azimuthOf,
   cameraDistanceForView,
   cameraPositionForView,
   clampCameraView,
@@ -1274,6 +1275,8 @@ export interface Board3DProps {
   suspendHover?: boolean;
   /** Reports whether the dice+token animation queue is idle (deed gating). */
   onQueueIdleChange?: (idle: boolean) => void;
+  /** Reports quantized camera-view changes so overlays (centre panel) track tilt/rotation/zoom. */
+  onCameraViewChange?: (view: CameraViewState) => void;
   /** "Owner colours" toggle: tint owned tiles in their owner's colour. */
   showOwnerColors?: boolean;
   /** The viewer's player id; used for "Zoom to my token". */
@@ -1290,6 +1293,7 @@ export default function Board3D({
   onSelect,
   suspendHover = false,
   onQueueIdleChange,
+  onCameraViewChange,
   showOwnerColors = false,
   viewerId,
 }: Board3DProps) {
@@ -1512,6 +1516,8 @@ export default function Board3D({
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onCameraViewChangeRef = useRef(onCameraViewChange);
+  onCameraViewChangeRef.current = onCameraViewChange;
   const suspendHoverRef = useRef(suspendHover);
   suspendHoverRef.current = suspendHover;
   const [hoverTileId, setHoverTileId] = useState<number | null>(null);
@@ -1570,6 +1576,24 @@ export default function Board3D({
     };
   };
 
+  // Report quantized view changes upward (centre panel tracks the board):
+  // elevation to 2°, azimuth ~1.7°, zoom 0.1, target 0.25 units — fine
+  // enough to follow drags smoothly, coarse enough to avoid a parent
+  // re-render per pointermove.
+  const lastReportedCameraKeyRef = useRef<string | null>(null);
+  const reportCameraView = (view: CameraViewState) => {
+    const key = [
+      Math.round(elevationOf(view) / 2),
+      Math.round(azimuthOf(view) / 0.03),
+      Math.round(view.zoom / 0.1),
+      Math.round(view.targetX / 0.25),
+      Math.round(view.targetZ / 0.25),
+    ].join('|');
+    if (key === lastReportedCameraKeyRef.current) return;
+    lastReportedCameraKeyRef.current = key;
+    onCameraViewChangeRef.current?.({ ...view });
+  };
+
   const applyView = (next: CameraViewState) => {
     const viewport = getCameraViewport();
     const clamped = clampCameraView(next, viewport);
@@ -1580,8 +1604,15 @@ export default function Board3D({
     );
     setElevationUiDeg(Math.round(elevationOf(clamped)));
     setCameraAtRest(isFitView(clamped));
+    reportCameraView(clamped);
     invalidateRef.current();
   };
+
+  // Report the initial (loaded) view once so overlays start aligned.
+  useEffect(() => {
+    reportCameraView(clampCameraView(viewRef.current, getCameraViewport()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Persist follow mode + the current (or given) preset view, tilt included. */
   const persistCameraSettings = (preset?: CameraViewState) => {

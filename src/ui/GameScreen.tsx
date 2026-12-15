@@ -26,7 +26,9 @@ import { TurnTimerCountdown } from './TurnTimerCountdown.tsx';
 import { DEED_DOCK_MIN_VIEWPORT_PX, DEED_WIDE_VIEWPORT_PX, deedPlacement } from './deedDisplay.ts';
 import type { TurnTimerView } from './turnTimer.ts';
 import { isWebGLAvailable } from '../render3d/webgl.ts';
-import { Z_INDEX, centrePanelInsets } from '../render3d/overlapLayout.ts';
+import { Z_INDEX, centreOverlayScale, centrePanelInsets, expandedCentrePanelInsets } from '../render3d/overlapLayout.ts';
+import { DEFAULT_CAMERA_VIEW } from '../render3d/cameraControl.ts';
+import type { CameraViewState } from '../render3d/cameraControl.ts';
 
 const Board3D = lazy(() => import('../render3d/Board3D.tsx'));
 
@@ -608,16 +610,26 @@ export function GameScreen({
     return () => window.removeEventListener('keydown', onKey);
   }, [state, viewerId, spectator, isYourTurn, buyModalOpen, panelSheetOpen, activeCard, opponentId, selectedTileId, phase, dispatchOnce]);
 
+  // 3D centre-panel insets derived from the projected felt trapezoid at
+  // the live camera (see centrePanelInsets): Board3D reports quantized
+  // view changes so the panel — and the buttons inside it — move along
+  // with the board as it tilts/rotates/zooms. The auction popup expands
+  // beyond the felt rect so the deed rent table, bidder list and pinned
+  // bid row all fit without clipping. The compact column's shrink scale
+  // also accounts for the panel height (centreOverlayScale): at a flat
+  // 40° tilt the felt — and the panel — is much shorter than wide, so a
+  // width-only scale would clip the Roll/Buy button row.
+  const [cameraView, setCameraView] = useState<CameraViewState>(DEFAULT_CAMERA_VIEW);
+  const handleCameraViewChange = useCallback((view: CameraViewState) => setCameraView(view), []);
+  const baseCentreInsets = centrePanelInsets(1, 1.5, cameraView);
+  const centreInsets =
+    use3D && decisionKind === 'auction' && !panelSheetOpen
+      ? expandedCentrePanelInsets(baseCentreInsets, 76, 74)
+      : baseCentreInsets;
   const overlayScale =
     !use3D || boardWidth <= 0
       ? 1
-      : Math.min(1, Math.max(0.42, Math.min(boardWidth / 640, (boardWidth * 0.52 - 34) / 285)));
-
-  // 3D centre-panel insets derived from the projected felt trapezoid at the
-  // default camera (see centrePanelInsets): the panel surface stays inside
-  // the felt at any viewport height instead of crossing the tile ring the
-  // way the old fixed 16% margins did at the far edge.
-  const centreInsets = centrePanelInsets(1);
+      : centreOverlayScale(boardWidth, 100 - centreInsets.topPct - centreInsets.bottomPct);
 
   const boardCenter = (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
@@ -696,7 +708,7 @@ export function GameScreen({
                   locked={locked}
                   turnTimer={turnTimer}
                   auctionDeedInPanel={showAuctionDeedInPanel}
-                  auctionDeedExpandedDefault={viewportWidth >= 1440}
+                  auctionDeedExpandedDefault={viewportWidth >= 1024}
                 />
               )}
               {!spectator && state.tradeOffer && (
@@ -908,6 +920,7 @@ export function GameScreen({
                       onSelect={setSelectedTileId}
                       suspendHover={selectedTileId !== null || activeCard !== null}
                       onQueueIdleChange={setQueueIdle3D}
+                      onCameraViewChange={handleCameraViewChange}
                       showOwnerColors={heatmap}
                       viewerId={viewerId}
                     />
@@ -915,9 +928,9 @@ export function GameScreen({
                 </Board3DErrorBoundary>
               </div>
               {/* Centre panel: in 3D the insets come from the projected felt
-                  trapezoid (centrePanelInsets) so the decision panels'
-                  opaque surface never crosses the tile ring at the default
-                  camera; 2D keeps the narrower centred column. */}
+                  trapezoid at the live camera (centrePanelInsets) so the
+                  panel — buttons included — tracks the board as it
+                  tilts/rotates; 2D keeps the narrower centred column. */}
               <div
                 className="absolute overflow-hidden"
                 style={{
