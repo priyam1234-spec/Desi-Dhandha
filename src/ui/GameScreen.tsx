@@ -17,14 +17,19 @@ import { GameBoard } from './GameBoard.tsx';
 import { diceKeyFor } from './motion.ts';
 import { OpponentDrawer } from './OpponentDrawer.tsx';
 import { PlayerPanel } from './PlayerPanel.tsx';
+import { SettingsModal } from './SettingsModal.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
 import { InviteButton } from './InviteButton.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
 import { TurnTimerCountdown } from './TurnTimerCountdown.tsx';
+import { DEED_DOCK_MIN_VIEWPORT_PX, DEED_WIDE_VIEWPORT_PX, deedPlacement } from './deedDisplay.ts';
 import type { TurnTimerView } from './turnTimer.ts';
 import { isWebGLAvailable } from '../render3d/webgl.ts';
+import { Z_INDEX, centreOverlayScale, centrePanelInsets, expandedCentrePanelInsets } from '../render3d/overlapLayout.ts';
+import { DEFAULT_CAMERA_VIEW } from '../render3d/cameraControl.ts';
+import type { CameraViewState } from '../render3d/cameraControl.ts';
 
 const Board3D = lazy(() => import('../render3d/Board3D.tsx'));
 
@@ -42,8 +47,32 @@ function saveView3DPreference(enabled: boolean): void {
   try {
     localStorage.setItem(VIEW3D_KEY, enabled ? '3d' : '2d');
   } catch {
-    // storage unavailable (private mode etc.) — toggle just won't persist
+    // storage unavailable — toggle just won't persist
   }
+}
+
+let board3DPreloaded = false;
+
+/** Don't preload the 3D chunk on Save-Data or slow (2g/3g) connections. */
+function shouldPreloadBoard3D(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const conn = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  if (conn?.saveData) return false;
+  const et = conn?.effectiveType;
+  return et !== '2g' && et !== '3g' && et !== 'slow-2g';
+}
+
+/** Warm the lazy 3D chunk so toggling to 3D feels instant (no-op if skipped/already warm). */
+function preloadBoard3D(): void {
+  if (board3DPreloaded || !shouldPreloadBoard3D()) return;
+  board3DPreloaded = true;
+  void import('../render3d/Board3D.tsx').catch(() => {
+    board3DPreloaded = false;
+  });
 }
 
 const GROUP_LABELS_KEY = 'desi-group-labels';
@@ -234,7 +263,7 @@ export function GameScreen({
   const [listView, setListView] = useState(false);
   const [view3D, setView3D] = useState<boolean>(() => loadView3DPreference());
   const [groupLabels, setGroupLabels] = useState<boolean>(() => loadGroupLabelsPreference());
-  const inviteCode = title.match(/^Room\s+([A-Za-z0-9]{4})\b/)?.[1]?.toUpperCase() ?? roomCodeFromLocation();
+  const inviteCode = title.match(/^Room\s+([A-Za-z0-9]{6})\b/)?.[1]?.toUpperCase() ?? roomCodeFromLocation();
   const [webglUnavailable] = useState<boolean>(() => !isWebGLAvailable());
   const [viewNotice, setViewNotice] = useState<string | null>(null);
   const use3D = view3D && !webglUnavailable;
@@ -261,7 +290,28 @@ export function GameScreen({
     setViewNotice('3D view stopped (graphics context lost) — switched back to 2D.');
     trackEvent('view_mode_changed', { mode: '2d' });
   }, []);
+
+  // Warm the lazy 3D chunk on idle so toggling to 3D feels instant; skipped on
+  // Save-Data / slow connections and when 3D is unavailable or already on.
+  useEffect(() => {
+    if (view3D || webglUnavailable) return;
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    if (ric) {
+      const id = ric(() => preloadBoard3D(), { timeout: 2000 });
+      return () => {
+        const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+        cic?.(id);
+      };
+    }
+    const timer = window.setTimeout(() => preloadBoard3D(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [view3D, webglUnavailable]);
   const [muted, setMutedState] = useState(isMuted());
+  const [showSettings, setShowSettings] = useState(false);
   const [afkToastDismissed, setAfkToastDismissed] = useState(false);
   const prevBotCoverRef = useRef(false);
   useEffect(() => {
@@ -281,6 +331,15 @@ export function GameScreen({
   const lastCardId = useRef<number | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [boardWidth, setBoardWidth] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth));
+  const [queueIdle3D, setQueueIdle3D] = useState(true);
+
+  useEffect(() => {
+    const update = () => setViewportWidth(window.innerWidth);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   const [locked, setLocked] = useState(false);
   const lockRef = useRef(false);
   const unlockTimer = useRef<number | null>(null);
@@ -429,14 +488,33 @@ export function GameScreen({
   );
 
   const isYourTurn = current.id === viewerId;
-  const turnText = isYourTurn ? 'Your turn' : `${current.name}'s turn`;
+  // In hotseat viewerId tracks the acting seat (App.tsx), which may be a bot
+  // seat: never label a bot's turn "Your turn" — show its name with its token.
+  const turnText = isYourTurn && !current.isBot ? 'Your turn' : `${current.name}'s turn`;
   const yourTurn = !spectator && isYourTurn;
   const buyPhase = phase.kind === 'AWAIT_BUY' ? phase : null;
   const smallBoard = boardWidth > 0 && boardWidth < 520;
-  const buyModalOpen = yourTurn && smallBoard && buyPhase !== null;
+  // Wide-but-not-dockable 3D viewports (1024–1280px) get the buy modal
+  // instead of a cramped inline deed card; >=1280px docks inline (below).
+  const buyModalOpen =
+    yourTurn &&
+    buyPhase !== null &&
+    (smallBoard ||
+      (use3D && viewportWidth >= DEED_WIDE_VIEWPORT_PX && viewportWidth < DEED_DOCK_MIN_VIEWPORT_PX));
   const buyLegal = buyModalOpen ? getLegalActions(state, viewerId) : [];
   const buyAction = buyLegal.find((a) => a.type === 'BUY');
   const passBuyAction = buyLegal.find((a) => a.type === 'PASS_BUY');
+  // 3D deed cards are forced visible only on card/dock placements (viewport/
+  // board wide enough) once the dice/token queue is idle; 2D is untouched.
+  // 3D buy deed: docked inline in the centre column above Buy/Pass only on
+  // wide (>=1280px) viewports once the dice/token queue is idle; 1024–1280px
+  // uses the buy modal above, narrow boards the modal/sheet paths. 2D untouched.
+  const showBuyDeedCard3D =
+    buyPhase !== null &&
+    !buyModalOpen &&
+    boardWidth >= 520 &&
+    queueIdle3D &&
+    deedPlacement({ use3D, viewportWidthPx: viewportWidth, boardWidthPx: boardWidth }) === 'dock';
 
   // Decision panels (auction / debt / trade) get the whole centre height:
   // the title, dice slot and status line collapse so the panel's own pinned
@@ -464,6 +542,9 @@ export function GameScreen({
       !!state.tradeOffer &&
       (state.tradeOffer.toId === viewerId || state.tradeOffer.fromId === viewerId));
   const panelSheetOpen = !spectator && smallBoard && decisionActive && viewerCanActOnDecision;
+  // The auction deed lives inside AuctionPanel (collapsible block above the
+  // pinned bid row — see ActionBar), never as a free-floating board card.
+  const showAuctionDeedInPanel = use3D && queueIdle3D && !panelSheetOpen;
 
   useEffect(() => {
     const base = baseTitle.current;
@@ -531,10 +612,26 @@ export function GameScreen({
     return () => window.removeEventListener('keydown', onKey);
   }, [state, viewerId, spectator, isYourTurn, buyModalOpen, panelSheetOpen, activeCard, opponentId, selectedTileId, phase, dispatchOnce]);
 
+  // 3D centre-panel insets derived from the projected felt trapezoid at
+  // the live camera (see centrePanelInsets): Board3D reports quantized
+  // view changes so the panel — and the buttons inside it — move along
+  // with the board as it tilts/rotates/zooms. The auction popup expands
+  // beyond the felt rect so the deed rent table, bidder list and pinned
+  // bid row all fit without clipping. The compact column's shrink scale
+  // also accounts for the panel height (centreOverlayScale): at a flat
+  // 40° tilt the felt — and the panel — is much shorter than wide, so a
+  // width-only scale would clip the Roll/Buy button row.
+  const [cameraView, setCameraView] = useState<CameraViewState>(DEFAULT_CAMERA_VIEW);
+  const handleCameraViewChange = useCallback((view: CameraViewState) => setCameraView(view), []);
+  const baseCentreInsets = centrePanelInsets(1, 1.5, cameraView);
+  const centreInsets =
+    use3D && decisionKind === 'auction' && !panelSheetOpen
+      ? expandedCentrePanelInsets(baseCentreInsets, 76, 74)
+      : baseCentreInsets;
   const overlayScale =
     !use3D || boardWidth <= 0
       ? 1
-      : Math.min(1, Math.max(0.42, Math.min(boardWidth / 640, (boardWidth * 0.52 - 34) / 285)));
+      : centreOverlayScale(boardWidth, 100 - centreInsets.topPct - centreInsets.bottomPct);
 
   const boardCenter = (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
@@ -559,7 +656,7 @@ export function GameScreen({
           // compact roll/buy/end layout, as before.
           style={{ zoom: decisionActive ? 1 : overlayScale }}
         >
-          {!decisionActive && (
+          {!decisionActive && !(buyPhase && use3D) && (
             <div className="text-center">
               <div className="font-display text-base font-extrabold tracking-wide text-gold sm:text-2xl">Desi Dhandha</div>
               <div className="text-[8px] uppercase tracking-[0.3em] text-white/45 sm:text-[10px]">Chaos Edition</div>
@@ -612,6 +709,8 @@ export function GameScreen({
                   thinking={thinking}
                   locked={locked}
                   turnTimer={turnTimer}
+                  auctionDeedInPanel={showAuctionDeedInPanel}
+                  auctionDeedExpandedDefault={viewportWidth >= 1024}
                 />
               )}
               {!spectator && state.tradeOffer && (
@@ -622,6 +721,13 @@ export function GameScreen({
             </div>
           ) : (
             <>
+              {/* 3D buy deed dock: directly above Buy/Pass, same width as the
+                  centre column (>=1280px viewports only — deedPlacement). */}
+              {showBuyDeedCard3D && buyPhase && (
+                <div className="relative w-full" style={{ zIndex: Z_INDEX.deedDock }}>
+                  <BuyDeedCard tileId={buyPhase.tileId} state={state} viewerId={viewerId} forceVisible wide />
+                </div>
+              )}
               <div className="flex min-h-[52px] w-full items-center justify-center">
                 {!spectator && !panelSheetOpen && (
                   <ActionBar
@@ -632,6 +738,8 @@ export function GameScreen({
                     thinking={thinking}
                     locked={locked}
                     turnTimer={turnTimer}
+                    auctionDeedInPanel={showAuctionDeedInPanel}
+                    auctionDeedExpandedDefault={viewportWidth >= 1440}
                   />
                 )}
               </div>
@@ -663,7 +771,14 @@ export function GameScreen({
           {spectatorCount > 0 && <span className="chip bg-white/10 text-white/60">👀 {spectatorCount} watching</span>}
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          <button className="btn-ghost !py-1" onClick={() => setHeatmap((v) => !v)}>
+          <button
+            type="button"
+            className="btn-ghost !py-1"
+            aria-pressed={heatmap}
+            aria-label="Owner colors"
+            title="Tint owned tiles in their owner's color"
+            onClick={() => setHeatmap((v) => !v)}
+          >
             {heatmap ? '🎨 Owner colors on' : '🎨 Owner colors'}
           </button>
           <button
@@ -686,6 +801,8 @@ export function GameScreen({
             aria-label={use3D ? 'Switch to 2D board' : 'Switch to 3D board'}
             title={use3D ? 'Switch to 2D board' : 'Switch to 3D board'}
             onClick={() => toggleView3D(!view3D)}
+            onMouseEnter={() => preloadBoard3D()}
+            onFocus={() => preloadBoard3D()}
           >
             {use3D ? '🧊 3D' : '▦ 2D'}
           </button>
@@ -702,6 +819,9 @@ export function GameScreen({
             }}
           >
             {muted ? '🔇 Muted' : '🔊 Sound'}
+          </button>
+          <button className="btn-ghost !py-1" onClick={() => setShowSettings(true)} aria-label="Settings">
+            ⚙️ Settings
           </button>
           {onReact && (
             <div className="flex gap-1">
@@ -765,7 +885,13 @@ export function GameScreen({
         </div>
       ) : null}
 
-      <main className="grid flex-1 gap-3 p-2 sm:p-3 lg:min-h-0 lg:grid-cols-[minmax(320px,1fr)_minmax(0,calc(100dvh-170px))_minmax(320px,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+      <main
+        className={`grid flex-1 gap-3 p-2 sm:p-3 lg:min-h-0 ${
+          use3D
+            ? 'lg:grid-cols-[300px_minmax(0,1fr)_300px]'
+            : 'lg:grid-cols-[minmax(320px,1fr)_minmax(0,calc(100dvh-170px))_minmax(320px,1fr)]'
+        } lg:grid-rows-[minmax(0,1fr)]`}
+      >
         {/* LEFT: My Properties */}
         <aside className="order-2 flex min-h-[300px] flex-col lg:order-1 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
           {hud}
@@ -784,7 +910,7 @@ export function GameScreen({
               {/* The canvas itself is pointer-events-none inside Board3D; its
                   picking layer receives taps/hover, and this HUD overlay
                   above it keeps buttons, taps and scrolling working. */}
-              <div className="absolute inset-0">
+              <div className="absolute inset-0" style={{ zIndex: Z_INDEX.canvas }}>
                 <Board3DErrorBoundary onError={handleContextLost}>
                   <Suspense
                     fallback={<div className="flex h-full items-center justify-center text-sm text-white/70">Loading 3D board…</div>}
@@ -797,17 +923,36 @@ export function GameScreen({
                       showGroupLabels={groupLabels}
                       onContextLost={handleContextLost}
                       onSelect={setSelectedTileId}
+                      selectedTileId={selectedTileId}
                       suspendHover={selectedTileId !== null || activeCard !== null}
+                      onQueueIdleChange={setQueueIdle3D}
+                      onCameraViewChange={handleCameraViewChange}
+                      showOwnerColors={heatmap}
+                      viewerId={viewerId}
                     />
                   </Suspense>
                 </Board3DErrorBoundary>
               </div>
+              {/* Centre panel: in 3D the insets come from the projected felt
+                  trapezoid at the live camera (centrePanelInsets) so the
+                  panel — buttons included — tracks the board as it
+                  tilts/rotates; 2D keeps the narrower centred column. */}
               <div
-                className="absolute z-10 overflow-hidden"
-                style={{ left: '23%', right: '23%', top: '26%', bottom: '22%' }}
+                className="absolute overflow-hidden"
+                style={{
+                  zIndex: Z_INDEX.centrePanel,
+                  left: use3D ? `${centreInsets.leftPct}%` : '23%',
+                  right: use3D ? `${centreInsets.rightPct}%` : '23%',
+                  top: use3D ? `${centreInsets.topPct}%` : '26%',
+                  bottom: use3D ? `${centreInsets.bottomPct}%` : '22%',
+                }}
               >
                 {boardCenter}
               </div>
+              {/* Deeds no longer float at the top of the board: the buy deed
+                  docks inside the centre column above Buy/Pass (boardCenter),
+                  and the auction deed is the collapsible block inside
+                  AuctionPanel above the pinned bid row. */}
             </div>
           ) : (
             <GameBoard
@@ -890,7 +1035,8 @@ export function GameScreen({
           role="dialog"
           aria-modal="true"
           aria-label={`Buy ${getTile(buyPhase.tileId).name}`}
-          className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/70 p-4"
+          className="fixed inset-0 flex items-center justify-center overflow-y-auto bg-black/70 p-4"
+          style={{ zIndex: Z_INDEX.modal }}
         >
           <div className="animate-modal-in m-auto flex max-h-full w-full max-w-xs flex-col gap-2 overflow-y-auto">
             <TurnTimerCountdown view={turnTimer} playerId={viewerId} totalSec={state.houseRules.turnTimerSec} tickSound />
@@ -930,12 +1076,13 @@ export function GameScreen({
                 ? 'Debt decision'
                 : 'Trade offer'
           }
-          className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-3"
+          className="fixed inset-0 flex items-end justify-center bg-black/70 p-3"
+          style={{ zIndex: Z_INDEX.modal, paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
           <div className="animate-modal-in panel flex h-[min(88dvh,42rem)] w-full max-w-sm flex-col overflow-hidden">
             <div className="flex min-h-0 flex-1 flex-col">
               {decisionKind === 'auction' && state.auction && (
-                <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} />
+                <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} showDeed={use3D && queueIdle3D} />
               )}
               {decisionKind === 'debt' && (
                 <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} embedded turnTimer={turnTimer} />
@@ -952,7 +1099,11 @@ export function GameScreen({
       )}
 
       {selectedTileId !== null && selectedTile && (
-        <div className="fixed inset-0 z-50 flex overflow-y-auto bg-black/60 p-4" onClick={() => setSelectedTileId(null)}>
+        <div
+          className="fixed inset-0 flex overflow-y-auto bg-black/60 p-4"
+          style={{ zIndex: Z_INDEX.modal }}
+          onClick={() => setSelectedTileId(null)}
+        >
           <div
             key={selectedTileId}
             className="animate-modal-in m-auto max-h-full w-full max-w-xs overflow-y-auto"
@@ -975,6 +1126,16 @@ export function GameScreen({
         </div>
       )}
 
+      <SettingsModal
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        muted={muted}
+        onMutedChange={(next) => {
+          setMuted(next);
+          setMutedState(next);
+        }}
+      />
+
       {activeCard && <CardDrawModal key={activeCard.id} entry={activeCard} onClose={closeCard} />}
       {opponentId && !spectator && (
         <OpponentDrawer
@@ -987,7 +1148,7 @@ export function GameScreen({
       )}
 
       {winner && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+        <div className="fixed inset-0 flex items-center justify-center bg-black/80 p-4" style={{ zIndex: Z_INDEX.modal }}>
           <div className="animate-modal-in panel max-w-sm p-6 text-center">
             <div className="text-5xl">🏆</div>
             <h2 className="mt-2 text-2xl font-extrabold text-gold">{winner.name} wins!</h2>
@@ -999,7 +1160,10 @@ export function GameScreen({
         </div>
       )}
 
-      <div className="pointer-events-none fixed bottom-16 right-4 z-40 flex flex-col items-end gap-1">
+      <div
+        className="pointer-events-none fixed bottom-16 right-4 flex flex-col items-end gap-1"
+        style={{ zIndex: Z_INDEX.toast }}
+      >
         {reactions?.map((r) => (
           <div key={r.id} className="reaction-float rounded-full bg-black/60 px-2 py-1 text-sm shadow">
             {r.emoji}
@@ -1008,7 +1172,7 @@ export function GameScreen({
       </div>
 
       {error && (
-        <div key={error} className="animate-toast-in fixed bottom-3 left-1/2 z-50 rounded-xl bg-red-700/90 px-3 py-2 text-xs font-semibold text-white shadow-lg">
+        <div key={error} className="animate-toast-in fixed bottom-3 left-1/2 rounded-xl bg-red-700/90 px-3 py-2 text-xs font-semibold text-white shadow-lg" style={{ zIndex: Z_INDEX.toast }}>
           {error}
         </div>
       )}

@@ -120,6 +120,9 @@ export interface KickedPayload {
   clearSession: boolean;
 }
 
+/** Stable ack error when a room no longer exists (cleaned up, or server restarted). */
+export const ROOM_NOT_FOUND_ERROR = 'Room not found';
+
 /** Structured reason an action was rejected, so clients can show *why* (not just "illegal"). */
 export interface ActionRejection {
   code: string;

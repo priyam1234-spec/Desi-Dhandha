@@ -5,8 +5,16 @@ import { Modal } from './Modal.tsx';
 
 const MOTION_OPTIONS: { value: MotionPreference; label: string; hint: string }[] = [
   { value: 'system', label: 'Follow system', hint: 'Match this device’s motion setting.' },
-  { value: 'reduce', label: 'Reduce motion', hint: 'Turn off the entrance and backdrop animation.' },
-  { value: 'motion', label: 'Allow motion', hint: 'Play the entrance and backdrop animation.' },
+  {
+    value: 'reduce',
+    label: 'Reduce motion',
+    hint: 'Tokens, dice, buildings and camera moves settle instantly; entrance animation plays once, without movement.',
+  },
+  {
+    value: 'motion',
+    label: 'Allow motion',
+    hint: 'Play token hops, dice tumbles, building drops and eased camera moves.',
+  },
 ];
 
 export function SettingsModal({

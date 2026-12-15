@@ -11,6 +11,38 @@ describe('polish fixture', () => {
     expect(state.props[11]?.buildings).toBeGreaterThan(0);
     expect(state.props[31]?.buildings).toBe(3);
     expect(state.props[34]?.buildings).toBe(2);
+    expect(state.props[24]).toMatchObject({ ownerId: 'you', mortgaged: false, buildings: 4 });
     expect(state.players.every((p) => !p.isBot)).toBe(true);
+  });
+
+  it('adds a buy prompt and an auction variant behind the panel param', () => {
+    const search = (globalThis as { window?: { location: { search: string } } }).window?.location.search;
+    const withPanel = (value: string) => {
+      (globalThis as { window?: unknown }).window = { location: { search: value } };
+      try {
+        return createPolishFixture();
+      } finally {
+        if (search === undefined) {
+          delete (globalThis as { window?: unknown }).window;
+        } else {
+          (globalThis as { window?: unknown }).window = { location: { search } };
+        }
+      }
+    };
+
+    const buy = withPanel('?panel=buy');
+    expect(buy.state.phase).toEqual({ kind: 'AWAIT_BUY', tileId: 39 });
+    expect(buy.state.props[39]).toMatchObject({ ownerId: null, buildings: 0 });
+    expect(buy.state.players[buy.state.currentIdx]?.position).toBe(39);
+
+    const auction = withPanel('?panel=auction');
+    expect(auction.state.phase).toEqual({ kind: 'AUCTION' });
+    expect(auction.state.auction?.tileId).toBe(39);
+    expect(auction.state.props[39]).toMatchObject({ ownerId: null, buildings: 0 });
+
+    const tokens = withPanel('?panel=tokens');
+    const owners = new Set(Object.values(tokens.state.props).map((p) => p.ownerId).filter(Boolean));
+    expect(owners.size).toBeGreaterThanOrEqual(3);
+    expect(tokens.state.props[24]).toMatchObject({ ownerId: 'Extra2', mortgaged: true });
   });
 });

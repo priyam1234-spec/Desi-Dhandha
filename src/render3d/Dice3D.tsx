@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
-import * as THREE from 'three';
+import { CanvasTexture, CircleGeometry, Group, Mesh, MeshStandardMaterial, Quaternion, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { GameEvent, GameState } from '../engine/types.ts';
 import { prefersReducedMotion } from '../ui/motion.ts';
@@ -58,26 +58,26 @@ const FACES: Array<{ value: number; normal: Vec3; u: Vec3; v: Vec3 }> = [
   { value: 4, normal: FACE_NORMALS[4], u: [0, 0, 1], v: [0, 1, 0] },
 ];
 
-function buildDie(initialFace: number): THREE.Group {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(
+function buildDie(initialFace: number): Group {
+  const group = new Group();
+  const body = new Mesh(
     new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 3, 0.1),
-    new THREE.MeshStandardMaterial({ color: 0xf5efdd, roughness: 0.35, metalness: 0 }),
+    new MeshStandardMaterial({ color: 0xf5efdd, roughness: 0.35, metalness: 0 }),
   );
   group.add(body);
 
-  const pipGeometry = new THREE.CircleGeometry(0.085, 20);
-  const pipMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.5, metalness: 0 });
-  const zAxis = new THREE.Vector3(0, 0, 1);
+  const pipGeometry = new CircleGeometry(0.085, 20);
+  const pipMaterial = new MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.5, metalness: 0 });
+  const zAxis = new Vector3(0, 0, 1);
   for (const face of FACES) {
-    const normal = new THREE.Vector3(...face.normal);
-    const quaternion = new THREE.Quaternion().setFromUnitVectors(zAxis, normal);
+    const normal = new Vector3(...face.normal);
+    const quaternion = new Quaternion().setFromUnitVectors(zAxis, normal);
     for (const index of PIP_LAYOUT[face.value] ?? []) {
       const col = index % 3;
       const row = Math.floor(index / 3);
       const a = (col - 1) * PIP_SPACING;
       const b = (row - 1) * PIP_SPACING;
-      const pip = new THREE.Mesh(pipGeometry, pipMaterial);
+      const pip = new Mesh(pipGeometry, pipMaterial);
       pip.position.set(
         face.normal[0] * (DIE_SIZE / 2 + 0.004) + face.u[0] * a + face.v[0] * b,
         face.normal[1] * (DIE_SIZE / 2 + 0.004) + face.u[1] * a + face.v[1] * b,
@@ -94,7 +94,7 @@ function buildDie(initialFace: number): THREE.Group {
 }
 
 /** Small generated "Doubles!" label texture (no external image files). */
-function createDoublesTexture(): THREE.CanvasTexture {
+function createDoublesTexture(): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 128;
@@ -111,8 +111,8 @@ function createDoublesTexture(): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#f2c14e';
   ctx.fillText('Doubles!', 256, 66);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
 }
@@ -129,9 +129,9 @@ export function Dice3D({ state, events, eventBatchId, queue }: Dice3DProps) {
   const invalidate = useThree((s) => s.invalidate);
 
   const override = useMemo<DiceValues | null>(() => {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || !import.meta.env.DEV) return null;
     return parseDiceOverride(window.location.search, {
-      dev: import.meta.env.DEV,
+      dev: true,
       hostname: window.location.hostname,
     });
   }, []);
@@ -147,9 +147,9 @@ export function Dice3D({ state, events, eventBatchId, queue }: Dice3DProps) {
   const planRef = useRef<TumblePlan | null>(null);
   const processedBatchRef = useRef(eventBatchId);
   const sequenceRef = useRef(0);
-  const bounceRefs = useRef<Array<THREE.Group | null>>([null, null]);
-  const shadowRefs = useRef<Array<THREE.Mesh | null>>([null, null]);
-  const spriteMaterialRef = useRef<THREE.SpriteMaterial | null>(null);
+  const bounceRefs = useRef<Array<Group | null>>([null, null]);
+  const shadowRefs = useRef<Array<Mesh | null>>([null, null]);
+  const spriteMaterialRef = useRef<SpriteMaterial | null>(null);
 
   const applyResting = useCallback(
     (values: DiceValues) => {
@@ -287,7 +287,7 @@ export function Dice3D({ state, events, eventBatchId, queue }: Dice3DProps) {
     return () => {
       dieGroups.forEach((group) =>
         group.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
+          if (child instanceof Mesh) {
             child.geometry.dispose();
             const material = child.material;
             if (Array.isArray(material)) material.forEach((m) => m.dispose());

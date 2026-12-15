@@ -1,10 +1,9 @@
-import { AUCTION_BID_STEP, AUCTION_MIN_INCREMENT, AUCTION_START_BID, formatMoney } from '../data/boardData.ts';
+import { AUCTION_BID_STEP, formatMoney, minimumNextBid as sharedMinimumNextBid } from '../data/boardData.ts';
 import type { Auction } from '../engine/types.ts';
 
 /** Minimum valid next bid: the start bid with no bids yet, else high bid + increment. */
 export function minimumNextBid(au: Pick<Auction, 'highBid' | 'highBidderId'> | null | undefined): number {
-  if (!au || !au.highBidderId) return AUCTION_START_BID;
-  return au.highBid + AUCTION_MIN_INCREMENT;
+  return sharedMinimumNextBid(au?.highBid ?? 0, au?.highBidderId ?? null);
 }
 
 /** "+50" button: adds AUCTION_BID_STEP to the current field value, capped at the player's cash. */

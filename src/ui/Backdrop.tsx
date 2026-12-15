@@ -321,7 +321,7 @@ export function Backdrop({ variant }: { variant: BackdropVariant }) {
       </div>
 
       <div className="bd-flag">
-        <svg viewBox="0 0 24 24" fill="none" stroke="var(--gold)" stroke-width="1.5"><path d="M12 2L9 17H3V2l13-7z"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="1.5"><path d="M12 2L9 17H3V2l13-7z"/></svg>
       </div>
 
       <div className="bd-smoke">

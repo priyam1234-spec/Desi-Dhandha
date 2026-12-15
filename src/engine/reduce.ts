@@ -1,6 +1,4 @@
 import {
-  AUCTION_MIN_INCREMENT,
-  AUCTION_START_BID,
   BOARD_SIZE,
   COLOR_GROUPS,
   DOUBLES_TO_JAIL,
@@ -13,6 +11,7 @@ import {
   UTILITY_TILE_IDS,
   formatMoney,
   getTile,
+  minimumNextBid,
   mortgageInterest,
   unmortgageCost,
 } from '../data/boardData.ts';
@@ -687,7 +686,7 @@ function applyCard(c: Ctx, p: Player, card: GameCard, target: Player | null): vo
 
 function nextMinBid(c: Ctx): number {
   const au = c.s.auction!;
-  return au.highBidderId ? au.highBid + AUCTION_MIN_INCREMENT : AUCTION_START_BID;
+  return minimumNextBid(au.highBid, au.highBidderId);
 }
 
 function startAuction(c: Ctx, tileId: number): void {

@@ -34,6 +34,27 @@ describe('auction End now gating', () => {
     );
     expect(online).not.toContain('End now');
   });
+
+  it('is hidden for a bankrupt viewer even in allowAll (hotseat)', () => {
+    const state = twoPlayerState();
+    state.phase = { kind: 'AUCTION' };
+    state.auction = { tileId: 39, highBid: 50, highBidderId: null, passed: [] };
+    state.players[1].bankrupt = true;
+    const html = renderToStaticMarkup(
+      <AuctionPanel state={state} viewerId="guest" allowAll dispatch={noop} />,
+    );
+    expect(html).not.toContain('End now');
+  });
+
+  it('is hidden for a spectator viewer (not a player) even in allowAll', () => {
+    const state = twoPlayerState();
+    state.phase = { kind: 'AUCTION' };
+    state.auction = { tileId: 39, highBid: 50, highBidderId: null, passed: [] };
+    const html = renderToStaticMarkup(
+      <AuctionPanel state={state} viewerId="spectator-1" allowAll dispatch={noop} />,
+    );
+    expect(html).not.toContain('End now');
+  });
 });
 
 describe('PlayerPanel', () => {

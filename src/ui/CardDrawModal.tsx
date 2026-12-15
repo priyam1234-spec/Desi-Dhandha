@@ -74,7 +74,7 @@ export function CardDrawModal({ entry, onClose }: { entry: FeedEntry; onClose: (
             </div>
           </div>
         ) : (
-          <div className={`animate-card-reveal panel overflow-hidden border ${accentBorder}`}>
+          <div className={`animate-card-reveal panel-opaque overflow-hidden border ${accentBorder}`}>
             <div className={`flex items-center justify-between gap-2 bg-gradient-to-r px-3 py-2 ${accentBg}`}>
               <span className="text-xs font-bold uppercase tracking-widest text-white/80">{deckLabel}</span>
               <span className="text-xl">{icon}</span>

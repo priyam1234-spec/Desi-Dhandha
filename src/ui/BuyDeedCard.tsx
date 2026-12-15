@@ -19,9 +19,19 @@ interface BuyDeedCardProps {
   tileId: number;
   state: GameState;
   viewerId: PlayerId;
+  /**
+   * 3D only: show regardless of the board container-query rule in index.css
+   * (`.buy-deed-card` is display:none without a >=520px container ancestor,
+   * which the 3D board wrapper does not provide). 2D never passes this.
+   */
+  forceVisible?: boolean;
+  /** Auction variant: the "cash after buying" line would be misleading. */
+  hideCashAfter?: boolean;
+  /** Docked variant: stretch to the full panel width instead of max-w-xs. */
+  wide?: boolean;
 }
 
-export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
+export function BuyDeedCard({ tileId, state, viewerId, forceVisible = false, hideCashAfter = false, wide = false }: BuyDeedCardProps) {
   const tile = getTile(tileId);
   if (!isOwnable(tile)) return null;
 
@@ -50,8 +60,9 @@ export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
 
   return (
     <div
-      className="buy-deed-card animate-pop w-full max-w-xs overflow-hidden rounded-xl border text-left"
+      className={`buy-deed-card animate-pop w-full ${wide ? 'max-w-none' : 'max-w-xs'} overflow-hidden rounded-xl border text-left`}
       style={{
+        ...(forceVisible ? { display: 'block' as const } : {}),
         fontSize: FS,
         lineHeight: 1.2,
         borderColor: 'var(--border-strong)',
@@ -61,14 +72,14 @@ export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
       }}
     >
       <div style={{ height: 'clamp(3px, 0.7cqw, 6px)', background: strip }} />
-      <div className="flex items-baseline justify-between gap-2 px-2 pt-1">
+      <div className="flex items-baseline justify-between gap-2 px-3 pt-1">
         <span className="min-w-0 truncate font-extrabold" style={{ color: 'var(--ink)' }}>
           {tile.name}
         </span>
         <span className="shrink-0 font-bold text-gold">{formatMoney(tile.price)}</span>
       </div>
 
-      <div className="mt-0.5 grid grid-cols-2 gap-x-3 px-2">
+      <div className="mt-0.5 grid grid-cols-2 gap-x-3 px-3">
         {rows.map((r) => (
           <div key={r.label} className="flex items-baseline justify-between gap-1">
             <span style={{ color: 'var(--ink-muted)' }}>{r.label}</span>
@@ -79,7 +90,7 @@ export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
         ))}
       </div>
 
-      <div className="mt-1 border-t px-2 py-1" style={{ borderColor: 'var(--border-soft)' }}>
+      <div className="mt-1 border-t px-3 py-1" style={{ borderColor: 'var(--border-soft)' }}>
         {tile.type === 'PROPERTY' && (
           <div className="flex items-baseline justify-between gap-2">
             <span style={{ color: 'var(--ink-muted)' }}>
@@ -97,13 +108,15 @@ export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
           </div>
         )}
         {setLine && <div className="mt-0.5 font-semibold text-gold">{setLine}</div>}
-        <div
-          className="mt-0.5 flex items-baseline justify-between gap-2 font-semibold"
-          style={{ color: low ? tokens.colors.dangerLight : 'var(--ink)' }}
-        >
-          <span>Cash after buying</span>
-          <span>{formatMoney(after)}</span>
-        </div>
+        {!hideCashAfter && (
+          <div
+            className="mt-0.5 flex items-baseline justify-between gap-2 font-semibold"
+            style={{ color: low ? tokens.colors.dangerLight : 'var(--ink)' }}
+          >
+            <span>Cash after buying</span>
+            <span>{formatMoney(after)}</span>
+          </div>
+        )}
       </div>
     </div>
   );

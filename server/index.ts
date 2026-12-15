@@ -24,8 +24,16 @@ import type {
   SetTokenPayload,
   SpectatePayload,
 } from '../src/net/protocol.ts';
-import { actionRejection, formatActionRejection } from '../src/net/protocol.ts';
+import { actionRejection, formatActionRejection, ROOM_NOT_FOUND_ERROR } from '../src/net/protocol.ts';
 import type { ActionRejection } from '../src/net/protocol.ts';
+import { generateRoomCode } from '../src/net/roomCode.ts';
+import {
+  CREATE_RATE_LIMIT,
+  JOIN_RATE_LIMIT,
+  RATE_LIMITED_MESSAGE,
+  RATE_WINDOW_MS,
+  SlidingWindowLimiter,
+} from './rateLimit.ts';
 import {
   AFK_MAX_STRIKES,
   TurnTimerTracker,
@@ -41,7 +49,6 @@ process.on('uncaughtException', (err) => console.error('Uncaught exception:', er
 process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err));
 
 const PORT = Number(process.env.PORT ?? 3001);
-const CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 /** A disconnected player keeps their seat for this long before a bot covers for them. */
 const GRACE_MS = 60_000;
 const MAX_SPECTATORS = 20;
@@ -127,6 +134,8 @@ interface SocketData {
 
 const rooms = new Map<string, Room>();
 const takeoverTimers = new Map<string, NodeJS.Timeout>();
+const createLimiter = new SlidingWindowLimiter(CREATE_RATE_LIMIT, RATE_WINDOW_MS);
+const joinLimiter = new SlidingWindowLimiter(JOIN_RATE_LIMIT, RATE_WINDOW_MS);
 let playerSeq = 0;
 
 const newToken = (): string => randomBytes(16).toString('hex');
@@ -143,11 +152,7 @@ function stripControl(value: unknown): string {
 }
 
 function newCode(): string {
-  for (;;) {
-    let code = '';
-    for (let i = 0; i < 4; i++) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-    if (!rooms.has(code)) return code;
-  }
+  return generateRoomCode((code) => rooms.has(code));
 }
 
 /** Fixed seat palette: colors are handed out in this order, never reused within a room. */
@@ -345,7 +350,7 @@ function makeTurnTimer(room: Room): TurnTimerTracker {
         try {
           handleTurnTimerExpire(room.code, decision);
         } catch (err) {
-          console.error('Turn timer error:', err);
+          console.error(`[room ${room.code}] turn timer error:`, err);
         }
       },
     },
@@ -391,7 +396,7 @@ function handleTurnTimerExpire(code: string, decision: PendingDecision): void {
   sp.afkStrikes = strikes;
   const rejection = applyAction(room, action, { autoPlayerId: sp.id });
   if (rejection) {
-    console.error(`Turn timer auto-play rejected for ${sp.id}:`, rejection);
+    console.error(`[room ${room.code}] turn timer auto-play rejected for ${sp.id}:`, rejection);
     return;
   }
   if (convert && room.state.phase.kind !== 'GAME_OVER') {
@@ -433,7 +438,7 @@ function scheduleAuctionTimer(room: Room): void {
       if (room.paused || !rooms.has(room.code)) return;
       if (room.state?.phase.kind === 'AUCTION') applyAction(room, { type: 'END_AUCTION', playerId: 'SERVER' });
     } catch (err) {
-      console.error('Auction timer error:', err);
+      console.error(`[room ${room.code}] auction timer error:`, err);
     }
   }, secs * 1000);
 }
@@ -453,7 +458,7 @@ function scheduleBots(room: Room): void {
       if (room.paused || !rooms.has(room.code)) return;
       applyAction(room, action);
     } catch (err) {
-      console.error('Bot action error:', err);
+      console.error(`[room ${room.code}] bot action error (${action.type}):`, err);
     }
   }, 1000);
 }
@@ -521,7 +526,7 @@ function startAwayTimer(room: Room, p: ServerPlayer): void {
       }
       coverWithBot(room, p);
     } catch (err) {
-      console.error('Away timer error:', err);
+      console.error(`[room ${room.code}] away timer error for ${p.id}:`, err);
     }
   }, GRACE_MS);
   takeoverTimers.set(key, timer);
@@ -555,7 +560,18 @@ function seatPlayer(room: Room, p: ServerPlayer, socketId: string): void {
 }
 
 const httpServer = createServer((req, res) => {
-  if (req.url === '/' || req.url === '/health') {
+  if (req.url === '/health') {
+    let players = 0;
+    let spectators = 0;
+    for (const room of rooms.values()) {
+      players += room.players.length;
+      spectators += room.spectators.size;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size, players, spectators }));
+    return;
+  }
+  if (req.url === '/') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('Desi Dhandha server OK');
     return;
@@ -588,6 +604,9 @@ io.on('connection', (socket) => {
   const fail = (ack: (res: Ack) => void, error: string) => ack({ ok: false, error });
 
   socket.on('room:create', (payload: CreatePayload, ack) => {
+    if (!createLimiter.check(socket.handshake.address || socket.id).allowed) {
+      return fail(ack, RATE_LIMITED_MESSAGE);
+    }
     const name = String(payload?.name ?? '').trim().slice(0, 20) || 'Player';
     const code = newCode();
     const room: Room = {
@@ -639,9 +658,12 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:join', (payload: JoinPayload, ack) => {
+    if (!joinLimiter.check(socket.handshake.address || socket.id).allowed) {
+      return fail(ack, RATE_LIMITED_MESSAGE);
+    }
     const code = String(payload?.code ?? '').trim().toUpperCase();
     const room = rooms.get(code);
-    if (!room) return fail(ack, 'Room not found');
+    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR);
 
     const name = String(payload?.name ?? '').trim().slice(0, 20) || 'Player';
     const sameName = room.players.find((p) => p.human && p.name.toLowerCase() === name.toLowerCase());
@@ -699,7 +721,7 @@ io.on('connection', (socket) => {
   socket.on('room:rejoin', (payload: RejoinPayload, ack) => {
     const code = String(payload?.code ?? '').trim().toUpperCase();
     const room = rooms.get(code);
-    if (!room) return fail(ack, 'Room not found');
+    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR);
     const player = room.players.find((p) => p.human && p.id === payload?.playerId);
     if (!player || !payload?.token || player.token !== payload.token) return fail(ack, 'Seat not found');
 
@@ -718,7 +740,7 @@ io.on('connection', (socket) => {
   socket.on('room:spectate', (payload: SpectatePayload, ack) => {
     const code = String(payload?.code ?? '').trim().toUpperCase();
     const room = rooms.get(code);
-    if (!room) return fail(ack, 'Room not found');
+    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR);
     if (room.spectators.size >= MAX_SPECTATORS && !room.spectators.has(socket.id)) {
       return fail(ack, 'Too many spectators in this room');
     }
@@ -826,12 +848,12 @@ io.on('connection', (socket) => {
   });
 
   socket.on('action', (action: Action) => {
+    const room = roomOf();
     try {
       if (data.spectator) {
         socket.emit('room:error', 'Spectators cannot play.');
         return;
       }
-      const room = roomOf();
       const me = room ? meOf(room) : undefined;
       if (!room || !me || !room.state) {
         socket.emit('room:error', 'Room not found. The server may have restarted, please create a new room.');
@@ -852,7 +874,7 @@ io.on('connection', (socket) => {
         me.afkStrikes = registerManualActionStrikes();
       }
     } catch (err) {
-      console.error('Action handler error:', err);
+      console.error(`[room ${room?.code ?? data.code ?? 'unknown'}] action handler error (${action?.type ?? 'unknown'}):`, err);
       socket.emit('room:error', 'Server error while processing action');
     }
   });
@@ -965,6 +987,8 @@ io.on('connection', (socket) => {
 // Single idle scan: pause bot-only rooms after IDLE_PAUSE_MS, delete after IDLE_DELETE_MS.
 const idleTimer = setInterval(() => {
   const now = Date.now();
+  createLimiter.prune(now);
+  joinLimiter.prune(now);
   for (const room of [...rooms.values()]) {
     try {
       if (humanPresent(room)) {
@@ -980,7 +1004,7 @@ const idleTimer = setInterval(() => {
       }
       if (idleMs >= IDLE_PAUSE_MS && room.started && !room.paused) pauseRoom(room);
     } catch (err) {
-      console.error('Idle scan error:', err);
+      console.error(`[room ${room.code}] idle scan error:`, err);
     }
   }
 }, IDLE_SCAN_MS);

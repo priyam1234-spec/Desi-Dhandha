@@ -6,16 +6,16 @@ import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
 import type { LobbyPlayer } from '../net/protocol.ts';
+import { ROOM_NOT_FOUND_ERROR } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
 import { SeatRow } from './SeatRow.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
 import { CheckIcon, CopyIcon, InviteButton } from './InviteButton.tsx';
-import { normalizeRoomCode, roomCodeFromLocation } from '../utils/roomCode.ts';
+import { normalizeRoomCode, ROOM_CODE_LENGTH, roomCodeFromLocation } from '../utils/roomCode.ts';
 import { tokens } from '../theme/tokens.ts';
 
 const COLORS: readonly string[] = tokens.playerColors.slice(0, 6);
 const SEAT_LIMIT = 6;
-const CODE_LENGTH = 4;
 const CASH_OPTIONS = [1000, DEFAULT_HOUSE_RULES.startingCash, 2000];
 const REFUND_OPTIONS = [50, 80];
 
@@ -297,7 +297,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   const codeRef = useRef<HTMLInputElement>(null);
   const copiedTimer = useRef<number | null>(null);
 
-  const { lobby, playerId, connected, spectator, restoring, error, state } = online;
+  const { lobby, playerId, connected, spectator, restoring, error, state, roomUnavailable } = online;
   const isHost = !!lobby && lobby.hostId === playerId;
   const myPlayer = lobby?.players.find((player) => player.id === playerId);
   const busy = pending !== null;
@@ -345,8 +345,8 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   const doJoin = async () => {
     const joinCode = normalizeRoomCode(code);
     setLocalError(null);
-    if (joinCode.length !== CODE_LENGTH) {
-      setCodeError('Enter the 4-character room code');
+    if (joinCode.length !== ROOM_CODE_LENGTH) {
+      setCodeError(`Enter the ${ROOM_CODE_LENGTH}-character room code`);
       codeRef.current?.focus();
       return;
     }
@@ -357,7 +357,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
       const urlCode = roomCodeFromLocation();
       const via = urlCode && urlCode === joinCode ? 'link' : 'code';
       const result = await online.joinRoom(joinCode, name.trim() || 'Player', tokenId, COLORS[0], via);
-      if (!result.ok) {
+      if (!result.ok && result.error !== ROOM_NOT_FOUND_ERROR) {
         setCodeError(result.error ?? 'Could not join room');
         online.clearError();
         codeRef.current?.focus();
@@ -372,8 +372,8 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   const doSpectate = async () => {
     const joinCode = normalizeRoomCode(code);
     setLocalError(null);
-    if (joinCode.length !== CODE_LENGTH) {
-      setCodeError('Enter the 4-character room code');
+    if (joinCode.length !== ROOM_CODE_LENGTH) {
+      setCodeError(`Enter the ${ROOM_CODE_LENGTH}-character room code`);
       codeRef.current?.focus();
       return;
     }
@@ -404,6 +404,31 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
           </div>
           <button type="button" className="btn-ghost min-h-11 w-full" onClick={online.cancelRestore}>
             Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!lobby && roomUnavailable) {
+    return (
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-md items-center p-4">
+        <div className="panel w-full space-y-4 p-6 text-center" role="alert">
+          <div>
+            <h1 className="font-signboard text-2xl leading-tight text-cream">This room is no longer available</h1>
+            <p className="mt-2 text-sm leading-6 text-ink/70">
+              The table may have been closed or the server restarted. Start a new game to keep playing.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn-primary min-h-12 w-full"
+            onClick={online.dismissRoomUnavailable}
+          >
+            Start a new game
+          </button>
+          <button type="button" className="btn-quiet min-h-11 w-full" onClick={onBack}>
+            Back to menu
           </button>
         </div>
       </div>
@@ -520,7 +545,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
               <h2 id="join-room-title" className="text-sm font-bold text-ink">
                 Join a room
               </h2>
-              <p className="mt-1 text-xs leading-5 text-ink/65">Enter the 4-character code from your host.</p>
+              <p className="mt-1 text-xs leading-5 text-ink/65">Enter the {ROOM_CODE_LENGTH}-character code from your host.</p>
               <div className="mt-3 flex gap-2">
                 <input
                   ref={codeRef}
@@ -534,14 +559,14 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                     setCode(normalizeRoomCode(event.clipboardData.getData('text')));
                     setCodeError(null);
                   }}
-                  maxLength={CODE_LENGTH}
+                  maxLength={ROOM_CODE_LENGTH}
                   autoCapitalize="characters"
                   autoComplete="off"
                   spellCheck={false}
                   aria-invalid={!!codeError}
                   aria-describedby={codeError ? 'room-code-error' : undefined}
-                  placeholder="ABCD"
-                  className={`min-h-12 w-28 rounded-xl border bg-black/35 px-2 text-center font-mono text-lg tracking-[0.18em] text-ink ${
+                  placeholder="BCDFGH"
+                  className={`min-h-12 w-36 rounded-xl border bg-black/35 px-2 text-center font-mono text-lg tracking-[0.18em] text-ink ${
                     codeError ? 'border-red-400/60' : 'border-white/15'
                   }`}
                 />

@@ -175,10 +175,10 @@ const CORNER_IDS = new Set([0, 10, 20, 30]);
 
 /**
  * Text zone in tile-local units after also clipping the inner colour band
- * (18% of the across size) and, when the tile has buildings, the neutral
- * building strip beside it (16%), plus the texture's edge padding. This is
- * the exact rect the board texture draws text into, so it stays disjoint
- * from the token lane by construction.
+ * (18% of the across size, where buildings stand) and, for property tiles,
+ * the lock-badge strip beside it (16%), plus the texture's edge padding.
+ * This is the exact rect the board texture draws text into, so it stays
+ * disjoint from the token lane by construction.
  */
 export function tileTextZoneRectWithStrips(tileId: number, hasBuildings: boolean): TileRect {
   const pos = tileIndexToPosition(tileId);
