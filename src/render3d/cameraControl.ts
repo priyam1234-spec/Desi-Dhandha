@@ -372,3 +372,76 @@ export function isFitView(view: CameraViewState): boolean {
   assertView(view);
   return Math.abs(view.zoom - 1) < 1e-9 && Math.abs(view.targetX) < 1e-9 && Math.abs(view.targetZ) < 1e-9;
 }
+
+/** Tap-vs-drag thresholds (Step 2): a tap is ≤6px movement in <300ms. */
+export const TAP_MOVE_PX = 6;
+export const TAP_TIME_MS = 300;
+
+/** True when a press counts as a tap (not a camera drag). */
+export function isTap(movedPx: number, elapsedMs: number): boolean {
+  assertFinite('movedPx', movedPx);
+  assertFinite('elapsedMs', elapsedMs);
+  return movedPx <= TAP_MOVE_PX && elapsedMs < TAP_TIME_MS;
+}
+
+/** Reduced-motion (or hidden tab) ⇒ camera moves snap instead of easing. */
+export function shouldSnapCamera(reducedMotion: boolean, hidden: boolean): boolean {
+  return reducedMotion || hidden;
+}
+
+/** Ordered DPR ceilings, low → high. Phones start at 1.5, desktops at 2. */
+export const DPR_LEVELS: readonly number[] = [1, 1.25, 1.5, 2];
+
+/** Initial DPR ceiling for this device class. */
+export function initialDprCap(isPhone: boolean): number {
+  return isPhone ? 1.5 : 2;
+}
+
+/** One step down the DPR ladder (never below 1; never raises). */
+export function stepDownDpr(current: number): number {
+  assertFinite('current', current);
+  let next = 1;
+  for (const level of DPR_LEVELS) {
+    if (level < current) next = level;
+  }
+  return next;
+}
+
+/** Step down when avg frame time stays above ~24ms for ~2s. */
+export function shouldStepDownDpr(avgFrameMs: number, sustainedMs: number): boolean {
+  assertFinite('avgFrameMs', avgFrameMs);
+  assertFinite('sustainedMs', sustainedMs);
+  return avgFrameMs > 24 && sustainedMs >= 2000;
+}
+
+/** Parsed camera settings persisted to localStorage ('dd-camera'). */
+export interface CameraSettings {
+  follow: boolean;
+  preset: CameraViewState | null;
+}
+
+/** Parse/validate persisted settings; any invalid shape falls back to defaults. */
+export function parseCameraSettings(raw: string | null): CameraSettings {
+  if (!raw) return { follow: false, preset: null };
+  try {
+    const parsed = JSON.parse(raw) as { follow?: unknown; preset?: unknown };
+    const follow = parsed.follow === true;
+    const p = parsed.preset as Partial<CameraViewState> | undefined;
+    let preset: CameraViewState | null = null;
+    if (
+      p &&
+      typeof p.targetX === 'number' &&
+      typeof p.targetZ === 'number' &&
+      typeof p.zoom === 'number' &&
+      Number.isFinite(p.targetX) &&
+      Number.isFinite(p.targetZ) &&
+      Number.isFinite(p.zoom) &&
+      p.zoom > 0
+    ) {
+      preset = { targetX: p.targetX, targetZ: p.targetZ, zoom: Math.min(Math.max(p.zoom, 1), ABSOLUTE_MAX_ZOOM) };
+    }
+    return { follow, preset };
+  } catch {
+    return { follow: false, preset: null };
+  }
+}

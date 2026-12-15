@@ -798,6 +798,7 @@ export function GameScreen({
                       onContextLost={handleContextLost}
                       onSelect={setSelectedTileId}
                       suspendHover={selectedTileId !== null || activeCard !== null}
+                      viewerId={viewerId}
                     />
                   </Suspense>
                 </Board3DErrorBoundary>

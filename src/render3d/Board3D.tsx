@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { BOARD_TILES, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
@@ -18,14 +19,21 @@ import { BOARD_UNITS, TOKEN_FOOTPRINT_RADIUS, rotatedSideTextLayout, sideFor, ti
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
 import {
   DEFAULT_CAMERA_VIEW,
+  TAP_MOVE_PX,
   cameraPositionForView,
   clampCameraView,
   focusCameraViewForTile,
+  initialDprCap,
   interpolateCameraView,
+  isTap,
   maxZoomForViewport,
   moveTargetBy,
+  parseCameraSettings,
   recenterCameraView,
   screenDragTargetDelta,
+  shouldSnapCamera,
+  shouldStepDownDpr,
+  stepDownDpr,
   zoomAboutBoardPoint,
 } from './cameraControl.ts';
 import type { BoardPoint, CameraViewState, CameraViewport } from './cameraControl.ts';
@@ -514,7 +522,7 @@ function createBoardTexture(
   texture.colorSpace = THREE.SRGBColorSpace;
   // Steep 65° camera: anisotropy 8 covers the grazing bottom edge texels;
   // mipmaps (explicit here) keep minification shimmer-free at fit view.
-  texture.anisotropy = 8;
+  texture.anisotropy = smallScreen ? 2 : 4;
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
@@ -893,6 +901,35 @@ function CameraRig({
   return null;
 }
 
+/**
+ * Adaptive DPR (Step 3): watches frame times during animations; if the
+ * average stays above ~24ms for ~2s it steps the DPR ceiling down one level
+ * (never raises it again this session). With `frameloop="demand"` frames
+ * only occur during work, so this measures real render cost.
+ */
+function AdaptiveDpr({ dprCap, onStepDown }: { dprCap: number; onStepDown: (next: number) => void }) {
+  const accRef = useRef<{ sumMs: number; count: number; start: number } | null>(null);
+  const steppedRef = useRef(false);
+  useFrame((_, delta) => {
+    if (steppedRef.current) return;
+    const now = performance.now();
+    if (!accRef.current) accRef.current = { sumMs: 0, count: 0, start: now };
+    const acc = accRef.current;
+    acc.sumMs += delta * 1000;
+    acc.count += 1;
+    const sustained = now - acc.start;
+    if (acc.count >= 30 && sustained >= 2000) {
+      const avg = acc.sumMs / acc.count;
+      if (shouldStepDownDpr(avg, sustained)) {
+        steppedRef.current = true;
+        onStepDown(stepDownDpr(dprCap));
+      }
+      accRef.current = { sumMs: 0, count: 0, start: now };
+    }
+  });
+  return null;
+}
+
 export interface Board3DProps {
   state: GameState;
   /** Raw events from the latest action/snapshot, for token animation. */
@@ -909,6 +946,8 @@ export interface Board3DProps {
   onSelect?: (tileId: number) => void;
   /** While true (e.g. a deed/modal is open), the desktop hover tooltip stays hidden. */
   suspendHover?: boolean;
+  /** The viewer's player id; used for "Zoom to my token". */
+  viewerId?: string;
 }
 
 export default function Board3D({
@@ -920,6 +959,7 @@ export default function Board3D({
   onContextLost,
   onSelect,
   suspendHover = false,
+  viewerId,
 }: Board3DProps) {
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -952,7 +992,7 @@ export default function Board3D({
   // Readability (12px names) wins over perfect sharpness at max zoom; the
   // deed modal covers exact reading. `smallScreen` now only switches label
   // wrapping + camera behaviour.
-  const size = 2048;
+  const size = smallScreen ? 1536 : 2048;
 
   const texture = useMemo(
     () => createBoardTexture(stateRef.current, size, showGroupLabels, smallScreen),
@@ -1017,11 +1057,38 @@ export default function Board3D({
   // animations mutate it and invalidate the demand-frameloop canvas.
   // `zoomed` mirrors "zoom > 1" into React state only to switch the pick
   // layer's touch-action (pan-y at fit view, none when zoomed in).
+  const CAMERA_STORAGE_KEY = 'dd-camera';
   const viewRef = useRef<CameraViewState>({ ...DEFAULT_CAMERA_VIEW });
+  const viewLoadedRef = useRef(false);
+  if (!viewLoadedRef.current) {
+    viewLoadedRef.current = true;
+    try {
+      const raw = localStorage.getItem(CAMERA_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { preset?: unknown };
+        const p = parsed.preset as Partial<CameraViewState> | undefined;
+        if (p && typeof p.targetX === 'number' && typeof p.targetZ === 'number' && typeof p.zoom === 'number') {
+          viewRef.current = { targetX: p.targetX, targetZ: p.targetZ, zoom: Math.min(Math.max(p.zoom, 1), 5) };
+        }
+      }
+    } catch {
+      // ignore invalid data
+    }
+  }
   const invalidateRef = useRef<() => void>(() => {});
   const [zoomed, setZoomed] = useState(false);
   const [focusedTileId, setFocusedTileId] = useState<number | null>(null);
-  const [followMode, setFollowMode] = useState(false);
+  const [followMode, setFollowMode] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(CAMERA_STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as { follow?: unknown };
+      return parsed.follow === true;
+    } catch {
+      return false;
+    }
+  });
+  const [dprCap, setDprCap] = useState<number>(() => initialDprCap(smallScreen));
   const [atMaxZoom, setAtMaxZoom] = useState(false);
   const animRef = useRef<{ from: CameraViewState; to: CameraViewState; start: number; raf: number } | null>(null);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
@@ -1110,7 +1177,7 @@ export default function Board3D({
   const resetCameraView = () => {
     setFocusedTileId(null);
     setFollowMode(false);
-    animateViewTo({ ...DEFAULT_CAMERA_VIEW });
+    animateViewTo({ ...DEFAULT_CAMERA_VIEW }, 500);
   };
 
   // Auto-reset to the fit view when a decision sheet opens (buy / auction /
@@ -1133,11 +1200,15 @@ export default function Board3D({
   }, [state, smallScreen]);
 
   // Follow mode (default off): ease the camera to the current player's
-  // token whenever the state changes (move/turn change). Any manual pan,
-  // pinch or wheel gesture turns it back off and returns control to the
-  // user; reduced motion snaps instead of easing (in animateViewTo).
+  // token whenever the state changes (move/turn change). Manual gestures
+  // pause following for 4 seconds, then it resumes without turning off.
+  const followPauseRef = useRef(0);
+  const pauseFollow = () => {
+    followPauseRef.current = performance.now() + 4000;
+  };
   useEffect(() => {
     if (!followMode) return;
+    if (performance.now() < followPauseRef.current) return;
     const player = state.players[state.currentIdx];
     if (!player || player.bankrupt) return;
     const pos = tileIndexToPosition(player.position);
@@ -1150,9 +1221,21 @@ export default function Board3D({
     ) {
       return;
     }
-    animateViewTo(target);
+    animateViewTo(target, 700);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, followMode]);
+
+  // Persist camera settings (follow mode + last preset view).
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CAMERA_STORAGE_KEY,
+        JSON.stringify({ follow: followMode, preset: viewRef.current }),
+      );
+    } catch {
+      // storage unavailable — settings just won't persist
+    }
+  }, [followMode]);
 
   const hideTip = () => {
     if (tipRef.current) tipRef.current.style.opacity = '0';
@@ -1255,8 +1338,8 @@ export default function Board3D({
   // the tile (step 3 also focuses it); anything else is a camera gesture
   // and must never select. dataset flags on the pick layer tell Dice3D's
   // tap-to-skip listener about tile taps and camera gestures.
-  const TAP_MOVE_PX = 8;
-  const TAP_TIME_MS = 600;
+  const TAP_MOVE_PX = 6;
+  const TAP_TIME_MS = 300;
   const DOUBLE_TAP_MS = 320;
   const DOUBLE_TAP_PX = 48;
 
@@ -1291,7 +1374,7 @@ export default function Board3D({
     if (pointersRef.current.size === 2) {
       downRef.current = null;
       draggingRef.current = true;
-      setFollowMode(false);
+      pauseFollow();
       lastPanRef.current = null;
       markCameraGesture();
       const [a, b] = [...pointersRef.current.values()];
@@ -1340,7 +1423,7 @@ export default function Board3D({
     const down = downRef.current;
     if (!draggingRef.current && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > TAP_MOVE_PX) {
       draggingRef.current = true;
-      setFollowMode(false);
+      pauseFollow();
       markCameraGesture();
       clearHover();
     }
@@ -1427,7 +1510,7 @@ export default function Board3D({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       cancelViewAnimation();
-      setFollowMode(false);
+      pauseFollow();
       const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016));
       const anchor =
         pickBoardPoint(e.clientX, e.clientY) ?? { x: viewRef.current.targetX, z: viewRef.current.targetZ };
@@ -1435,6 +1518,54 @@ export default function Board3D({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keyboard camera controls (desktop): arrow keys rotate, +/- zoom, 0 resets.
+  // Only active when the canvas wrapper or its camera buttons are focused,
+  // and never while typing in an input/textarea/contentEditable.
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const isTyping = () => {
+      const el = document.activeElement;
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || (el as HTMLElement).isContentEditable;
+    };
+    const isFocusedWithin = () => {
+      const ae = document.activeElement;
+      return ae === wrap || (ae instanceof Node && wrap.contains(ae));
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping() || !isFocusedWithin()) return;
+      const viewport = getCameraViewport();
+      const view = viewRef.current;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        pauseFollow();
+        const step = 0.15;
+        const rotated = {
+          ...view,
+          targetX: view.targetX + (e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0),
+          targetZ: view.targetZ + (e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0),
+        };
+        applyView(rotated);
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        pauseFollow();
+        applyView(zoomAboutBoardPoint(view, { x: view.targetX, z: view.targetZ }, 1.2, viewport));
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        pauseFollow();
+        applyView(zoomAboutBoardPoint(view, { x: view.targetX, z: view.targetZ }, 1 / 1.2, viewport));
+      } else if (e.key === '0') {
+        e.preventDefault();
+        resetCameraView();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1458,8 +1589,12 @@ export default function Board3D({
       <div className="pointer-events-none absolute inset-0">
         <Canvas
           frameloop="demand"
-          dpr={[1, 2]}
+          dpr={[1, dprCap]}
           shadows={false}
+          gl={{
+            antialias: !(smallScreen && typeof window !== 'undefined' && window.devicePixelRatio >= 1.5),
+            powerPreference: smallScreen ? 'default' : 'high-performance',
+          }}
           camera={{ position: cameraPositionForAspect(1), fov: BOARD_CAMERA_FOV_DEG, near: 0.5, far: 120 }}
           onCreated={(s) => {
             s.camera.lookAt(0, 0, 0);
@@ -1468,6 +1603,13 @@ export default function Board3D({
               (e) => {
                 e.preventDefault();
                 if (!disposedRef.current) onContextLost?.();
+              },
+              { once: true },
+            );
+            s.gl.domElement.addEventListener(
+              'webglcontextrestored',
+              () => {
+                s.invalidate();
               },
               { once: true },
             );
@@ -1481,7 +1623,17 @@ export default function Board3D({
           <hemisphereLight args={['#fff2df', tokens.texture.felt, 0.35]} />
           <directionalLight position={[-6, 14, 7]} color="#ffd9a0" intensity={1.2} />
           <CameraRig cameraRef={cameraRef} viewRef={viewRef} invalidateRef={invalidateRef} />
+          <AdaptiveDpr dprCap={dprCap} onStepDown={(next) => setDprCap(next)} />
           <DemandRefresh state={state} />
+          <OrbitControls
+            makeDefault
+            enablePan={false}
+            dampingFactor={prefersReducedMotion() ? 0 : 0.15}
+            minPolarAngle={0.35}
+            maxPolarAngle={1.15}
+            minAzimuthAngle={-0.61}
+            maxAzimuthAngle={0.61}
+          />
           <group>
             <mesh position={[0, 0, 0]}>
               <boxGeometry args={[BOARD_UNITS + 0.5, 0.35, BOARD_UNITS + 0.5]} />
@@ -1579,6 +1731,20 @@ export default function Board3D({
           onClick={() => setFollowMode((on) => !on)}
         >
           ◎
+        </button>
+        <button
+          type="button"
+          className={cameraButtonClass}
+          aria-label="Zoom to my token"
+          title="Zoom to my token"
+          onClick={() => {
+            const me = viewerId ? state.players.find((p) => p.id === viewerId) : null;
+            if (me && !me.bankrupt) {
+              animateViewTo(focusCameraViewForTile(me.position, getCameraViewport()));
+            }
+          }}
+        >
+          🎯
         </button>
       </div>
       {hoverTile && (
