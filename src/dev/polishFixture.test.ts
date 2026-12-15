@@ -38,5 +38,10 @@ describe('polish fixture', () => {
     expect(auction.state.phase).toEqual({ kind: 'AUCTION' });
     expect(auction.state.auction?.tileId).toBe(39);
     expect(auction.state.props[39]).toMatchObject({ ownerId: null, buildings: 0 });
+
+    const tokens = withPanel('?panel=tokens');
+    const owners = new Set(Object.values(tokens.state.props).map((p) => p.ownerId).filter(Boolean));
+    expect(owners.size).toBeGreaterThanOrEqual(3);
+    expect(tokens.state.props[24]).toMatchObject({ ownerId: 'Extra2', mortgaged: true });
   });
 });

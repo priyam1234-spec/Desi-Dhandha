@@ -105,6 +105,11 @@ export function createPolishFixture(): { config: LocalConfig; state: GameState }
       extra('Extra3', 4, 24),
       extra('Extra4', 5, 34),
     );
+    // Owner-colour checks: Extra1/Extra2 give the board 4 owners (plus the
+    // base fixture's mortgaged Guest railway and Extra2's mortgaged tile).
+    fixture.props[21] = { ownerId: 'Extra1', mortgaged: false, buildings: 0 };
+    fixture.props[22] = { ownerId: 'Extra1', mortgaged: false, buildings: 0 };
+    fixture.props[24] = { ownerId: 'Extra2', mortgaged: true, buildings: 0 };
   }
 
   return { config, state: fixture };

@@ -728,7 +728,14 @@ export function GameScreen({
           {spectatorCount > 0 && <span className="chip bg-white/10 text-white/60">👀 {spectatorCount} watching</span>}
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          <button className="btn-ghost !py-1" onClick={() => setHeatmap((v) => !v)}>
+          <button
+            type="button"
+            className="btn-ghost !py-1"
+            aria-pressed={heatmap}
+            aria-label="Owner colors"
+            title="Tint owned tiles in their owner's color"
+            onClick={() => setHeatmap((v) => !v)}
+          >
             {heatmap ? '🎨 Owner colors on' : '🎨 Owner colors'}
           </button>
           <button
@@ -866,6 +873,7 @@ export function GameScreen({
                       onSelect={setSelectedTileId}
                       suspendHover={selectedTileId !== null || activeCard !== null}
                       onQueueIdleChange={setQueueIdle3D}
+                      showOwnerColors={heatmap}
                       viewerId={viewerId}
                     />
                   </Suspense>

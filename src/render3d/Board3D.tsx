@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { BoxGeometry, Camera, CanvasTexture, CircleGeometry, CylinderGeometry, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Plane, Raycaster, SphereGeometry, SRGBColorSpace, Vector2, Vector3 } from 'three';
+import { BoxGeometry, Camera, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, SphereGeometry, SRGBColorSpace, Vector2, Vector3 } from 'three';
 import { BOARD_TILES, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
 import type { GameEvent, GameState, Player } from '../engine/types.ts';
@@ -48,6 +48,8 @@ import type { TokenRenderState } from './tokenAnimation.ts';
 import { DiceQueue, initialDiceValues, parseDiceOverride } from './diceAnimation.ts';
 import { Dice3D } from './Dice3D.tsx';
 import { HOVER_DWELL_MS, describeSpecialTile, placeTip, shouldShowHoverTip } from './hoverTip.ts';
+import { OWNER_PLATE_Y_OFFSET, OWNER_TINT_OPACITY, ownerTintChanged, ownerTintPlates, ownerTintSignature } from './ownerTint.ts';
+import { colorName } from '../data/colorNames.ts';
 import { TipBody } from '../ui/Tile.tsx';
 
 const ICON_GLYPH: Record<TileIcon, string> = {
@@ -961,6 +963,8 @@ export interface Board3DProps {
   suspendHover?: boolean;
   /** Reports whether the dice+token animation queue is idle (deed gating). */
   onQueueIdleChange?: (idle: boolean) => void;
+  /** "Owner colours" toggle: tint owned tiles in their owner's colour. */
+  showOwnerColors?: boolean;
   /** The viewer's player id; used for "Zoom to my token". */
   viewerId?: string;
 }
@@ -975,6 +979,7 @@ export default function Board3D({
   onSelect,
   suspendHover = false,
   onQueueIdleChange,
+  showOwnerColors = false,
   viewerId,
 }: Board3DProps) {
   const stateRef = useRef(state);
@@ -1095,6 +1100,57 @@ export default function Board3D({
     }
   }
   const invalidateRef = useRef<() => void>(() => {});
+
+  // Owner-colour tint plates ("Owner colours" toggle): ONE InstancedMesh
+  // (+1 draw call when on, skipped when count is 0) laid 0.002 above the
+  // texture plane — no texture redraws. Instance matrices/colours are
+  // rewritten only when the pure signature changes (ownership, mortgage or
+  // toggle), then a single demand-frame render is requested. Changes apply
+  // instantly, so reduced-motion users need no special path.
+  const ownerTintMesh = useMemo(() => {
+    const geometry = new PlaneGeometry(1, 1);
+    geometry.rotateX(-Math.PI / 2);
+    const material = new MeshBasicMaterial({
+      transparent: true,
+      opacity: OWNER_TINT_OPACITY,
+      depthWrite: false,
+    });
+    const capacity = BOARD_TILES.filter((t) => isOwnable(t)).length;
+    const mesh = new InstancedMesh(geometry, material, capacity);
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+    return mesh;
+  }, []);
+  const ownerTintSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    const plates = ownerTintPlates(state, showOwnerColors);
+    const sig = ownerTintSignature(plates);
+    if (!ownerTintChanged(ownerTintSigRef.current ?? '', sig)) return;
+    ownerTintSigRef.current = sig;
+    const dummy = new Object3D();
+    const tint = new Color();
+    plates.forEach((plate, i) => {
+      dummy.position.set(plate.x, BOARD_TOP_Y + OWNER_PLATE_Y_OFFSET, plate.z);
+      dummy.scale.set(plate.width, 1, plate.depth);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      ownerTintMesh.setMatrixAt(i, dummy.matrix);
+      ownerTintMesh.setColorAt(i, tint.set(plate.color));
+    });
+    ownerTintMesh.count = plates.length;
+    ownerTintMesh.instanceMatrix.needsUpdate = true;
+    if (ownerTintMesh.instanceColor) ownerTintMesh.instanceColor.needsUpdate = true;
+    invalidateRef.current();
+  }, [state, showOwnerColors, ownerTintMesh]);
+  useEffect(
+    () => () => {
+      ownerTintMesh.geometry.dispose();
+      (ownerTintMesh.material as MeshBasicMaterial).dispose();
+    },
+    [ownerTintMesh],
+  );
   const [zoomed, setZoomed] = useState(false);
   const [focusedTileId, setFocusedTileId] = useState<number | null>(null);
   const [followMode, setFollowMode] = useState<boolean>(() => {
@@ -1751,6 +1807,7 @@ export default function Board3D({
               <planeGeometry args={[BOARD_UNITS, BOARD_UNITS]} />
               <meshStandardMaterial map={texture} roughness={0.9} metalness={0} />
             </mesh>
+            <primitive object={ownerTintMesh} />
           </group>
           {focusedTileId !== null && <FocusHighlight tileId={focusedTileId} />}
           <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} onBusyChange={handleTokensBusy} />
@@ -1845,7 +1902,9 @@ export default function Board3D({
           {describeSpecialTile(hoverTile) && <div className="mt-1 text-white/70">{describeSpecialTile(hoverTile)}</div>}
           {isOwnable(hoverTile) && (
             <div className="mt-1 border-t border-white/10 pt-1 text-white/80">
-              {hoverOwner ? `Owner: ${hoverOwner.name}` : 'Unowned'}
+              {hoverOwner
+                ? `Owner: ${hoverOwner.name.charAt(0).toUpperCase()} · ${hoverOwner.name} · ${colorName(hoverOwner.color)}`
+                : 'Unowned'}
               {hoverPs?.mortgaged ? ' · Mortgaged' : ''}
             </div>
           )}
