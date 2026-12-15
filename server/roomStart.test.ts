@@ -57,6 +57,36 @@ afterAll(() => {
   server = null;
 });
 
+describe('lobby:rules validation (host-only + game mode/round limit)', () => {
+  it('rejects non-host edits and invalid mode values; accepts the Quick preset', async () => {
+    const host = io(URL, { transports: ['websocket'], reconnection: false });
+    const guest = io(URL, { transports: ['websocket'], reconnection: false });
+    try {
+      const created = await ack(host, 'room:create', { name: 'Host', tokenId: 'auto' });
+      expect(created.ok).toBe(true);
+      const code = created.code!;
+      const joined = await ack(guest, 'room:join', { code, name: 'Guest', tokenId: 'auto' });
+      expect(joined.ok).toBe(true);
+
+      const guestEdit = await ack(guest, 'lobby:rules', { gameMode: 'quick' });
+      expect(guestEdit).toMatchObject({ ok: false, error: 'Only the host can change rules' });
+
+      const badMode = await ack(host, 'lobby:rules', { gameMode: 'blitz' });
+      expect(badMode.ok).toBe(false);
+      const badRound = await ack(host, 'lobby:rules', { roundLimit: 10 });
+      expect(badRound.ok).toBe(false);
+      const badCash = await ack(host, 'lobby:rules', { startingCash: 2000 });
+      expect(badCash.ok).toBe(false);
+
+      const quick = await ack(host, 'lobby:rules', { gameMode: 'quick', roundLimit: 12, maxBuildsPerTurn: 2 });
+      expect(quick).toMatchObject({ ok: true });
+    } finally {
+      host.close();
+      guest.close();
+    }
+  }, 60_000);
+});
+
 describe('room:start ack (regression: payload+ack signature)', () => {
   it('fires the ack callback on success and on error, with the client emit shape ({}, ack)', async () => {
     const host = io(URL, { transports: ['websocket'], reconnection: false });

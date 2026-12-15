@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { startingCashFor } from './gameModes.ts';
 import { checkInvariants } from './invariants.ts';
 import { playRandomGame } from './simulate.ts';
 import { makeGame } from './testUtils.ts';
@@ -14,7 +15,9 @@ describe('engine invariants', () => {
       const result = playRandomGame(seed, { players: 4, maxSteps: 6000 });
       expect(result.violations, `seed ${seed}: ${result.violations.join('; ')}`).toEqual([]);
       const total = result.state.players.reduce((n, p) => n + p.cash, 0);
-      expect(total).toBe(result.state.players.length * result.state.houseRules.startingCash + result.state.bankFlow);
+      expect(total).toBe(
+        result.state.players.length * startingCashFor(result.state.houseRules.gameMode) + result.state.bankFlow,
+      );
     }
   });
 

@@ -12,6 +12,8 @@ The engine takes a `HouseRules` object at game start. Defaults:
 
 | Key | Default | Meaning |
 |---|---|---|
+| `gameMode` | `'classic'` | `'classic'` runs until one player remains. `'quick'` ends when `roundLimit` is reached. |
+| `roundLimit` | `null` | Quick mode: `8`, `12` or `16` rounds. `null` = no round limit (Classic). The **Quick preset** sets `12`, `maxBuildsPerTurn: 2` and derives M2,000 starting cash; the host may still change the limit and builds afterwards. |
 | `requireFullSetForBuilding` | `true` | Standard rule: you must own the full unmortgaged colour set before building. `false` = custom rule: build on any property you own. |
 | `maxBuildsPerTurn` | `1` | Custom rule: a player may place at most this many houses or hotels per turn; `null` = unlimited (build as many as cash/supply allow). Replaces the old `oneBuildPerTurn` boolean (`true` → `1`, `false` → `null`); saved/lobby data with the legacy key is migrated automatically. |
 | `evenBuilding` | `true` | Standard rule: build and sell evenly across a complete set. `false` = custom rule: build/sell on any owned property, in any order. |
@@ -19,8 +21,9 @@ The engine takes a `HouseRules` object at game start. Defaults:
 | `freeParkingJackpot` | `false` | ⚙️ **Not yet implemented** (parsed/stored only; Free Parking pays nothing). When implemented: Free Parking does nothing. `true` = taxes and bank fees fill a pot, paid out to whoever lands there. |
 | `tradingAnytime` | `false` | Trades can only be proposed by the player whose turn it is (see §7). `true` = any time. |
 | `turnTimerSec` | `0` | **Online AFK turn timer** (server-enforced, see §9). `0` = off. Allowed values: `0, 30, 60, 90, 120`. |
-| `startingCash` | `1500` | |
 | `auctionTimerSec` | `15` | ⚙️ Auction ends this long after the last bid. |
+
+Starting cash is **not a stored house rule**: `createGame` derives it from `gameMode` (Classic M1,500, Quick M2,000), so clients cannot set arbitrary amounts. The server rejects every unknown rule key and any `gameMode`/`roundLimit` outside the allowed values.
 
 > Note: the 50% refund means every building sold loses half its value, which keeps bankruptcy a real risk.
 
@@ -30,7 +33,7 @@ The server validates every lobby rules patch: unknown keys and out-of-range/wron
 
 ## 1. Setup & economy
 
-- Each player starts with **M1500**. GO salary **M200**, collected when **passing or landing** on GO — never when sent to Jail, and never when moving **backwards**.
+- Each player starts with **M1500 in Classic** or **M2,000 in Quick**, derived from `gameMode`. GO salary **M200**, collected when **passing or landing** on GO — never when sent to Jail, and never when moving **backwards**.
 - Turn order: everyone rolls two dice; highest total goes first, then clockwise. ⚙️ Ties re-roll among the tied players only.
 - Money is conserved: the only sources and sinks are the Bank (salary, taxes, card amounts, building purchases and sales, mortgages, auctions won). The test suite asserts this invariant.
 
@@ -105,16 +108,22 @@ A player is **bankrupt** when their cash plus everything they could liquidate (b
 - **Owed to one player:** all buildings are sold to the Bank at the refund rate and that cash joins their cash. The creditor receives all remaining cash, all properties (still mortgaged) and Jail cards. The creditor pays **only the 10% interest** on each received mortgaged property and keeps it for themselves (still mortgaged; they can unmortgage later at the normal cost). ⚙️ If they're short on cash, the unpaid interest becomes a debt to the Bank, resolved before their turn ends.
 - **Owed to the Bank:** properties return **unmortgaged** and are auctioned immediately, buildings return to the supply, and Jail cards go to the bottom of their decks.
 - ⚙️ **Owed to several players at once** (`PAY_TO_ALL`, a pile of card payments): if cash + liquidation value covers the full total, the player must raise it and pay everyone. If not, they're bankrupt and their remaining cash is split **equally among the creditors**, with any remainder to the first creditor in turn order. Their properties and cards go to the Bank (auction).
-- **Last solvent player wins.**
+- **Last solvent player wins.** If the last opponent goes bankrupt on the final turn of a round-limited game, this takes priority over the round limit.
+
+### Round limit (Quick mode)
+
+A round is one full pass through the active seats: it starts at 1 and only increments when the seat order wraps. Extra rolls for doubles and jail turns do not change the round. When the last seat finishes round `roundLimit`, the game ends **immediately**, before the next player's turn and before any start-of-turn debt, interest, event or payment is applied.
+
+Final standings rank active players by **net worth**, then **cash**, then **property count**; players tied on all three share a rank and all rank-1 players win (a tie). Net worth is cash + property equity (unmortgaged: list price; mortgaged: mortgage value) + buildings at `houseCost`. Eliminated players are listed after active players, latest elimination first. The same result is stored on `GAME_OVER` as `winnerId` (first winner, or `null` for a tie), `winnerIds`, `reason` (`LAST_PLAYER` or `ROUND_LIMIT`) and `standings`.
 
 ---
 
 ## 9. Multiplayer
 
 - **Server-authoritative:** the server runs the engine, owns the RNG (dice, shuffles, `{target}` picks) and validates every action. Clients send *intents* and receive *state + events*.
-- **Room codes:** 4 letters from `BCDFGHJKLMNPQRSTVWXZ` (⚙️ no vowels, so codes can't spell words). Check for collisions among live rooms; a room with no human present pauses its bot loop after 5 minutes and is deleted after 30 minutes.
+- **Room codes:** 6 letters from `BCDFGHJKLMNPQRSTVWXZ` (⚙️ no vowels, so codes can't spell words). Check for collisions among live rooms; a room with no human present pauses its bot loop after 5 minutes and is deleted after 30 minutes.
 - **Reconnect:** ⚙️ a dropped player keeps their seat for 60 seconds, then a Casual bot takes over. They can reclaim the seat by rejoining with the same nickname and room code. If the host drops, host rights pass to the next-joined human.
-- **Lobby:** nickname, token (`DESI_TOKENS`, unique per player), theme colour (unique), house rules (host only), custom cards (**not yet implemented** — see §6), bots.
+- **Lobby:** nickname, token (`DESI_TOKENS`, unique per player), theme colour (unique), house rules (host only, including Classic/Quick and the Quick round limit), custom cards (**not yet implemented** — see §6), bots.
 
 ### AFK turn timer (`turnTimerSec`, online only)
 
@@ -141,7 +150,7 @@ All bots sell buildings back at the configured refund rate when raising cash, an
 
 ## 11. UI/UX requirements
 
-- **Desktop 3-column layout (stacks on mobile):** left = My HUD (cash, token, Jail cards, owned properties grouped by colour with Build / Sell / Mortgage actions); centre = 11×11 board, dice, activity feed, Title Deed preview, Owner Overlay/Heatmap toggle; right = opponent strip.
+- **Desktop 3-column layout (stacks on mobile):** left = My HUD (cash, net worth, token, Jail cards, owned properties grouped by colour with Build / Sell / Mortgage actions); centre = 11×11 board, dice, activity feed, Title Deed preview, Owner Overlay/Heatmap toggle; right = opponent strip. With a round limit set, the HUD shows **Round N of M** and the centre shows a **Final round!** banner during the last round. Game over shows the reason, any tie, and the final standings.
 - **Home Turf:** golden badge and highlight on Kolkata and Howrah Railway Station (`isHomeTurf`).
 - **Ownership display:** owner-coloured border + corner token badge, striped overlay if mortgaged. Heatmap mode tints the tile background with the owner's colour.
 - **Accessibility:** never rely on colour alone. The token badge or a letter must always show ownership, and heatmap mode adds a pattern per player. Mobile gets a pan/zoom board plus a list view.

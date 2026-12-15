@@ -1,0 +1,121 @@
+import { OWNABLE_TILE_IDS, netWorth } from './rent.ts';
+import { migrateHouseRules } from './types.ts';
+import type { GameOverReason, GameOverResult, GameState, HouseRules, Phase, PlayerId, Standing } from './types.ts';
+
+function compareStandings(a: Standing, b: Standing): number {
+  return b.netWorth - a.netWorth || b.cash - a.cash || b.propertyCount - a.propertyCount;
+}
+
+/**
+ * Final table ordered by the approved tie-breaks: active players first by net
+ * worth, then cash, then property count; eliminated players after them, latest
+ * elimination first. Active players tied on all three share a rank.
+ */
+export function computeStandings(state: GameState): Standing[] {
+  const active: Standing[] = [];
+  const eliminated: Standing[] = [];
+  for (const player of state.players) {
+    const standing: Standing = {
+      rank: 0,
+      playerId: player.id,
+      netWorth: netWorth(state, player.id),
+      cash: player.cash,
+      propertyCount: OWNABLE_TILE_IDS.filter((id) => state.props[id].ownerId === player.id).length,
+      buildingCount: OWNABLE_TILE_IDS.reduce((n, id) => {
+        const ps = state.props[id];
+        return ps.ownerId === player.id ? n + ps.buildings : n;
+      }, 0),
+      eliminated: player.bankrupt,
+    };
+    (player.bankrupt ? eliminated : active).push(standing);
+  }
+
+  active.sort(compareStandings);
+  let previous: Standing | null = null;
+  active.forEach((standing, index) => {
+    standing.rank =
+      previous &&
+      standing.netWorth === previous.netWorth &&
+      standing.cash === previous.cash &&
+      standing.propertyCount === previous.propertyCount
+        ? previous.rank
+        : index + 1;
+    previous = standing;
+  });
+
+  const sequence = state.bankruptcyOrder ?? [];
+  const seqIndex = new Map(sequence.map((id, index) => [id, index]));
+  const seatIndex = new Map(state.players.map((p, index) => [p.id, index]));
+  eliminated.sort((a, b) => {
+    const ai = seqIndex.get(a.playerId);
+    const bi = seqIndex.get(b.playerId);
+    if (ai !== undefined && bi !== undefined) return bi - ai;
+    if (ai !== undefined) return -1;
+    if (bi !== undefined) return 1;
+    return (seatIndex.get(b.playerId) ?? 0) - (seatIndex.get(a.playerId) ?? 0);
+  });
+  eliminated.forEach((standing, index) => {
+    standing.rank = active.length + index + 1;
+  });
+
+  return [...active, ...eliminated];
+}
+
+export function computeGameOverResult(state: GameState, reason: GameOverReason): GameOverResult {
+  const standings = computeStandings(state);
+  const activeWinners = standings.filter((s) => !s.eliminated && s.rank === 1).map((s) => s.playerId);
+  const active = state.players.filter((p) => !p.bankrupt).map((p) => p.id);
+  // A sole survivor wins regardless of net worth; otherwise the top rank wins.
+  const winnerIds = reason === 'LAST_PLAYER' && active.length === 1 ? active : activeWinners;
+  return {
+    winnerId: winnerIds.length === 1 ? winnerIds[0] : null,
+    winnerIds,
+    reason,
+    standings,
+  };
+}
+
+/** Fill fields added after a state/event was serialized (old saved states, fixtures, old servers). */
+export function migrateGameState(state: GameState): GameState {
+  const raw = state as GameState & {
+    round?: unknown;
+    bankruptcyOrder?: unknown;
+    houseRules?: Partial<HouseRules>;
+  };
+  const needsRound = typeof raw.round !== 'number';
+  const needsOrder = !Array.isArray(raw.bankruptcyOrder);
+  const rules = raw.houseRules;
+  const needsRules = !rules || rules.gameMode === undefined || rules.roundLimit === undefined;
+  const phase = state.phase as Phase & Partial<GameOverResult>;
+  const needsOver =
+    phase.kind === 'GAME_OVER' &&
+    (phase.reason === undefined ||
+      !Array.isArray(phase.winnerIds) ||
+      !Array.isArray(phase.standings) ||
+      !('winnerId' in phase));
+  if (!needsRound && !needsOrder && !needsRules && !needsOver) return state;
+
+  const next: GameState = {
+    ...state,
+    houseRules: migrateHouseRules(rules),
+    round: needsRound ? 1 : (raw.round as number),
+    bankruptcyOrder: needsOrder
+      ? state.players.filter((p) => p.bankrupt).map((p) => p.id)
+      : (raw.bankruptcyOrder as PlayerId[]),
+    phase: state.phase,
+  };
+  if (needsOver) {
+    const reason: GameOverReason = phase.reason === 'ROUND_LIMIT' ? 'ROUND_LIMIT' : 'LAST_PLAYER';
+    const result = computeGameOverResult(next, reason);
+    const legacyWinner = phase.winnerId as PlayerId | null | undefined;
+    const winnerIds = legacyWinner ? [legacyWinner] : result.winnerIds;
+    next.phase = {
+      kind: 'GAME_OVER',
+      winnerId: winnerIds.length === 1 ? winnerIds[0] : null,
+      winnerIds,
+      reason,
+      standings: result.standings,
+    };
+  }
+  return next;
+}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createGame } from '../engine/setup.ts';
 import { createRng } from '../engine/rng.ts';
 import { reduce } from '../engine/reduce.ts';
+import { migrateGameState } from '../engine/standings.ts';
 import { nextBotAction } from '../engine/bots/chooseAction.ts';
 import type { Action, GameEvent, GameState } from '../engine/types.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
@@ -39,7 +40,7 @@ export function useLocalGame(config: LocalConfig, onExit: () => void, initialSta
   if (!initialRef.current) {
     // Dev visual-check fixtures pass a hand-built state; normal games create one.
     initialRef.current = initialState
-      ? { state: initialState, events: [] }
+      ? { state: migrateGameState(initialState), events: [] }
       : createGame(
           {
             players: config.seats.map((s) => ({

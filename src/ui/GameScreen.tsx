@@ -464,7 +464,12 @@ export function GameScreen({
   const phase = state.phase;
   const rollKey = `${state.turnNumber}-${state.currentIdx}-${state.turn.doubles}-${JSON.stringify(state.turn.lastDice)}`;
   const diceKey = diceKeyFor(state);
-  const winner = phase.kind === 'GAME_OVER' ? state.players.find((p) => p.id === phase.winnerId) : null;
+  const gameOver = phase.kind === 'GAME_OVER' ? phase : null;
+  const winnerIds = gameOver ? (gameOver.winnerIds ?? (gameOver.winnerId ? [gameOver.winnerId] : [])) : [];
+  const winnerNames = winnerIds.map((id) => {
+    const player = state.players.find((p) => p.id === id);
+    return player ? (player.id === viewerId && !player.isBot ? 'You' : player.name) : 'Player';
+  });
 
   const gameMode: 'local' | 'online' = chat !== undefined ? 'online' : 'local';
   useEffect(() => {
@@ -671,6 +676,15 @@ export function GameScreen({
             <span className="text-sm sm:text-xl">{TOKEN_EMOJI[current.tokenId]}</span>
             {turnText}
           </div>
+
+          {state.houseRules.roundLimit !== null && phase.kind !== 'GAME_OVER' && state.round >= state.houseRules.roundLimit ? (
+            <div
+              role="status"
+              className="animate-pop shrink-0 rounded-full border border-amber-300/50 bg-amber-500/20 px-3 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-100 sm:text-xs"
+            >
+              Final round!
+            </div>
+          ) : null}
 
           {/* During the buy decision the deed card needs the centre height;
               the dice have already been rolled, so the slot collapses. The
@@ -1147,12 +1161,58 @@ export function GameScreen({
         />
       )}
 
-      {winner && (
+      {gameOver && (
         <div className="fixed inset-0 flex items-center justify-center bg-black/80 p-4" style={{ zIndex: Z_INDEX.modal }}>
-          <div className="animate-modal-in panel max-w-sm p-6 text-center">
-            <div className="text-5xl">🏆</div>
-            <h2 className="mt-2 text-2xl font-extrabold text-gold">{winner.name} wins!</h2>
-            <p className="mt-1 text-sm text-white/60">Last solvent player standing. Paisa hi paisa!</p>
+          <div className="animate-modal-in panel max-h-[min(88dvh,44rem)] w-full max-w-md overflow-y-auto p-5 sm:p-6">
+            <div className="text-center">
+              <div className="text-5xl">🏆</div>
+              {winnerNames.length > 1 ? (
+                <>
+                  <h2 className="mt-2 text-2xl font-extrabold text-gold">It's a tie!</h2>
+                  <p className="mt-1 text-sm font-semibold text-white/80">{winnerNames.join(' & ')} share the win.</p>
+                </>
+              ) : (
+                <h2 className="mt-2 text-2xl font-extrabold text-gold">{winnerNames[0] ?? 'Game over'} wins!</h2>
+              )}
+              <p className="mt-1 text-sm text-white/60">
+                {gameOver.reason === 'ROUND_LIMIT'
+                  ? 'Round limit reached — highest net worth wins.'
+                  : 'Last solvent player standing. Paisa hi paisa!'}
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <div className="text-[10px] font-bold uppercase tracking-widest text-white/40">Final standings</div>
+              <ol className="mt-2 divide-y divide-white/10 rounded-xl border border-white/10 bg-black/25">
+                {(gameOver.standings ?? []).map((standing) => {
+                  const player = state.players.find((p) => p.id === standing.playerId);
+                  const label = player
+                    ? player.id === viewerId && !player.isBot
+                      ? 'You'
+                      : player.name
+                    : 'Player';
+                  return (
+                    <li key={standing.playerId} className="flex items-center gap-2 px-2 py-1.5 text-sm">
+                      <span className="w-5 shrink-0 text-right text-xs font-bold tabular-nums text-white/50">
+                        {standing.rank}
+                      </span>
+                      <span className="shrink-0 text-base">{player ? (TOKEN_EMOJI[player.tokenId] ?? '🔘') : '🔘'}</span>
+                      <span className={`min-w-0 flex-1 truncate ${standing.eliminated ? 'text-white/40' : 'text-white/85'}`}>
+                        {label}
+                        {standing.eliminated ? ' · eliminated' : ''}
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block font-bold text-emerald-300">{formatMoney(standing.netWorth)}</span>
+                        <span className="block text-[10px] text-white/50">
+                          {standing.propertyCount} props · {standing.buildingCount} bldgs
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+
             <button className="btn-primary mt-4 w-full" onClick={onExit}>
               New game
             </button>

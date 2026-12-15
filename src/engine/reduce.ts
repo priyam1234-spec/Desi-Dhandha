@@ -19,6 +19,7 @@ import type { GameCard, NearestRentRule, OwnableTile, PropertyTile } from '../da
 import { checkBuild, checkMortgage, checkSell, checkUnmortgage, planSell, sellUnit } from './manage.ts';
 import { OWNABLE_TILE_IDS, calcRent } from './rent.ts';
 import { shuffle } from './rng.ts';
+import { computeGameOverResult, migrateGameState } from './standings.ts';
 import type {
   Action,
   DeckName,
@@ -40,7 +41,7 @@ import type {
  * illegal actions return { error } with the state unchanged. Internal bugs throw.
  */
 export function reduce(state: GameState, action: Action, rng: Rng): ReduceResult {
-  const c: Ctx = { s: structuredClone(state), ev: [], rng };
+  const c: Ctx = { s: structuredClone(migrateGameState(state)), ev: [], rng };
   const error = apply(c, action);
   if (error) return { state, events: [], error };
   return { state: c.s, events: c.ev };
@@ -467,12 +468,19 @@ function advanceTurn(c: Ctx): void {
     s.tradeOffer = null;
   }
   if (active(c).length <= 1) {
-    gameOver(c);
+    gameOver(c, 'LAST_PLAYER');
     return;
   }
   let i = s.currentIdx;
   do i = (i + 1) % s.players.length;
   while (s.players[i].bankrupt);
+  const finishedRound = s.round;
+  const wrapped = i <= s.currentIdx;
+  if (wrapped && s.houseRules.roundLimit !== null && finishedRound >= s.houseRules.roundLimit) {
+    gameOver(c, 'ROUND_LIMIT');
+    return;
+  }
+  if (wrapped) s.round = finishedRound + 1;
   s.currentIdx = i;
   s.turnNumber += 1;
   s.turn = { doubles: 0, extraRoll: false, lastDice: null, pendingMove: 0, buildsThisTurn: {} };
@@ -488,10 +496,10 @@ function advanceTurn(c: Ctx): void {
   }
 }
 
-function gameOver(c: Ctx): void {
-  const winner = active(c)[0];
-  c.s.phase = { kind: 'GAME_OVER', winnerId: winner.id };
-  c.ev.push({ type: 'GAME_OVER', winnerId: winner.id });
+function gameOver(c: Ctx, reason: 'LAST_PLAYER' | 'ROUND_LIMIT'): void {
+  const result = computeGameOverResult(c.s, reason);
+  c.s.phase = { kind: 'GAME_OVER', ...result };
+  c.ev.push({ type: 'GAME_OVER', ...result });
 }
 
 /**
@@ -812,6 +820,7 @@ function declareBankruptcy(c: Ctx, debtorId: PlayerId): void {
 
   debtor.jailCards = [];
   debtor.bankrupt = true;
+  s.bankruptcyOrder.push(debtorId);
   if (s.tradeOffer && (s.tradeOffer.fromId === debtorId || s.tradeOffer.toId === debtorId)) {
     c.ev.push({
       type: 'TRADE_DECLINED',
@@ -826,7 +835,7 @@ function declareBankruptcy(c: Ctx, debtorId: PlayerId): void {
 
   if (debtorId === cur(c).id) s.after = 'ADVANCE';
   if (active(c).length <= 1) {
-    gameOver(c);
+    gameOver(c, 'LAST_PLAYER');
     return;
   }
   s.phase = { kind: 'RESOLVING' };

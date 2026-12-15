@@ -4,6 +4,8 @@ import { DESI_TOKENS, TURN_TIMER_VALUES_SEC, formatMoney } from '../data/boardDa
 import { colorName } from '../data/colorNames.ts';
 import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
+import { GAME_MODE_PRESETS, ROUND_LIMIT_OPTIONS } from '../engine/gameModes.ts';
+import type { GameMode, RoundLimit } from '../engine/gameModes.ts';
 import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
 import type { LobbyPlayer } from '../net/protocol.ts';
 import { ROOM_NOT_FOUND_ERROR } from '../net/protocol.ts';
@@ -16,7 +18,6 @@ import { tokens } from '../theme/tokens.ts';
 
 const COLORS: readonly string[] = tokens.playerColors.slice(0, 6);
 const SEAT_LIMIT = 6;
-const CASH_OPTIONS = [1000, DEFAULT_HOUSE_RULES.startingCash, 2000];
 const REFUND_OPTIONS = [50, 80];
 
 type EntryAction = 'create' | 'join' | 'spectate' | null;
@@ -627,14 +628,19 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   const canStart = !startReason;
   const openSeats = Math.max(0, SEAT_LIMIT - lobby.players.length);
   const changedRules = [
+    lobby.houseRules.gameMode !== DEFAULT_HOUSE_RULES.gameMode,
+    lobby.houseRules.roundLimit !== DEFAULT_HOUSE_RULES.roundLimit,
     lobby.houseRules.requireFullSetForBuilding !== DEFAULT_HOUSE_RULES.requireFullSetForBuilding,
     lobby.houseRules.maxBuildsPerTurn !== DEFAULT_HOUSE_RULES.maxBuildsPerTurn,
     lobby.houseRules.evenBuilding !== DEFAULT_HOUSE_RULES.evenBuilding,
     lobby.houseRules.sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
-    lobby.houseRules.startingCash !== DEFAULT_HOUSE_RULES.startingCash,
     lobby.houseRules.tradingAnytime !== DEFAULT_HOUSE_RULES.tradingAnytime,
     lobby.houseRules.turnTimerSec !== DEFAULT_HOUSE_RULES.turnTimerSec,
   ].filter(Boolean).length;
+  const selectMode = (mode: GameMode) => {
+    const preset = GAME_MODE_PRESETS[mode];
+    void online.setRules({ gameMode: mode, roundLimit: preset.roundLimit, maxBuildsPerTurn: preset.maxBuildsPerTurn });
+  };
   const rulesSummary =
     changedRules === 0 ? 'Standard table rules' : `${changedRules} custom rule${changedRules === 1 ? '' : 's'}`;
 
@@ -891,6 +897,37 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
             <div id="online-house-rules" className="border-t border-white/10 px-4 py-4 sm:px-5">
               {isHost ? (
                 <div className="grid gap-3 sm:grid-cols-2">
+                  <RuleSelect
+                    label="Game mode"
+                    description="Classic runs until one player is left. Quick ends after a fixed number of rounds."
+                    value={lobby.houseRules.gameMode}
+                    onChange={(value) => selectMode(value as GameMode)}
+                    disabled={!connected}
+                  >
+                    <option value="classic">Classic</option>
+                    <option value="quick">Quick</option>
+                  </RuleSelect>
+                  {lobby.houseRules.gameMode === 'quick' ? (
+                    <RuleSelect
+                      label="Round limit"
+                      description="The player with the highest net worth at the end wins."
+                      value={lobby.houseRules.roundLimit ?? ROUND_LIMIT_OPTIONS[0]}
+                      onChange={(value) => void online.setRules({ roundLimit: Number(value) as RoundLimit })}
+                      disabled={!connected}
+                    >
+                      {ROUND_LIMIT_OPTIONS.map((value) => (
+                        <option key={value} value={value}>
+                          {value} rounds
+                        </option>
+                      ))}
+                    </RuleSelect>
+                  ) : null}
+                  {lobby.houseRules.gameMode === 'quick' ? (
+                    <p className="rounded-xl border border-gold/25 bg-gold/10 px-3 py-2 text-xs leading-5 text-gold sm:col-span-2">
+                      Quick: about 20-30 min · {formatMoney(GAME_MODE_PRESETS.quick.startingCash)} starting cash · 2 builds
+                      per turn.
+                    </p>
+                  ) : null}
                   <RuleSwitch
                     label="Require full color set"
                     description="On: only build after completing a set. Off: build on any owned city."
@@ -934,19 +971,6 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                       </option>
                     ))}
                   </RuleSelect>
-                  <RuleSelect
-                    label="Starting cash"
-                    description="Cash each player starts with."
-                    value={lobby.houseRules.startingCash}
-                    onChange={(value) => void online.setRules({ startingCash: Number(value) })}
-                    disabled={!connected}
-                  >
-                    {CASH_OPTIONS.map((value) => (
-                      <option key={value} value={value}>
-                        {formatMoney(value)}
-                      </option>
-                    ))}
-                  </RuleSelect>
                   <RuleSwitch
                     label="Trading any time"
                     description="On: any player can propose a trade on any turn."
@@ -975,6 +999,10 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                   </p>
                   <dl className="grid gap-2 sm:grid-cols-2">
                     {[
+                      { label: 'Game mode', value: lobby.houseRules.gameMode === 'quick' ? 'Quick' : 'Classic' },
+                      ...(lobby.houseRules.gameMode === 'quick'
+                        ? [{ label: 'Round limit', value: `${lobby.houseRules.roundLimit ?? 0} rounds` }]
+                        : []),
                       {
                         label: 'Require full color set',
                         value: lobby.houseRules.requireFullSetForBuilding ? 'On' : 'Off',
@@ -985,7 +1013,6 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                       },
                       { label: 'Even building', value: lobby.houseRules.evenBuilding ? 'On' : 'Off' },
                       { label: 'Sell refund', value: `${lobby.houseRules.sellRefundPct}%` },
-                      { label: 'Starting cash', value: formatMoney(lobby.houseRules.startingCash) },
                       { label: 'Trading any time', value: lobby.houseRules.tradingAnytime ? 'On' : 'Off' },
                       {
                         label: 'Turn timer',

@@ -167,7 +167,17 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
       return { id: index, text: name === 'You' ? 'You are bankrupt!' : `${name} is bankrupt!`, tone: 'bad', sound: 'bankrupt' };
     }
     case 'GAME_OVER': {
-      const name = nameOf(s, event.winnerId);
+      const ids = event.winnerIds ?? (event.winnerId ? [event.winnerId] : []);
+      if (ids.length === 0) return { id: index, text: 'Game over!', tone: 'good', sound: 'win' };
+      if (ids.length > 1) {
+        return {
+          id: index,
+          text: `Game over — ${ids.map((id) => nameOf(s, id)).join(' & ')} tie!`,
+          tone: 'good',
+          sound: 'win',
+        };
+      }
+      const name = nameOf(s, ids[0]);
       return { id: index, text: name === 'You' ? 'You win the game! 🎉' : `${name} wins the game! 🎉`, tone: 'good', sound: 'win' };
     }
     default:

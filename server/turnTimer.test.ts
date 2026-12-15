@@ -81,7 +81,7 @@ describe('pendingTurnDecision', () => {
     expect(pendingTurnDecision(s, 1, humans)).toBeNull();
     s.phase = { kind: 'RESOLVING' };
     expect(pendingTurnDecision(s, 1, humans)).toBeNull();
-    s.phase = { kind: 'GAME_OVER', winnerId: 'p1' };
+    s.phase = { kind: 'GAME_OVER', winnerId: 'p1', winnerIds: ['p1'], reason: 'LAST_PLAYER', standings: [] };
     expect(pendingTurnDecision(s, 1, humans)).toBeNull();
   });
 

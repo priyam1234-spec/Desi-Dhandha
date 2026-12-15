@@ -4,6 +4,8 @@ import { DESI_TOKENS, formatMoney } from '../data/boardData.ts';
 import { colorName } from '../data/colorNames.ts';
 import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
+import { GAME_MODE_PRESETS, ROUND_LIMIT_OPTIONS } from '../engine/gameModes.ts';
+import type { GameMode, RoundLimit } from '../engine/gameModes.ts';
 import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
 import { SeatRow } from './SeatRow.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
@@ -13,7 +15,6 @@ import { tokens } from '../theme/tokens.ts';
 const COLORS: readonly string[] = tokens.playerColors.slice(0, 6);
 const BOT_NAMES = ['Chai Bot', 'Jugaad Bot', 'Shark Seth', 'Auto Anna', 'Samosa Das'];
 const SEAT_LIMIT = 6;
-const CASH_OPTIONS = [1000, DEFAULT_HOUSE_RULES.startingCash, 2000];
 const REFUND_OPTIONS = [50, 80];
 
 function defaultSeats(): Seat[] {
@@ -261,14 +262,22 @@ function SeatCard({
 export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => void; onBack: () => void }) {
   const [seats, setSeats] = useState<Seat[]>(defaultSeats);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [gameMode, setGameMode] = useState<GameMode>(DEFAULT_HOUSE_RULES.gameMode);
+  const [roundLimit, setRoundLimit] = useState<RoundLimit | null>(DEFAULT_HOUSE_RULES.roundLimit);
   const [requireFullSetForBuilding, setRequireFullSetForBuilding] = useState(
     DEFAULT_HOUSE_RULES.requireFullSetForBuilding,
   );
   const [maxBuildsPerTurn, setMaxBuildsPerTurn] = useState<number | null>(DEFAULT_HOUSE_RULES.maxBuildsPerTurn);
   const [evenBuilding, setEvenBuilding] = useState(DEFAULT_HOUSE_RULES.evenBuilding);
   const [sellRefundPct, setSellRefundPct] = useState(DEFAULT_HOUSE_RULES.sellRefundPct);
-  const [startingCash, setStartingCash] = useState(DEFAULT_HOUSE_RULES.startingCash);
   const [tradingAnytime, setTradingAnytime] = useState(DEFAULT_HOUSE_RULES.tradingAnytime);
+
+  const selectMode = (mode: GameMode) => {
+    const preset = GAME_MODE_PRESETS[mode];
+    setGameMode(mode);
+    setRoundLimit(preset.roundLimit);
+    setMaxBuildsPerTurn(preset.maxBuildsPerTurn);
+  };
 
   const updateSeat = (index: number, patch: Partial<Seat>) => {
     setSeats((old) => old.map((seat, seatIndex) => (seatIndex === index ? { ...seat, ...patch } : seat)));
@@ -308,11 +317,12 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
           : null;
 
   const changedRules = [
+    gameMode !== DEFAULT_HOUSE_RULES.gameMode,
+    roundLimit !== DEFAULT_HOUSE_RULES.roundLimit,
     requireFullSetForBuilding !== DEFAULT_HOUSE_RULES.requireFullSetForBuilding,
     maxBuildsPerTurn !== DEFAULT_HOUSE_RULES.maxBuildsPerTurn,
     evenBuilding !== DEFAULT_HOUSE_RULES.evenBuilding,
     sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
-    startingCash !== DEFAULT_HOUSE_RULES.startingCash,
     tradingAnytime !== DEFAULT_HOUSE_RULES.tradingAnytime,
   ].filter(Boolean).length;
   const rulesSummary =
@@ -323,11 +333,12 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
     onStart({
       seats,
       houseRules: {
+        gameMode,
+        roundLimit,
         requireFullSetForBuilding,
         maxBuildsPerTurn,
         evenBuilding,
         sellRefundPct,
-        startingCash,
         freeParkingJackpot: DEFAULT_HOUSE_RULES.freeParkingJackpot,
         tradingAnytime,
       },
@@ -439,6 +450,35 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
           {rulesOpen && (
             <div id="house-rules" className="border-t border-white/10 px-4 py-4 sm:px-5">
               <div className="grid gap-3 sm:grid-cols-2">
+                <RuleSelect
+                  label="Game mode"
+                  description="Classic runs until one player is left. Quick ends after a fixed number of rounds."
+                  value={gameMode}
+                  onChange={(value) => selectMode(value as GameMode)}
+                >
+                  <option value="classic">Classic</option>
+                  <option value="quick">Quick</option>
+                </RuleSelect>
+                {gameMode === 'quick' ? (
+                  <RuleSelect
+                    label="Round limit"
+                    description="The player with the highest net worth at the end wins."
+                    value={roundLimit ?? ROUND_LIMIT_OPTIONS[0]}
+                    onChange={(value) => setRoundLimit(Number(value) as RoundLimit)}
+                  >
+                    {ROUND_LIMIT_OPTIONS.map((value) => (
+                      <option key={value} value={value}>
+                        {value} rounds
+                      </option>
+                    ))}
+                  </RuleSelect>
+                ) : null}
+                {gameMode === 'quick' ? (
+                  <p className="rounded-xl border border-gold/25 bg-gold/10 px-3 py-2 text-xs leading-5 text-gold sm:col-span-2">
+                    Quick: about 20-30 min · {formatMoney(GAME_MODE_PRESETS[gameMode].startingCash)} starting cash · 2
+                    builds per turn.
+                  </p>
+                ) : null}
                 <RuleSwitch
                   label="Require full color set"
                   description="On: only build after completing a set. Off: build on any owned city."
@@ -473,18 +513,6 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
                   {REFUND_OPTIONS.map((value) => (
                     <option key={value} value={value}>
                       {value}%
-                    </option>
-                  ))}
-                </RuleSelect>
-                <RuleSelect
-                  label="Starting cash"
-                  description="Cash each player starts with."
-                  value={startingCash}
-                  onChange={(value) => setStartingCash(Number(value))}
-                >
-                  {CASH_OPTIONS.map((value) => (
-                    <option key={value} value={value}>
-                      {formatMoney(value)}
                     </option>
                   ))}
                 </RuleSelect>

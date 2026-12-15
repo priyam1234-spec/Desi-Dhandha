@@ -1,5 +1,7 @@
 import type { GameCard, SoundCueType } from '../data/boardData.ts';
-import { STARTING_CASH, TURN_TIMER_VALUES_SEC } from '../data/boardData.ts';
+import { TURN_TIMER_VALUES_SEC } from '../data/boardData.ts';
+import { isGameMode, isRoundLimit } from './gameModes.ts';
+import type { GameMode, RoundLimit } from './gameModes.ts';
 
 /** Injected randomness. The server owns the real one; tests use scripted/seeded ones. */
 export interface Rng {
@@ -8,6 +10,10 @@ export interface Rng {
 }
 
 export interface HouseRules {
+  /** Classic runs until one player remains; Quick ends at roundLimit. */
+  gameMode: GameMode;
+  /** Last round of a Quick game (8, 12 or 16); null = no round limit. */
+  roundLimit: RoundLimit | null;
   /** true = only build after completing the full unmortgaged colour set. */
   requireFullSetForBuilding: boolean;
   /** Max houses/hotels a player may build per turn; null = unlimited (custom rule). */
@@ -22,12 +28,13 @@ export interface HouseRules {
   tradingAnytime: boolean;
   /** Enforced by the server, not the engine. */
   turnTimerSec: number;
-  startingCash: number;
   /** Enforced by the server (it sends END_AUCTION). */
   auctionTimerSec: number;
 }
 
 export const DEFAULT_HOUSE_RULES: HouseRules = {
+  gameMode: 'classic',
+  roundLimit: null,
   requireFullSetForBuilding: true,
   maxBuildsPerTurn: 1,
   evenBuilding: true,
@@ -35,13 +42,14 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   freeParkingJackpot: false,
   tradingAnytime: false,
   turnTimerSec: 0,
-  startingCash: STARTING_CASH,
   auctionTimerSec: 15,
 };
 
 type HouseRuleKey = keyof HouseRules;
 
 const HOUSE_RULE_KEYS: ReadonlySet<string> = new Set<HouseRuleKey>([
+  'gameMode',
+  'roundLimit',
   'requireFullSetForBuilding',
   'maxBuildsPerTurn',
   'evenBuilding',
@@ -49,7 +57,6 @@ const HOUSE_RULE_KEYS: ReadonlySet<string> = new Set<HouseRuleKey>([
   'freeParkingJackpot',
   'tradingAnytime',
   'turnTimerSec',
-  'startingCash',
   'auctionTimerSec',
 ]);
 
@@ -64,6 +71,10 @@ function isIntInRange(v: unknown, min: number, max: number): v is number {
 /** Parse/validate a single known house-rule value. Infinity maxBuildsPerTurn means unlimited. */
 function parseHouseRuleValue(key: HouseRuleKey, value: unknown): { ok: true; value: HouseRules[HouseRuleKey] } | { ok: false } {
   switch (key) {
+    case 'gameMode':
+      return isGameMode(value) ? { ok: true, value } : { ok: false };
+    case 'roundLimit':
+      return value === null || isRoundLimit(value) ? { ok: true, value } : { ok: false };
     case 'requireFullSetForBuilding':
     case 'evenBuilding':
     case 'freeParkingJackpot':
@@ -80,13 +91,17 @@ function parseHouseRuleValue(key: HouseRuleKey, value: unknown): { ok: true; val
         : { ok: false };
     case 'auctionTimerSec':
       return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? { ok: true, value } : { ok: false };
-    case 'startingCash':
-      return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? { ok: true, value } : { ok: false };
   }
 }
 
 function assignHouseRule(target: Partial<HouseRules>, key: HouseRuleKey, value: HouseRules[HouseRuleKey]): void {
   switch (key) {
+    case 'gameMode':
+      target.gameMode = value as GameMode;
+      break;
+    case 'roundLimit':
+      target.roundLimit = value as RoundLimit | null;
+      break;
     case 'requireFullSetForBuilding':
       target.requireFullSetForBuilding = value as boolean;
       break;
@@ -107,9 +122,6 @@ function assignHouseRule(target: Partial<HouseRules>, key: HouseRuleKey, value: 
       break;
     case 'turnTimerSec':
       target.turnTimerSec = value as number;
-      break;
-    case 'startingCash':
-      target.startingCash = value as number;
       break;
     case 'auctionTimerSec':
       target.auctionTimerSec = value as number;
@@ -226,6 +238,26 @@ export interface TradeOffer extends TradeProposal {
   fromId: PlayerId;
 }
 
+export type GameOverReason = 'LAST_PLAYER' | 'ROUND_LIMIT';
+
+export interface Standing {
+  rank: number;
+  playerId: PlayerId;
+  netWorth: number;
+  cash: number;
+  propertyCount: number;
+  buildingCount: number;
+  eliminated: boolean;
+}
+
+export interface GameOverResult {
+  /** `winnerId` is the first winner for old clients; null when the top rank is shared. */
+  winnerId: PlayerId | null;
+  winnerIds: PlayerId[];
+  reason: GameOverReason;
+  standings: Standing[];
+}
+
 export type Phase =
   | { kind: 'AWAIT_ROLL' }
   | { kind: 'RESOLVING' } // transient, inside an action
@@ -233,7 +265,7 @@ export type Phase =
   | { kind: 'AUCTION' }
   | { kind: 'DEBT' } // debtQueue[0] is the debt being resolved
   | { kind: 'AWAIT_END' }
-  | { kind: 'GAME_OVER'; winnerId: PlayerId };
+  | ({ kind: 'GAME_OVER' } & GameOverResult);
 
 /** What to do when all pending debts/auctions are finished. */
 export type After = 'SETTLE' | 'ADVANCE' | 'ROLL' | 'MOVE_AFTER_DEBT';
@@ -257,6 +289,8 @@ export interface GameState {
   players: Player[]; // in turn order
   currentIdx: number;
   turnNumber: number;
+  /** Starts at 1 and increments when the seat order wraps; doubles/jail turns don't change it. */
+  round: number;
   phase: Phase;
   after: After;
   turn: TurnState;
@@ -270,6 +304,8 @@ export interface GameState {
   debtQueue: Debt[];
   tradeOffer: TradeOffer | null;
   tradeSeq: number;
+  /** Player ids in the order they went bankrupt (oldest first). */
+  bankruptcyOrder: PlayerId[];
   /** Net cash the Bank has paid into players' hands. Invariant: Σcash = players×startingCash + bankFlow. */
   bankFlow: number;
 }
@@ -332,7 +368,7 @@ export type GameEvent =
   | { type: 'TRADE_PROPOSED'; fromId: PlayerId; toId: PlayerId }
   | { type: 'TRADE_EXECUTED'; fromId: PlayerId; toId: PlayerId }
   | { type: 'TRADE_DECLINED'; fromId: PlayerId; toId: PlayerId; by: 'RECIPIENT' | 'PROPOSER' }
-  | { type: 'GAME_OVER'; winnerId: PlayerId };
+  | ({ type: 'GAME_OVER' } & GameOverResult);
 
 export interface ReduceResult {
   state: GameState;

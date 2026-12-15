@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Action, GameEvent, GameState, HouseRules } from '../engine/types.ts';
+import { migrateGameState } from '../engine/standings.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import type { FeedEntry } from '../ui/eventText.ts';
 import type { TurnTimerView } from '../ui/turnTimer.ts';
@@ -230,14 +231,15 @@ export function useOnlineGame() {
       );
       setLobby(snap.lobby);
       lobbyRef.current = snap.lobby;
-      setState(snap.state);
+      const nextState = snap.state ? migrateGameState(snap.state) : null;
+      setState(nextState);
       setRestoring(false);
       if (snap.chat) setChat((old) => mergeChat(old, snap.chat));
-      if (snap.state && snap.version !== versionRef.current) {
+      if (nextState && snap.version !== versionRef.current) {
         versionRef.current = snap.version;
         const entries: FeedEntry[] = [];
         for (const event of snap.events as GameEvent[]) {
-          const entry = describeEvent(event, snap.state, feedIdRef.current++);
+          const entry = describeEvent(event, nextState, feedIdRef.current++);
           if (entry) entries.push(entry);
           if (event.type === 'CARD_DRAWN' && event.soundCue) playSoundCue(event.soundCue);
         }
@@ -245,7 +247,7 @@ export function useOnlineGame() {
           if (entries.length > 0) {
             for (const entry of entries) entry.autoPlayed = true;
           } else {
-            const autoName = snap.state.players.find((pl) => pl.id === snap.lastAutoPlayerId)?.name ?? 'Player';
+            const autoName = nextState.players.find((pl) => pl.id === snap.lastAutoPlayerId)?.name ?? 'Player';
             entries.push({
               id: feedIdRef.current++,
               text: `Auto-played for ${autoName} (timer).`,

@@ -26,10 +26,10 @@ export function countOwned(state: GameState, playerId: PlayerId, ids: readonly n
 }
 
 /**
- * Display net worth: cash + full value of unmortgaged property
- * (mortgageValue × 2 = list price) + buildings at houseCost
- * (a hotel, level 5, counts as 5 × houseCost). Mortgaged property
- * counts 0. Single definition shared by the UI panels.
+ * Net worth: cash + property equity + buildings at houseCost
+ * (a hotel, level 5, counts as 5 × houseCost). An unmortgaged property is
+ * worth mortgageValue × 2 (list price); a mortgaged one still has
+ * mortgageValue of equity. Single definition shared by the HUD and standings.
  */
 export function netWorth(state: GameState, playerId: PlayerId): number {
   const player = state.players.find((p) => p.id === playerId);
@@ -40,7 +40,9 @@ export function netWorth(state: GameState, playerId: PlayerId): number {
     if (ps.ownerId !== playerId) continue;
     const tile = getTile(id);
     if (!isOwnable(tile)) continue;
-    total += (ps.mortgaged ? 0 : tile.mortgageValue * 2) + ps.buildings * (tile.type === 'PROPERTY' ? tile.houseCost : 0);
+    total +=
+      (ps.mortgaged ? tile.mortgageValue : tile.mortgageValue * 2) +
+      ps.buildings * (tile.type === 'PROPERTY' ? tile.houseCost : 0);
   }
   return total;
 }

@@ -1,5 +1,6 @@
 import { DESI_CARDS, HOUSE_SUPPLY, HOTEL_SUPPLY } from '../data/boardData.ts';
 import type { GameCard } from '../data/boardData.ts';
+import { startingCashFor } from './gameModes.ts';
 import { OWNABLE_TILE_IDS } from './rent.ts';
 import { shuffle } from './rng.ts';
 import { migrateHouseRules } from './types.ts';
@@ -35,6 +36,7 @@ export function createGame(config: GameConfig, rng: Rng): { state: GameState; ev
   if (config.players.length < 2 || config.players.length > 6) throw new Error('Need 2–6 players');
   const events: GameEvent[] = [];
   const houseRules: HouseRules = migrateHouseRules(config.houseRules ?? {});
+  const startingCash = startingCashFor(houseRules.gameMode);
 
   const order = config.keepOrder
     ? config.players.map((p) => p.id)
@@ -47,7 +49,7 @@ export function createGame(config: GameConfig, rng: Rng): { state: GameState; ev
       tokenId: p.tokenId,
       color: p.color,
       isBot: p.isBot ?? false,
-      cash: houseRules.startingCash,
+      cash: startingCash,
       position: 0,
       inJail: false,
       jailTurns: 0,
@@ -73,6 +75,7 @@ export function createGame(config: GameConfig, rng: Rng): { state: GameState; ev
     players,
     currentIdx: 0,
     turnNumber: 1,
+    round: 1,
     phase: { kind: 'AWAIT_ROLL' },
     after: 'SETTLE',
     turn: { doubles: 0, extraRoll: false, lastDice: null, pendingMove: 0, buildsThisTurn: {} },
@@ -86,6 +89,7 @@ export function createGame(config: GameConfig, rng: Rng): { state: GameState; ev
     debtQueue: [],
     tradeOffer: null,
     tradeSeq: 0,
+    bankruptcyOrder: [],
     bankFlow: 0,
   };
   events.push({ type: 'TURN_STARTED', playerId: players[0].id });

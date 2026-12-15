@@ -1,4 +1,5 @@
 import { HOTEL_SUPPLY, HOUSE_SUPPLY } from '../data/boardData.ts';
+import { startingCashFor } from './gameModes.ts';
 import { OWNABLE_TILE_IDS } from './rent.ts';
 import type { GameState } from './types.ts';
 
@@ -8,7 +9,7 @@ export function checkInvariants(s: GameState): string[] {
 
   // Money is conserved: only the Bank creates or destroys cash, and bankFlow tracks it.
   const totalCash = s.players.reduce((n, p) => n + p.cash, 0);
-  const expected = s.players.length * s.houseRules.startingCash + s.bankFlow;
+  const expected = s.players.length * startingCashFor(s.houseRules.gameMode) + s.bankFlow;
   if (totalCash !== expected) errs.push(`Money not conserved: players hold ${totalCash}, expected ${expected}`);
   for (const p of s.players) {
     if (p.cash < 0) errs.push(`${p.name} has negative cash (${p.cash})`);

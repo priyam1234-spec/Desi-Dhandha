@@ -28,7 +28,16 @@ export function PlayerPanel({
         <div className="text-[11px] font-bold uppercase tracking-widest text-white/40">Players</div>
         <div className="flex items-center gap-2 text-[10px] text-white/40">
           <span>
-            Turn <span className="font-bold text-white">{state.turnNumber}</span>
+            {state.houseRules.roundLimit !== null ? (
+              <>
+                Round <span className="font-bold text-white">{state.round}</span> of{' '}
+                {state.houseRules.roundLimit}
+              </>
+            ) : (
+              <>
+                Turn <span className="font-bold text-white">{state.turnNumber}</span>
+              </>
+            )}
           </span>
           <span>🏠 {state.houseSupply}</span>
           <span>🏨 {state.hotelSupply}</span>
