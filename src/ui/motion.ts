@@ -80,6 +80,7 @@ function now(): number {
 }
 
 function debugEnabled(): boolean {
+  if (!import.meta.env.DEV) return false;
   if (typeof window === 'undefined') return false;
   try {
     return new URLSearchParams(window.location.search).get('debug') === '1';
@@ -117,11 +118,13 @@ function report(key: string): void {
   const t = timings.get(key);
   if (!t || t.logged || t.settleAt === null || t.firstHopAt === null) return;
   t.logged = true;
-  console.debug(
-    `[token-timing] roll ${new Date(t.rollWall).toISOString()} · dice settle +${Math.round(
-      t.settleAt - t.rollAt,
-    )}ms · first hop +${Math.round(t.firstHopAt - t.rollAt)}ms`,
-  );
+  if (import.meta.env.DEV) {
+    console.debug(
+      `[token-timing] roll ${new Date(t.rollWall).toISOString()} · dice settle +${Math.round(
+        t.settleAt - t.rollAt,
+      )}ms · first hop +${Math.round(t.firstHopAt - t.rollAt)}ms`,
+    );
+  }
   timings.delete(key);
 }
 

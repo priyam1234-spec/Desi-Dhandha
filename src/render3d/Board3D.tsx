@@ -673,6 +673,47 @@ function FocusHighlight({ tileId }: { tileId: number }) {
   );
 }
 
+/**
+ * Card-open marker for the tile whose property card is showing: a soft
+ * raised gold wash over the tile plus a thin gold outline (token gold,
+ * identifiable by shape, not colour alone). Static — no per-frame work —
+ * and unmounted the moment the card closes (selectedTileId clears).
+ */
+function SelectedHighlight({ tileId }: { tileId: number }) {
+  const pos = tileIndexToPosition(tileId);
+  const glowW = pos.width - 0.04;
+  const glowD = pos.depth - 0.04;
+  const outW = pos.width + 0.02;
+  const outD = pos.depth + 0.02;
+  const bar = 0.05;
+  const glowY = BOARD_TOP_Y + 0.012;
+  const outlineY = BOARD_TOP_Y + 0.02;
+  return (
+    <group position={[pos.x, 0, pos.z]}>
+      <mesh rotation-x={-Math.PI / 2} position={[0, glowY, 0]} renderOrder={2}>
+        <planeGeometry args={[glowW, glowD]} />
+        <meshBasicMaterial color={tokens.colors.gold} transparent opacity={0.22} toneMapped={false} depthWrite={false} />
+      </mesh>
+      <mesh position={[0, outlineY, -outD / 2]} renderOrder={3}>
+        <boxGeometry args={[outW, 0.018, bar]} />
+        <meshBasicMaterial color={tokens.colors.gold} transparent opacity={0.95} toneMapped={false} depthWrite={false} />
+      </mesh>
+      <mesh position={[0, outlineY, outD / 2]} renderOrder={3}>
+        <boxGeometry args={[outW, 0.018, bar]} />
+        <meshBasicMaterial color={tokens.colors.gold} transparent opacity={0.95} toneMapped={false} depthWrite={false} />
+      </mesh>
+      <mesh position={[-outW / 2, outlineY, 0]} renderOrder={3}>
+        <boxGeometry args={[bar, 0.018, outD]} />
+        <meshBasicMaterial color={tokens.colors.gold} transparent opacity={0.95} toneMapped={false} depthWrite={false} />
+      </mesh>
+      <mesh position={[outW / 2, outlineY, 0]} renderOrder={3}>
+        <boxGeometry args={[bar, 0.018, outD]} />
+        <meshBasicMaterial color={tokens.colors.gold} transparent opacity={0.95} toneMapped={false} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
 interface ColoredGeometryPart {
   geometry: BufferGeometry;
   color: string;
@@ -1271,6 +1312,8 @@ export interface Board3DProps {
   onContextLost?: () => void;
   /** Called with a tile id when the user taps/clicks that tile in 3D (same handler as 2D). */
   onSelect?: (tileId: number) => void;
+  /** Tile whose property card is open (parent-owned selection); highlighted until it clears. */
+  selectedTileId?: number | null;
   /** While true (e.g. a deed/modal is open), the desktop hover tooltip stays hidden. */
   suspendHover?: boolean;
   /** Reports whether the dice+token animation queue is idle (deed gating). */
@@ -1291,6 +1334,7 @@ export default function Board3D({
   showGroupLabels = false,
   onContextLost,
   onSelect,
+  selectedTileId = null,
   suspendHover = false,
   onQueueIdleChange,
   onCameraViewChange,
@@ -1304,10 +1348,10 @@ export default function Board3D({
   const diceQueueRef = useRef<DiceQueue | null>(null);
   if (!diceQueueRef.current) {
     const override =
-      typeof window === 'undefined'
+      typeof window === 'undefined' || !import.meta.env.DEV
         ? null
         : parseDiceOverride(window.location.search, {
-            dev: import.meta.env.DEV,
+            dev: true,
             hostname: window.location.hostname,
           });
     const lastDice = state.turn.lastDice;
@@ -2368,6 +2412,10 @@ export default function Board3D({
             <primitive object={ownerTintMesh} />
           </group>
           {focusedTileId !== null && <FocusHighlight tileId={focusedTileId} />}
+          {selectedTileId !== null &&
+            Number.isInteger(selectedTileId) &&
+            selectedTileId >= 0 &&
+            selectedTileId <= 39 && <SelectedHighlight tileId={selectedTileId} />}
           <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} onBusyChange={handleTokensBusy} />
           <Dice3D state={state} events={events} eventBatchId={eventBatchId} queue={diceQueueRef.current} />
           <Buildings state={state} diceQueue={diceQueueRef.current} tokensBusyRef={queueBusyRef} invalidateRef={invalidateRef} />

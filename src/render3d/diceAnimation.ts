@@ -65,9 +65,10 @@ export function effectiveDiceValues(values: DiceValues, override: DiceValues | n
 }
 
 /**
- * Dev-only `?dice=3,3` override. Allowed in dev builds and on localhost
- * (e.g. `vite preview`), ignored on deployed production hosts. Display only:
- * it never changes engine state. Invalid values are ignored.
+ * Dev-only `?dice=3,3` override. The Board3D call site is gated behind
+ * `import.meta.env.DEV`, so this never runs (and is tree-shaken out of) the
+ * production bundle. Display only: it never changes engine state. Invalid
+ * values are ignored.
  */
 export function parseDiceOverride(
   search: string,

@@ -129,9 +129,9 @@ export function Dice3D({ state, events, eventBatchId, queue }: Dice3DProps) {
   const invalidate = useThree((s) => s.invalidate);
 
   const override = useMemo<DiceValues | null>(() => {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || !import.meta.env.DEV) return null;
     return parseDiceOverride(window.location.search, {
-      dev: import.meta.env.DEV,
+      dev: true,
       hostname: window.location.hostname,
     });
   }, []);

@@ -17,6 +17,7 @@ import { GameBoard } from './GameBoard.tsx';
 import { diceKeyFor } from './motion.ts';
 import { OpponentDrawer } from './OpponentDrawer.tsx';
 import { PlayerPanel } from './PlayerPanel.tsx';
+import { SettingsModal } from './SettingsModal.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
 import { InviteButton } from './InviteButton.tsx';
@@ -310,6 +311,7 @@ export function GameScreen({
     return () => window.clearTimeout(timer);
   }, [view3D, webglUnavailable]);
   const [muted, setMutedState] = useState(isMuted());
+  const [showSettings, setShowSettings] = useState(false);
   const [afkToastDismissed, setAfkToastDismissed] = useState(false);
   const prevBotCoverRef = useRef(false);
   useEffect(() => {
@@ -818,6 +820,9 @@ export function GameScreen({
           >
             {muted ? '🔇 Muted' : '🔊 Sound'}
           </button>
+          <button className="btn-ghost !py-1" onClick={() => setShowSettings(true)} aria-label="Settings">
+            ⚙️ Settings
+          </button>
           {onReact && (
             <div className="flex gap-1">
               {['👍', '😂', '😱', '🔥'].map((e) => (
@@ -918,6 +923,7 @@ export function GameScreen({
                       showGroupLabels={groupLabels}
                       onContextLost={handleContextLost}
                       onSelect={setSelectedTileId}
+                      selectedTileId={selectedTileId}
                       suspendHover={selectedTileId !== null || activeCard !== null}
                       onQueueIdleChange={setQueueIdle3D}
                       onCameraViewChange={handleCameraViewChange}
@@ -1119,6 +1125,16 @@ export function GameScreen({
           </div>
         </div>
       )}
+
+      <SettingsModal
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        muted={muted}
+        onMutedChange={(next) => {
+          setMuted(next);
+          setMutedState(next);
+        }}
+      />
 
       {activeCard && <CardDrawModal key={activeCard.id} entry={activeCard} onClose={closeCard} />}
       {opponentId && !spectator && (
