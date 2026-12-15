@@ -74,7 +74,7 @@ function chooseAction(s: GameState, rng: Rng): Action {
 
 export function playRandomGame(
   seed: number,
-  opts: { players?: number; maxSteps?: number; houseRules?: Partial<HouseRules> } = {},
+  opts: { players?: number; maxSteps?: number; houseRules?: Partial<HouseRules>; trackStats?: boolean } = {},
 ): SimResult {
   const rng = createRng(seed);
   const n = opts.players ?? 4;
@@ -99,7 +99,7 @@ export function playRandomGame(
 
   while (state.phase.kind !== 'GAME_OVER' && steps < maxSteps && violations.length === 0) {
     const action = chooseAction(state, rng);
-    const result = reduce(state, action, rng);
+    const result = reduce(state, action, rng, { trackStats: opts.trackStats });
     if (result.error) {
       violations.push(`Step ${steps}: legal action ${JSON.stringify(action)} was rejected: ${result.error}`);
       break;

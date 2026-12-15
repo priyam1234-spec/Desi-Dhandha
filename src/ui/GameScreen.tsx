@@ -14,6 +14,7 @@ import { ChatPanel } from './ChatPanel.tsx';
 import { DeedPreview } from './DeedPreview.tsx';
 import { Dice } from './Dice.tsx';
 import { GameBoard } from './GameBoard.tsx';
+import { GameResults } from './GameResults.tsx';
 import { diceKeyFor } from './motion.ts';
 import { OpponentDrawer } from './OpponentDrawer.tsx';
 import { PlayerPanel } from './PlayerPanel.tsx';
@@ -220,6 +221,9 @@ export function GameScreen({
   turnTimer = null,
   botCover = false,
   onReclaimSeat,
+  onRematch,
+  onPlayAgain,
+  isHost = false,
 }: {
   state: GameState;
   feed: FeedEntry[];
@@ -258,6 +262,12 @@ export function GameScreen({
   botCover?: boolean;
   /** Reclaim the seat from bot cover (online only). */
   onReclaimSeat?: () => void;
+  /** Host-only online rematch from the results overlay. */
+  onRematch?: () => void;
+  /** Local-only play-again with the same settings. */
+  onPlayAgain?: () => void;
+  /** True when the viewer is the online host (enables Rematch). */
+  isHost?: boolean;
 }) {
   const [heatmap, setHeatmap] = useState(false);
   const [listView, setListView] = useState(false);
@@ -324,6 +334,7 @@ export function GameScreen({
     prevBotCoverRef.current = true;
   }, [botCover]);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const [resultsDismissed, setResultsDismissed] = useState(false);
   const [opponentId, setOpponentId] = useState<PlayerId | null>(null);
   const [activeCard, setActiveCard] = useState<FeedEntry | null>(null);
   const [lowerTab, setLowerTab] = useState<'activity' | 'chat'>('activity');
@@ -466,10 +477,28 @@ export function GameScreen({
   const diceKey = diceKeyFor(state);
   const gameOver = phase.kind === 'GAME_OVER' ? phase : null;
   const winnerIds = gameOver ? (gameOver.winnerIds ?? (gameOver.winnerId ? [gameOver.winnerId] : [])) : [];
-  const winnerNames = winnerIds.map((id) => {
-    const player = state.players.find((p) => p.id === id);
-    return player ? (player.id === viewerId && !player.isBot ? 'You' : player.name) : 'Player';
-  });
+  const gameOverResult = gameOver
+    ? {
+        winnerId: gameOver.winnerId ?? (winnerIds.length === 1 ? winnerIds[0] : null),
+        winnerIds,
+        reason: gameOver.reason,
+        standings: gameOver.standings ?? [],
+      }
+    : null;
+  const gameOverKey = gameOverResult
+    ? `${state.turnNumber}:${gameOverResult.reason}:${gameOverResult.winnerIds.join(',')}`
+    : null;
+  const prevGameOverKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!gameOverKey) {
+      prevGameOverKeyRef.current = null;
+      return;
+    }
+    if (prevGameOverKeyRef.current !== gameOverKey) {
+      prevGameOverKeyRef.current = gameOverKey;
+      setResultsDismissed(false);
+    }
+  }, [gameOverKey]);
 
   const gameMode: 'local' | 'online' = chat !== undefined ? 'online' : 'local';
   useEffect(() => {
@@ -853,6 +882,11 @@ export function GameScreen({
             </div>
           )}
           {chat !== undefined && inviteCode ? <InviteButton code={inviteCode} variant="header" /> : null}
+          {gameOverResult && resultsDismissed ? (
+            <button className="btn-primary !py-1" onClick={() => setResultsDismissed(false)}>
+              Results
+            </button>
+          ) : null}
           <button className="btn-danger !py-1" onClick={onExit}>
             {spectator ? 'Stop watching' : 'Exit'}
           </button>
@@ -1161,64 +1195,19 @@ export function GameScreen({
         />
       )}
 
-      {gameOver && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black/80 p-4" style={{ zIndex: Z_INDEX.modal }}>
-          <div className="animate-modal-in panel max-h-[min(88dvh,44rem)] w-full max-w-md overflow-y-auto p-5 sm:p-6">
-            <div className="text-center">
-              <div className="text-5xl">🏆</div>
-              {winnerNames.length > 1 ? (
-                <>
-                  <h2 className="mt-2 text-2xl font-extrabold text-gold">It's a tie!</h2>
-                  <p className="mt-1 text-sm font-semibold text-white/80">{winnerNames.join(' & ')} share the win.</p>
-                </>
-              ) : (
-                <h2 className="mt-2 text-2xl font-extrabold text-gold">{winnerNames[0] ?? 'Game over'} wins!</h2>
-              )}
-              <p className="mt-1 text-sm text-white/60">
-                {gameOver.reason === 'ROUND_LIMIT'
-                  ? 'Round limit reached — highest net worth wins.'
-                  : 'Last solvent player standing. Paisa hi paisa!'}
-              </p>
-            </div>
-
-            <div className="mt-4">
-              <div className="text-[10px] font-bold uppercase tracking-widest text-white/40">Final standings</div>
-              <ol className="mt-2 divide-y divide-white/10 rounded-xl border border-white/10 bg-black/25">
-                {(gameOver.standings ?? []).map((standing) => {
-                  const player = state.players.find((p) => p.id === standing.playerId);
-                  const label = player
-                    ? player.id === viewerId && !player.isBot
-                      ? 'You'
-                      : player.name
-                    : 'Player';
-                  return (
-                    <li key={standing.playerId} className="flex items-center gap-2 px-2 py-1.5 text-sm">
-                      <span className="w-5 shrink-0 text-right text-xs font-bold tabular-nums text-white/50">
-                        {standing.rank}
-                      </span>
-                      <span className="shrink-0 text-base">{player ? (TOKEN_EMOJI[player.tokenId] ?? '🔘') : '🔘'}</span>
-                      <span className={`min-w-0 flex-1 truncate ${standing.eliminated ? 'text-white/40' : 'text-white/85'}`}>
-                        {label}
-                        {standing.eliminated ? ' · eliminated' : ''}
-                      </span>
-                      <span className="shrink-0 text-right">
-                        <span className="block font-bold text-emerald-300">{formatMoney(standing.netWorth)}</span>
-                        <span className="block text-[10px] text-white/50">
-                          {standing.propertyCount} props · {standing.buildingCount} bldgs
-                        </span>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-
-            <button className="btn-primary mt-4 w-full" onClick={onExit}>
-              New game
-            </button>
-          </div>
-        </div>
-      )}
+      {gameOverResult && !resultsDismissed ? (
+        <GameResults
+          state={state}
+          result={gameOverResult}
+          viewerId={viewerId}
+          online={chatEnabled}
+          spectator={spectator}
+          onRematch={chatEnabled && isHost && !spectator ? onRematch : undefined}
+          onPlayAgain={chatEnabled ? undefined : onPlayAgain}
+          onLeave={onExit}
+          onViewBoard={() => setResultsDismissed(true)}
+        />
+      ) : null}
 
       <div
         className="pointer-events-none fixed bottom-16 right-4 flex flex-col items-end gap-1"

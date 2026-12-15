@@ -16,6 +16,14 @@ describe('Quick mode presets', () => {
     expect(quick.players.every((p) => p.cash === GAME_MODE_PRESETS.quick.startingCash)).toBe(true);
     expect(classic.houseRules.gameMode).toBe('classic');
     expect(classic.houseRules.roundLimit).toBe(null);
+    expect(quick.houseRules.requireFullSetForBuilding).toBe(false);
+    expect(quick.houseRules.evenBuilding).toBe(false);
+
+    own(quick, 1, P(0), 2);
+    own(quick, 3, P(0), 0);
+    quick.phase = { kind: 'AWAIT_END' };
+    const built = act(quick, { type: 'BUILD', playerId: P(0), tileId: 1 }).state;
+    expect(built.props[1].buildings).toBe(3);
   });
 });
 

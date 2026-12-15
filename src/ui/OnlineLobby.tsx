@@ -639,7 +639,13 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   ].filter(Boolean).length;
   const selectMode = (mode: GameMode) => {
     const preset = GAME_MODE_PRESETS[mode];
-    void online.setRules({ gameMode: mode, roundLimit: preset.roundLimit, maxBuildsPerTurn: preset.maxBuildsPerTurn });
+    void online.setRules({
+      gameMode: mode,
+      roundLimit: preset.roundLimit,
+      maxBuildsPerTurn: preset.maxBuildsPerTurn,
+      requireFullSetForBuilding: preset.requireFullSetForBuilding,
+      evenBuilding: preset.evenBuilding,
+    });
   };
   const rulesSummary =
     changedRules === 0 ? 'Standard table rules' : `${changedRules} custom rule${changedRules === 1 ? '' : 's'}`;
@@ -930,10 +936,14 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                   ) : null}
                   <RuleSwitch
                     label="Require full color set"
-                    description="On: only build after completing a set. Off: build on any owned city."
+                    description={
+                      lobby.houseRules.gameMode === 'quick'
+                        ? 'Off in Quick: build on any owned city.'
+                        : 'On: only build after completing a set. Off: build on any owned city.'
+                    }
                     checked={lobby.houseRules.requireFullSetForBuilding}
                     onChange={(checked) => void online.setRules({ requireFullSetForBuilding: checked })}
-                    disabled={!connected}
+                    disabled={!connected || lobby.houseRules.gameMode === 'quick'}
                   />
                   <RuleSelect
                     label="Buildings per turn"
@@ -953,10 +963,14 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                   </RuleSelect>
                   <RuleSwitch
                     label="Even building"
-                    description="On: build evenly across the set before upgrading."
+                    description={
+                      lobby.houseRules.gameMode === 'quick'
+                        ? 'Off in Quick: upgrade any owned city without matching its set.'
+                        : 'On: build evenly across the set before upgrading.'
+                    }
                     checked={lobby.houseRules.evenBuilding}
                     onChange={(checked) => void online.setRules({ evenBuilding: checked })}
-                    disabled={!connected}
+                    disabled={!connected || lobby.houseRules.gameMode === 'quick'}
                   />
                   <RuleSelect
                     label="Sell refund"

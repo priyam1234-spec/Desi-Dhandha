@@ -235,7 +235,14 @@ export function useOnlineGame() {
       setState(nextState);
       setRestoring(false);
       if (snap.chat) setChat((old) => mergeChat(old, snap.chat));
-      if (nextState && snap.version !== versionRef.current) {
+      if (!nextState) {
+        if (snap.version !== versionRef.current) {
+          versionRef.current = snap.version;
+          feedIdRef.current = 0;
+          setFeed([]);
+          setEventBatch({ events: [], batchId: ++eventBatchIdRef.current });
+        }
+      } else if (snap.version !== versionRef.current) {
         versionRef.current = snap.version;
         const entries: FeedEntry[] = [];
         for (const event of snap.events as GameEvent[]) {
@@ -392,6 +399,12 @@ export function useOnlineGame() {
     return res;
   }, []);
 
+  const rematch = useCallback(async () => {
+    const res = await emitAck('room:rematch', {});
+    if (!res.ok) setError(res.error ?? 'Could not rematch');
+    return res;
+  }, []);
+
   const dispatch = useCallback((action: Action) => {
     socket.emit('action', action);
   }, []);
@@ -517,6 +530,7 @@ export function useOnlineGame() {
     setRules,
     setToken,
     start,
+    rematch,
     dispatch,
     react,
     leave,

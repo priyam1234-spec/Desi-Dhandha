@@ -1,4 +1,5 @@
 import { OWNABLE_TILE_IDS, netWorth } from './rent.ts';
+import { migrateGameStats } from './stats.ts';
 import { migrateHouseRules } from './types.ts';
 import type { GameOverReason, GameOverResult, GameState, HouseRules, Phase, PlayerId, Standing } from './types.ts';
 
@@ -81,11 +82,24 @@ export function migrateGameState(state: GameState): GameState {
     round?: unknown;
     bankruptcyOrder?: unknown;
     houseRules?: Partial<HouseRules>;
+    stats?: unknown;
   };
   const needsRound = typeof raw.round !== 'number';
   const needsOrder = !Array.isArray(raw.bankruptcyOrder);
   const rules = raw.houseRules;
-  const needsRules = !rules || rules.gameMode === undefined || rules.roundLimit === undefined;
+  const needsRules =
+    !rules ||
+    rules.gameMode === undefined ||
+    rules.roundLimit === undefined ||
+    (rules.gameMode === 'quick' && (rules.requireFullSetForBuilding !== false || rules.evenBuilding !== false));
+  const stats = raw.stats as { players?: unknown; netWorthByRound?: unknown } | undefined;
+  const needsStats =
+    !stats ||
+    typeof stats !== 'object' ||
+    !stats.players ||
+    typeof stats.players !== 'object' ||
+    !Array.isArray(stats.netWorthByRound) ||
+    state.players.some((p) => !(p.id in (stats.players as Record<string, unknown>)));
   const phase = state.phase as Phase & Partial<GameOverResult>;
   const needsOver =
     phase.kind === 'GAME_OVER' &&
@@ -93,7 +107,7 @@ export function migrateGameState(state: GameState): GameState {
       !Array.isArray(phase.winnerIds) ||
       !Array.isArray(phase.standings) ||
       !('winnerId' in phase));
-  if (!needsRound && !needsOrder && !needsRules && !needsOver) return state;
+  if (!needsRound && !needsOrder && !needsRules && !needsOver && !needsStats) return state;
 
   const next: GameState = {
     ...state,
@@ -102,6 +116,7 @@ export function migrateGameState(state: GameState): GameState {
     bankruptcyOrder: needsOrder
       ? state.players.filter((p) => p.bankrupt).map((p) => p.id)
       : (raw.bankruptcyOrder as PlayerId[]),
+    stats: needsStats ? migrateGameStats(stats, state.players.map((p) => p.id)) : state.stats,
     phase: state.phase,
   };
   if (needsOver) {

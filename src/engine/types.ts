@@ -145,7 +145,12 @@ export function migrateHouseRules(raw: unknown): HouseRules {
     const parsed = parseHouseRuleValue(key as HouseRuleKey, value);
     if (parsed.ok) assignHouseRule(patch, key as HouseRuleKey, parsed.value);
   }
-  return { ...result, ...patch };
+  const migrated = { ...result, ...patch };
+  if (migrated.gameMode === 'quick') {
+    migrated.requireFullSetForBuilding = false;
+    migrated.evenBuilding = false;
+  }
+  return migrated;
 }
 
 export type HouseRulesPatchResult = { ok: true; value: Partial<HouseRules> } | { ok: false; error: string };
@@ -258,6 +263,24 @@ export interface GameOverResult {
   standings: Standing[];
 }
 
+/** Side-effect-only bookkeeping. Game logic must never read this to decide an outcome. */
+export interface PlayerStats {
+  rentReceived: number;
+  rentPaid: number;
+  turnsTaken: number;
+}
+
+/** One net-worth snapshot for every player, taken when a round completes. */
+export interface NetWorthRound {
+  round: number;
+  values: Record<PlayerId, number>;
+}
+
+export interface GameStats {
+  players: Record<PlayerId, PlayerStats>;
+  netWorthByRound: NetWorthRound[];
+}
+
 export type Phase =
   | { kind: 'AWAIT_ROLL' }
   | { kind: 'RESOLVING' } // transient, inside an action
@@ -308,6 +331,8 @@ export interface GameState {
   bankruptcyOrder: PlayerId[];
   /** Net cash the Bank has paid into players' hands. Invariant: Σcash = players×startingCash + bankFlow. */
   bankFlow: number;
+  /** Bookkeeping only; never read by rules, bots or legal-action checks. */
+  stats: GameStats;
 }
 
 type A<T extends string, X extends object = object> = { type: T; playerId: PlayerId } & X;

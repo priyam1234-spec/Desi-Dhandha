@@ -11,12 +11,26 @@ export interface GameModePreset {
   startingCash: number;
   roundLimit: RoundLimit | null;
   maxBuildsPerTurn: number | null;
+  requireFullSetForBuilding: boolean;
+  evenBuilding: boolean;
 }
 
 /** Single source of the preset values used by both the lobbies and createGame. */
 export const GAME_MODE_PRESETS: Record<GameMode, GameModePreset> = {
-  classic: { startingCash: STARTING_CASH, roundLimit: null, maxBuildsPerTurn: 1 },
-  quick: { startingCash: 2000, roundLimit: 12, maxBuildsPerTurn: 2 },
+  classic: {
+    startingCash: STARTING_CASH,
+    roundLimit: null,
+    maxBuildsPerTurn: 1,
+    requireFullSetForBuilding: true,
+    evenBuilding: true,
+  },
+  quick: {
+    startingCash: 2000,
+    roundLimit: 12,
+    maxBuildsPerTurn: 2,
+    requireFullSetForBuilding: false,
+    evenBuilding: false,
+  },
 };
 
 export function isGameMode(value: unknown): value is GameMode {

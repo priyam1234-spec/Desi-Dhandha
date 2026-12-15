@@ -20,6 +20,7 @@ import { checkBuild, checkMortgage, checkSell, checkUnmortgage, planSell, sellUn
 import { OWNABLE_TILE_IDS, calcRent } from './rent.ts';
 import { shuffle } from './rng.ts';
 import { computeGameOverResult, migrateGameState } from './standings.ts';
+import { recordNetWorthRound, recordRent, recordTurn } from './stats.ts';
 import type {
   Action,
   DeckName,
@@ -40,8 +41,13 @@ import type {
  * The only way state changes. Pure from the caller's view: the input state is never mutated;
  * illegal actions return { error } with the state unchanged. Internal bugs throw.
  */
-export function reduce(state: GameState, action: Action, rng: Rng): ReduceResult {
-  const c: Ctx = { s: structuredClone(migrateGameState(state)), ev: [], rng };
+export function reduce(
+  state: GameState,
+  action: Action,
+  rng: Rng,
+  opts?: { trackStats?: boolean },
+): ReduceResult {
+  const c: Ctx = { s: structuredClone(migrateGameState(state)), ev: [], rng, trackStats: opts?.trackStats ?? true };
   const error = apply(c, action);
   if (error) return { state, events: [], error };
   return { state: c.s, events: c.ev };
@@ -51,6 +57,7 @@ interface Ctx {
   s: GameState;
   ev: GameEvent[];
   rng: Rng;
+  trackStats: boolean;
 }
 
 const cur = (c: Ctx): Player => c.s.players[c.s.currentIdx];
@@ -198,6 +205,7 @@ function transfer(c: Ctx, from: Payee, to: Payee, amount: number, reason: Paymen
   }
   if (to === 'BANK') c.s.bankFlow -= amount;
   else pl(c, to).cash += amount;
+  if (c.trackStats && reason === 'RENT' && from !== 'BANK' && to !== 'BANK') recordRent(c.s, from, to, amount);
   c.ev.push({ type: 'PAYMENT', from, to, amount, reason });
 }
 
@@ -476,6 +484,7 @@ function advanceTurn(c: Ctx): void {
   while (s.players[i].bankrupt);
   const finishedRound = s.round;
   const wrapped = i <= s.currentIdx;
+  if (wrapped && c.trackStats) recordNetWorthRound(s);
   if (wrapped && s.houseRules.roundLimit !== null && finishedRound >= s.houseRules.roundLimit) {
     gameOver(c, 'ROUND_LIMIT');
     return;
@@ -486,6 +495,7 @@ function advanceTurn(c: Ctx): void {
   s.turn = { doubles: 0, extraRoll: false, lastDice: null, pendingMove: 0, buildsThisTurn: {} };
   s.after = 'SETTLE';
   s.phase = { kind: 'AWAIT_ROLL' };
+  if (c.trackStats) recordTurn(s, s.players[i].id);
   c.ev.push({ type: 'TURN_STARTED', playerId: s.players[i].id });
   const p = s.players[i];
   if (p.interestDebt > 0) {

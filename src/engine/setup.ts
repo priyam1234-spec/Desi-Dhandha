@@ -3,6 +3,7 @@ import type { GameCard } from '../data/boardData.ts';
 import { startingCashFor } from './gameModes.ts';
 import { OWNABLE_TILE_IDS } from './rent.ts';
 import { shuffle } from './rng.ts';
+import { createGameStats, recordTurn } from './stats.ts';
 import { migrateHouseRules } from './types.ts';
 import type { DeckName, GameEvent, GameState, HouseRules, Player, PlayerId, PropertyState, Rng } from './types.ts';
 
@@ -91,7 +92,9 @@ export function createGame(config: GameConfig, rng: Rng): { state: GameState; ev
     tradeSeq: 0,
     bankruptcyOrder: [],
     bankFlow: 0,
+    stats: createGameStats(players.map((p) => p.id)),
   };
+  recordTurn(state, players[0].id);
   events.push({ type: 'TURN_STARTED', playerId: players[0].id });
   return { state, events };
 }

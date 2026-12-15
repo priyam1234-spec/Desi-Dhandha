@@ -16,7 +16,7 @@ import { initialScreenForSearch } from './utils/roomCode.ts';
 
 type Screen = 'menu' | 'local-setup' | 'local-game' | 'online';
 
-function LocalGame({ config, onExit, fixtureState }: { config: LocalConfig; onExit: () => void; fixtureState?: GameState }) {
+function LocalGame({ config, onExit, onPlayAgain, fixtureState }: { config: LocalConfig; onExit: () => void; onPlayAgain: () => void; fixtureState?: GameState }) {
   const { state, feed, events, eventBatchId, error, dispatch, thinking } = useLocalGame(config, onExit, fixtureState);
 
   useEffect(() => {
@@ -43,6 +43,7 @@ function LocalGame({ config, onExit, fixtureState }: { config: LocalConfig; onEx
       allowAll
       title="Desi Dhandha — Local"
       onExit={onExit}
+      onPlayAgain={onPlayAgain}
     />
   );
 }
@@ -87,6 +88,8 @@ function OnlineMode({ onBack }: { onBack: () => void }) {
         turnTimer={online.turnTimerView}
         botCover={!!online.playerId && !!online.lobby?.players.find((p) => p.id === online.playerId)?.botCover}
         onReclaimSeat={online.reclaimSeat}
+        isHost={!!online.playerId && online.lobby?.hostId === online.playerId}
+        onRematch={online.rematch}
       />
     );
   }
@@ -106,21 +109,26 @@ export default function App() {
     return initialScreenForSearch(search, Boolean(loadSession()));
   });
   const [config, setConfig] = useState<LocalConfig | null>(null);
+  const [localGameKey, setLocalGameKey] = useState(0);
   const [fixture, setFixture] = useState<{ config: LocalConfig; state: GameState } | null>(null);
 
-  // Dev-only visual-check fixture (?fixture=polish): dynamically imported
-  // behind import.meta.env.DEV so it stays out of the production bundle.
+  // Dev-only visual-check fixtures (?fixture=polish|gameover): dynamically
+  // imported behind import.meta.env.DEV so they stay out of the production bundle.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    if (new URLSearchParams(window.location.search).get('fixture') !== 'polish') return;
+    const fixtureName = new URLSearchParams(window.location.search).get('fixture');
+    if (fixtureName !== 'polish' && fixtureName !== 'gameover') return;
     let live = true;
-    void import('./dev/polishFixture.ts').then((mod) => {
+    void (async () => {
+      const created =
+        fixtureName === 'gameover'
+          ? (await import('./dev/gameOverFixture.ts')).createGameOverFixture()
+          : (await import('./dev/polishFixture.ts')).createPolishFixture();
       if (!live) return;
-      const created = mod.createPolishFixture();
       setFixture(created);
       setConfig(created.config);
       setScreen('local-game');
-    });
+    })();
     return () => {
       live = false;
     };
@@ -163,8 +171,10 @@ export default function App() {
       )}
       {screen === 'local-game' && config && (
         <LocalGame
+          key={localGameKey}
           config={config}
           fixtureState={fixture?.state}
+          onPlayAgain={() => setLocalGameKey((key) => key + 1)}
           onExit={() => {
             setConfig(null);
             setScreen('menu');

@@ -463,6 +463,40 @@ function scheduleBots(room: Room): void {
   }, 1000);
 }
 
+function resetRoomToLobby(room: Room): string | null {
+  if (room.players.length < 2) return 'Need at least 2 players';
+  if (room.botTimer) {
+    clearTimeout(room.botTimer);
+    room.botTimer = null;
+  }
+  if (room.auctionTimer) {
+    clearTimeout(room.auctionTimer);
+    room.auctionTimer = null;
+  }
+  room.turnTimer.clear();
+  for (const p of room.players) {
+    clearAway(room, p);
+    p.afkStrikes = 0;
+    if (p.human) {
+      p.isBot = false;
+      p.level = 'BALANCED';
+    }
+  }
+  normalizeLooks(room);
+  room.started = false;
+  room.state = null;
+  room.events = [];
+  room.lastAutoPlayerId = null;
+  room.version += 1;
+  room.paused = false;
+  room.lastHumanSeenAt = Date.now();
+  for (const p of room.players) {
+    if (p.human && !p.connected) startAwayTimer(room, p);
+  }
+  broadcast(room);
+  return null;
+}
+
 function startGame(room: Room): string | null {
   if (room.players.length < 2) return 'Need at least 2 players';
   normalizeLooks(room);
@@ -831,6 +865,10 @@ io.on('connection', (socket) => {
     const parsed = validateHouseRulesPatch(payload);
     if (!parsed.ok) return fail(ack, parsed.error);
     room.houseRules = { ...room.houseRules, ...parsed.value };
+    if (room.houseRules.gameMode === 'quick') {
+      room.houseRules.requireFullSetForBuilding = false;
+      room.houseRules.evenBuilding = false;
+    }
     ack({ ok: true });
     broadcast(room);
   });
@@ -847,6 +885,20 @@ io.on('connection', (socket) => {
     ack({ ok: true });
   });
 
+  socket.on('room:rematch', (_payload, ack) => {
+    const room = roomOf();
+    const me = room ? meOf(room) : undefined;
+    if (!room || !me) return fail(ack, 'Not in a room');
+    if (room.hostId !== me.id) return fail(ack, 'Only the host can rematch');
+    if (!room.started || !room.state || room.state.phase.kind !== 'GAME_OVER') {
+      return fail(ack, 'Game is not over');
+    }
+    touchHuman(room);
+    const err = resetRoomToLobby(room);
+    if (err) return fail(ack, err);
+    ack({ ok: true });
+  });
+
   socket.on('action', (action: Action) => {
     const room = roomOf();
     try {
@@ -856,7 +908,7 @@ io.on('connection', (socket) => {
       }
       const me = room ? meOf(room) : undefined;
       if (!room || !me || !room.state) {
-        socket.emit('room:error', 'Room not found. The server may have restarted, please create a new room.');
+        socket.emit('room:error', 'Game is not ready right now.');
         return;
       }
       if (action.type === 'END_AUCTION') return; // server-owned

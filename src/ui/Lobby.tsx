@@ -56,11 +56,13 @@ function RuleSwitch({
   description,
   checked,
   onChange,
+  disabled = false,
 }: {
   label: string;
   description: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/10 bg-black/20 p-3 transition hover:bg-white/[0.04] focus-within:ring-2 focus-within:ring-gold focus-within:ring-offset-2 focus-within:ring-offset-feltdark">
@@ -69,7 +71,7 @@ function RuleSwitch({
         <span className="mt-0.5 block text-xs leading-5 text-ink/65">{description}</span>
       </span>
       <span className="relative mt-1 h-6 w-11 shrink-0">
-        <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="sr-only" />
+        <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} disabled={disabled} className="sr-only" />
         <span
           aria-hidden="true"
           className={`absolute inset-0 rounded-full border transition ${
@@ -277,6 +279,8 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
     setGameMode(mode);
     setRoundLimit(preset.roundLimit);
     setMaxBuildsPerTurn(preset.maxBuildsPerTurn);
+    setRequireFullSetForBuilding(preset.requireFullSetForBuilding);
+    setEvenBuilding(preset.evenBuilding);
   };
 
   const updateSeat = (index: number, patch: Partial<Seat>) => {
@@ -481,9 +485,14 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
                 ) : null}
                 <RuleSwitch
                   label="Require full color set"
-                  description="On: only build after completing a set. Off: build on any owned city."
-                  checked={requireFullSetForBuilding}
+                  description={
+                    gameMode === 'quick'
+                      ? 'Off in Quick: build on any owned city.'
+                      : 'On: only build after completing a set. Off: build on any owned city.'
+                  }
+                  checked={gameMode === 'quick' ? false : requireFullSetForBuilding}
                   onChange={setRequireFullSetForBuilding}
+                  disabled={gameMode === 'quick'}
                 />
                 <RuleSelect
                   label="Buildings per turn"
@@ -500,9 +509,14 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
                 </RuleSelect>
                 <RuleSwitch
                   label="Even building"
-                  description="On: build evenly across the set before upgrading."
-                  checked={evenBuilding}
+                  description={
+                    gameMode === 'quick'
+                      ? 'Off in Quick: upgrade any owned city without matching its set.'
+                      : 'On: build evenly across the set before upgrading.'
+                  }
+                  checked={gameMode === 'quick' ? false : evenBuilding}
                   onChange={setEvenBuilding}
+                  disabled={gameMode === 'quick'}
                 />
                 <RuleSelect
                   label="Sell refund"
