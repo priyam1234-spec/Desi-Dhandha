@@ -123,7 +123,7 @@ When `chaosLevel` is not `'off'`, a chaos event is rolled at the moment the roun
 
 Selection is random among **eligible** events, excluding the last 3 events used (`state.chaos.recent`), drawn from a dedicated seeded chaos RNG stream (`state.chaos.rngState`, seeded from the game seed at creation) that never touches the main dice/card RNG. If no event is eligible, the round is skipped. Amounts live in `CHAOS_AMOUNTS` in `boardData.ts`; definitions live in `src/engine/chaos.ts`.
 
-**Hard limits:** no chaos event can end the game, create debt or bankruptcy, or change property ownership. Cash amounts paid *by* players are capped at the cash they hold (they can reach M0, never below). Chaos cash flows go through the Bank like any other payment, so money conservation (`bankFlow`) still holds.
+**Hard limits:** no chaos event can end the game, create debt or bankruptcy, or change property ownership. Cash amounts paid *by* players are capped at the cash they hold (they can reach M0, never below). Chaos cash flows go through the Bank like any other payment, so money conservation (`bankFlow`) still holds. Jugaad Fix only clears a property's mortgaged flag (ownership unchanged), and Wrong Platform only exchanges two players' board positions (no landing resolution, no GO salary, jail status unchanged).
 
 **Rent:** a timed rent modifier applies **after** the normal rent calculation (full-set doubling and buildings included), rounded **up** (`Math.ceil`). The card rent shortcuts (`DOUBLE_RAILWAY_RENT`, `TEN_TIMES_DICE`) are likewise chaos-adjusted after their own rule. The same adjusted rent is used for payments and for every rent number shown in the UI.
 
@@ -141,6 +141,12 @@ Selection is random among **eligible** events, excluding the last 3 events used 
 | 📉 Recession | 2 rounds | All rent ×0.75 |
 | 🏗️ Construction Boom | 2 rounds | Rent on built tiles (buildings > 0) ×1.25 |
 | 💸 Bonus Salary | 2 rounds | Passing/landing on GO pays double |
+| 🧳 Tourist Boom | 2 rounds | Light Blue + Orange rent ×1.5 |
+| 🎬 Bollywood Premiere | 2 rounds | Yellow + Red rent ×1.5 |
+| 💥 Double Dhamaka | 1 round | All rent ×2 |
+| 🧊 Rent Freeze | 1 round | All rent 0 |
+| 🪧 Salary Strike | 2 rounds | Passing/landing on GO pays half (rounded up) |
+| 🕊️ Amnesty Week | 2 rounds | Leaving Jail by paying bail costs 0 (including the forced third-turn bail) |
 
 **Instant events** (applied once, at the wrap):
 
@@ -157,8 +163,14 @@ Selection is random among **eligible** events, excluding the last 3 events used 
 | 🕶️ Pickpocket! | One random active player pays M100, capped at cash on hand |
 | 🔓 Jailbreak | Every jailed player is released free (Get Out of Jail Free cards are kept) |
 | 🚔 Raid! | The unique richest player by net worth (ties excluded) who is not in Jail is sent to Jail via the normal send-to-jail path |
+| 🏆 Cricket Win Bonus | The active player(s) with the most properties each get +M150 (only eligible if someone owns a property and the active players are not all tied) |
+| 🛍️ Shopping Spree | Every active player pays 5% of their cash (rounded up, minimum M10, maximum M100), capped at cash on hand |
+| 🫖 Kitty Party | Each active player pays min(M20, cash) into a pot; one random active player receives the whole pot (needs at least 2 active players) |
+| 🔧 Jugaad Fix | One random active player who has a mortgaged property gets one random mortgaged property unmortgaged for free; ownership is unchanged (only eligible if someone has a mortgaged property) |
+| 🔍 Building Inspection | One random active player who owns buildings pays M20 per house and M100 per hotel, capped at cash on hand (only eligible if someone has buildings) |
+| 🚉 Wrong Platform | Two random active players who are not in Jail swap board positions; no landing effects and no GO salary (needs at least 2 such players on different tiles) |
 
-**Eligibility** beyond the table: Festival Rush needs at least one owned colour group; Wealth Tax, Chai Break, Lucky Draw and Pickpocket need at least 2 active players; Jailbreak needs at least one player in Jail; Raid needs a single unique richest active player who is not in Jail. All other events are always eligible.
+**Eligibility** beyond the table: Festival Rush needs at least one owned colour group; Wealth Tax, Chai Break, Lucky Draw, Pickpocket and Kitty Party need at least 2 active players; Jailbreak needs at least one player in Jail; Raid needs a single unique richest active player who is not in Jail; Cricket Win Bonus needs a property leader (someone owns a property and not all active players are tied); Jugaad Fix needs a mortgaged property; Building Inspection needs buildings on the board; Wrong Platform needs at least two non-jailed active players on different tiles. All other events are always eligible.
 
 ---
 

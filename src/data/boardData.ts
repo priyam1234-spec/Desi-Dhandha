@@ -71,6 +71,13 @@ export const CHAOS_AMOUNTS = {
   railDividendPerRailway: 50,
   realEstateBoomPerSet: 100,
   pickpocket: 100,
+  cricketWinBonus: 150,
+  shoppingSpreePct: 5,
+  shoppingSpreeMin: 10,
+  shoppingSpreeMax: 100,
+  kittyPartyPerPlayer: 20,
+  inspectionPerHouse: 20,
+  inspectionPerHotel: 100,
 } as const;
 
 /** Cost to unmortgage = mortgageValue + 10% interest, rounded UP to the next whole unit. */

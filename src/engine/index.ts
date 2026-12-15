@@ -19,6 +19,7 @@ export {
   goSalaryFor,
   isChaosEventEligible,
   isChaosRound,
+  jailBailFor,
   migrateChaosState,
   pickChaosEvent,
   planChaosInstant,

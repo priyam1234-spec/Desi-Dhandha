@@ -220,6 +220,38 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
     }
     case 'CHAOS_INSTANT': {
       const def = chaosEventById(event.eventId);
+      if (event.eventId === 'jugaad-fix' && event.results[0]?.tileId !== undefined) {
+        const result = event.results[0];
+        const tileId = result.tileId as number;
+        return {
+          id: index,
+          text: `${def.emoji} ${def.name}: ${nameOf(s, result.playerId)}'s ${getTile(tileId).name} is unmortgaged, free!`,
+          tone: 'good',
+          sound: 'card',
+        };
+      }
+      if (event.eventId === 'wrong-platform' && event.results.length === 2) {
+        const [a, b] = event.results;
+        const tileOf = (id: string) => getTile(s.players.find((p) => p.id === id)?.position ?? 0).name;
+        return {
+          id: index,
+          text: `${def.emoji} ${def.name}: ${nameOf(s, a.playerId)} and ${nameOf(s, b.playerId)} swapped places (${tileOf(a.playerId)} ↔ ${tileOf(b.playerId)}).`,
+          tone: 'neutral',
+          sound: 'card',
+        };
+      }
+      if (event.eventId === 'kitty-party') {
+        const winner = event.results.find((r) => r.amount > 0);
+        const pot = event.results.filter((r) => r.amount > 0).reduce((sum, r) => sum + r.amount, 0);
+        return {
+          id: index,
+          text: winner
+            ? `${def.emoji} ${def.name}: everyone chipped in and ${nameOf(s, winner.playerId)} takes the ${formatMoney(pot)} pot!`
+            : `${def.emoji} ${def.name}: ${def.description}`,
+          tone: winner ? 'good' : 'neutral',
+          sound: 'card',
+        };
+      }
       const parts = event.results.map((result) => {
         const name = nameOf(s, result.playerId);
         if (event.eventId === 'jailbreak' || event.eventId === 'raid' || result.amount === 0)

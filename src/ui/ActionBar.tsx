@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { AUCTION_BID_STEP, AUCTION_MIN_INCREMENT, JAIL_BAIL, formatMoney, getTile } from '../data/boardData.ts';
+import { AUCTION_BID_STEP, AUCTION_MIN_INCREMENT, formatMoney, getTile } from '../data/boardData.ts';
 import type { OwnableTile } from '../data/boardData.ts';
+import { jailBailFor } from '../engine/chaos.ts';
 import { getLegalActions } from '../engine/legal.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { BuyDeedCard } from './BuyDeedCard.tsx';
@@ -455,7 +456,7 @@ export function ActionBar({
         </button>
         {current.inJail && has('PAY_BAIL') && (
           <button className={secondary} disabled={locked} onClick={() => dispatch({ type: 'PAY_BAIL', playerId: current.id })}>
-            Pay bail {formatMoney(JAIL_BAIL)}
+            Pay bail {formatMoney(jailBailFor(state))}
           </button>
         )}
         {current.inJail && has('USE_JAIL_CARD') && (

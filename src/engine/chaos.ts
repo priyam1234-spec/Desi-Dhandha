@@ -4,6 +4,7 @@ import {
   COLOR_GROUP_ORDER,
   COLOR_GROUPS,
   GO_SALARY,
+  JAIL_BAIL,
   RAILWAY_TILE_IDS,
   getTile,
 } from '../data/boardData.ts';
@@ -20,7 +21,16 @@ import type {
   PlayerId,
 } from './types.ts';
 
-export type ChaosRentScope = 'ALL' | 'COASTAL' | 'RAILWAY' | 'UTILITY' | 'PREMIUM_GROUPS' | 'FESTIVAL_GROUP' | 'BUILT';
+export type ChaosRentScope =
+  | 'ALL'
+  | 'COASTAL'
+  | 'RAILWAY'
+  | 'UTILITY'
+  | 'PREMIUM_GROUPS'
+  | 'FESTIVAL_GROUP'
+  | 'BUILT'
+  | 'TOURIST_GROUPS'
+  | 'PREMIERE_GROUPS';
 
 export interface ChaosEventDef {
   id: ChaosEventId;
@@ -33,6 +43,7 @@ export interface ChaosEventDef {
   effect: string;
   rent?: { multiplier: number; scope: ChaosRentScope };
   goSalaryMultiplier?: number;
+  jailFeeMultiplier?: number;
 }
 
 export const CHAOS_EVENTS: Record<ChaosEventId, ChaosEventDef> = {
@@ -57,6 +68,18 @@ export const CHAOS_EVENTS: Record<ChaosEventId, ChaosEventDef> = {
   pickpocket: { id: 'pickpocket', name: 'Pickpocket!', emoji: '🕶️', description: 'Someone’s pocket gets lighter.', kind: 'instant', durationRounds: 0, effect: 'cash:pickpocket' },
   jailbreak: { id: 'jailbreak', name: 'Jailbreak', emoji: '🔓', description: 'Everyone in jail walks free.', kind: 'instant', durationRounds: 0, effect: 'position:jailbreak' },
   raid: { id: 'raid', name: 'Raid!', emoji: '🚔', description: 'The richest player is raided to jail.', kind: 'instant', durationRounds: 0, effect: 'position:raid' },
+  'tourist-boom': { id: 'tourist-boom', name: 'Tourist Boom', emoji: '🧳', description: 'Light Blue and Orange rents are up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:tourist-groups', rent: { multiplier: 1.5, scope: 'TOURIST_GROUPS' } },
+  'bollywood-premiere': { id: 'bollywood-premiere', name: 'Bollywood Premiere', emoji: '🎬', description: 'Yellow and Red rents are up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:premiere-groups', rent: { multiplier: 1.5, scope: 'PREMIERE_GROUPS' } },
+  'double-dhamaka': { id: 'double-dhamaka', name: 'Double Dhamaka', emoji: '💥', description: 'All rent is doubled.', kind: 'timed', durationRounds: 1, effect: 'rent:all', rent: { multiplier: 2, scope: 'ALL' } },
+  'rent-freeze': { id: 'rent-freeze', name: 'Rent Freeze', emoji: '🧊', description: 'All rent is frozen at zero.', kind: 'timed', durationRounds: 1, effect: 'rent:all', rent: { multiplier: 0, scope: 'ALL' } },
+  'salary-strike': { id: 'salary-strike', name: 'Salary Strike', emoji: '🪧', description: 'Passing GO pays half.', kind: 'timed', durationRounds: 2, effect: 'go-salary', goSalaryMultiplier: 0.5 },
+  'amnesty-week': { id: 'amnesty-week', name: 'Amnesty Week', emoji: '🕊️', description: 'Leaving jail is free.', kind: 'timed', durationRounds: 2, effect: 'jail-fee', jailFeeMultiplier: 0 },
+  'cricket-win-bonus': { id: 'cricket-win-bonus', name: 'Cricket Win Bonus', emoji: '🏆', description: 'The biggest property holder(s) celebrate.', kind: 'instant', durationRounds: 0, effect: 'cash:cricket-win-bonus' },
+  'shopping-spree': { id: 'shopping-spree', name: 'Shopping Spree', emoji: '🛍️', description: 'Everyone splurges a share of their cash.', kind: 'instant', durationRounds: 0, effect: 'cash:shopping-spree' },
+  'kitty-party': { id: 'kitty-party', name: 'Kitty Party', emoji: '🫖', description: 'Everyone chips in; one lucky guest takes the pot.', kind: 'instant', durationRounds: 0, effect: 'cash:kitty-party' },
+  'jugaad-fix': { id: 'jugaad-fix', name: 'Jugaad Fix', emoji: '🔧', description: 'A mortgaged property is freed, free of charge.', kind: 'instant', durationRounds: 0, effect: 'property:jugaad-fix' },
+  'building-inspection': { id: 'building-inspection', name: 'Building Inspection', emoji: '🔍', description: 'A building owner pays inspection fees.', kind: 'instant', durationRounds: 0, effect: 'cash:building-inspection' },
+  'wrong-platform': { id: 'wrong-platform', name: 'Wrong Platform', emoji: '🚉', description: 'Two travellers swap places on the board.', kind: 'instant', durationRounds: 0, effect: 'position:wrong-platform' },
 };
 
 export const CHAOS_EVENT_LIST: readonly ChaosEventDef[] = Object.values(CHAOS_EVENTS);
@@ -167,6 +190,10 @@ export function chaosRentMultiplier(state: GameState, tileId: number, buildingsO
       return tile.type === 'PROPERTY' && active.groupId !== null && tile.colorGroup === active.groupId ? multiplier : 1;
     case 'BUILT':
       return (buildingsOverride ?? state.props[tileId]?.buildings ?? 0) > 0 ? multiplier : 1;
+    case 'TOURIST_GROUPS':
+      return tile.type === 'PROPERTY' && (tile.colorGroup === 'LIGHT_BLUE' || tile.colorGroup === 'ORANGE') ? multiplier : 1;
+    case 'PREMIERE_GROUPS':
+      return tile.type === 'PROPERTY' && (tile.colorGroup === 'YELLOW' || tile.colorGroup === 'RED') ? multiplier : 1;
   }
 }
 
@@ -180,7 +207,14 @@ export function applyChaosRent(state: GameState, tileId: number, baseRent: numbe
 export function goSalaryFor(state: GameState): number {
   const active = chaosOf(state).active;
   const multiplier = active ? CHAOS_EVENTS[active.eventId]?.goSalaryMultiplier ?? 1 : 1;
-  return GO_SALARY * multiplier;
+  return Math.ceil(GO_SALARY * multiplier);
+}
+
+/** Fee to leave jail by paying bail; 0 during Amnesty Week. */
+export function jailBailFor(state: GameState): number {
+  const active = chaosOf(state).active;
+  const multiplier = active ? CHAOS_EVENTS[active.eventId]?.jailFeeMultiplier ?? 1 : 1;
+  return Math.ceil(JAIL_BAIL * multiplier);
 }
 
 export function chaosRentNote(state: GameState, tileId: number, buildingsOverride?: number): string | null {
@@ -224,6 +258,32 @@ function groupsWithOwnedProperty(state: GameState): ColorGroup[] {
   );
 }
 
+function propertyCount(state: GameState, playerId: PlayerId): number {
+  return OWNABLE_TILE_IDS.filter((id) => state.props[id].ownerId === playerId).length;
+}
+
+function mortgagedTileIds(state: GameState, playerId: PlayerId): number[] {
+  return OWNABLE_TILE_IDS.filter((id) => state.props[id].ownerId === playerId && state.props[id].mortgaged);
+}
+
+/** Houses (levels 1-4) and hotels (level 5) owned by a player, for Building Inspection. */
+function buildingCounts(state: GameState, playerId: PlayerId): { houses: number; hotels: number } {
+  let houses = 0;
+  let hotels = 0;
+  for (const id of OWNABLE_TILE_IDS) {
+    const ps = state.props[id];
+    if (ps.ownerId !== playerId) continue;
+    if (ps.buildings >= 5) hotels += 1;
+    else houses += ps.buildings;
+  }
+  return { houses, hotels };
+}
+
+/** Players who could take part in a Wrong Platform swap: active and not in jail. */
+function swapEligiblePlayers(state: GameState): Player[] {
+  return activePlayers(state).filter((player) => !player.inJail);
+}
+
 export function isChaosEventEligible(state: GameState, eventId: ChaosEventId): boolean {
   const players = activePlayers(state);
   switch (eventId) {
@@ -237,7 +297,26 @@ export function isChaosEventEligible(state: GameState, eventId: ChaosEventId): b
     case 'chai-break':
     case 'pickpocket':
     case 'lucky-draw':
+    case 'kitty-party':
       return players.length >= 2;
+    case 'cricket-win-bonus': {
+      if (players.length === 0) return false;
+      const counts = players.map((player) => propertyCount(state, player.id));
+      const best = Math.max(...counts);
+      return best > 0 && counts.some((count) => count !== best);
+    }
+    case 'jugaad-fix':
+      return players.some((player) => mortgagedTileIds(state, player.id).length > 0);
+    case 'building-inspection':
+      return players.some((player) => {
+        const { houses, hotels } = buildingCounts(state, player.id);
+        return houses + hotels > 0;
+      });
+    case 'wrong-platform': {
+      const eligible = swapEligiblePlayers(state);
+      // Needs two eligible travellers standing on different tiles to swap.
+      return eligible.some((player, i) => eligible.slice(i + 1).some((other) => other.position !== player.position));
+    }
     case 'raid': {
       const richestId = uniqueRichestPlayerId(state);
       if (!richestId) return false;
@@ -349,6 +428,75 @@ export function planChaosInstant(
     case 'raid': {
       const richestId = uniqueRichestPlayerId(state);
       if (richestId) push(richestId, 0, true);
+      break;
+    }
+    case 'cricket-win-bonus': {
+      if (players.length === 0) break;
+      const best = Math.max(...players.map((player) => propertyCount(state, player.id)));
+      for (const player of players) {
+        if (propertyCount(state, player.id) === best) push(player.id, amounts.cricketWinBonus);
+      }
+      break;
+    }
+    case 'shopping-spree':
+      for (const player of players) {
+        const raw = Math.ceil((player.cash * amounts.shoppingSpreePct) / 100);
+        const fee = Math.min(player.cash, Math.max(amounts.shoppingSpreeMin, Math.min(amounts.shoppingSpreeMax, raw)));
+        push(player.id, -fee);
+      }
+      break;
+    case 'kitty-party': {
+      if (players.length === 0) break;
+      let pot = 0;
+      for (const player of players) {
+        const contribution = Math.min(amounts.kittyPartyPerPlayer, player.cash);
+        pot += contribution;
+        push(player.id, -contribution);
+      }
+      const draw = nextChaosInt(nextRngState, players.length);
+      nextRngState = draw.rngState;
+      push(players[draw.value].id, pot);
+      break;
+    }
+    case 'jugaad-fix': {
+      const candidates = players.filter((player) => mortgagedTileIds(state, player.id).length > 0);
+      if (candidates.length === 0) break;
+      const playerDraw = nextChaosInt(nextRngState, candidates.length);
+      nextRngState = playerDraw.rngState;
+      const target = candidates[playerDraw.value];
+      const tiles = mortgagedTileIds(state, target.id);
+      const tileDraw = nextChaosInt(nextRngState, tiles.length);
+      nextRngState = tileDraw.rngState;
+      results.push({ playerId: target.id, amount: 0, tileId: tiles[tileDraw.value] });
+      break;
+    }
+    case 'building-inspection': {
+      const candidates = players.filter((player) => {
+        const { houses, hotels } = buildingCounts(state, player.id);
+        return houses + hotels > 0;
+      });
+      if (candidates.length === 0) break;
+      const draw = nextChaosInt(nextRngState, candidates.length);
+      nextRngState = draw.rngState;
+      const target = candidates[draw.value];
+      const { houses, hotels } = buildingCounts(state, target.id);
+      const fee = houses * amounts.inspectionPerHouse + hotels * amounts.inspectionPerHotel;
+      push(target.id, -Math.min(target.cash, fee), true);
+      break;
+    }
+    case 'wrong-platform': {
+      const eligible = swapEligiblePlayers(state);
+      if (eligible.length < 2) break;
+      const firstDraw = nextChaosInt(nextRngState, eligible.length);
+      nextRngState = firstDraw.rngState;
+      const first = eligible[firstDraw.value];
+      const partners = eligible.filter((player) => player.id !== first.id && player.position !== first.position);
+      if (partners.length === 0) break;
+      const partnerDraw = nextChaosInt(nextRngState, partners.length);
+      nextRngState = partnerDraw.rngState;
+      const partner = partners[partnerDraw.value];
+      results.push({ playerId: first.id, amount: 0, toPosition: partner.position });
+      results.push({ playerId: partner.id, amount: 0, toPosition: first.position });
       break;
     }
     default:

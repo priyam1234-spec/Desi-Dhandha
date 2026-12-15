@@ -6,10 +6,12 @@ import {
   goSalaryFor,
   isChaosEventEligible,
   isChaosRound,
+  jailBailFor,
   migrateChaosState,
   pickChaosEvent,
   planChaosInstant,
 } from './chaos.ts';
+import { getLegalActions } from './legal.ts';
 import { checkInvariants } from './invariants.ts';
 import { calcRent } from './rent.ts';
 import { diceScript, scriptedRng } from './rng.ts';
@@ -67,7 +69,10 @@ function advanceOneRound(s0: GameState): { state: GameState; events: GameEvent[]
 
 /** Finds a chaos RNG seed whose next pick is the wanted event, and installs it. */
 function forcePick(s: GameState, eventId: ChaosEventId): void {
-  for (let seed = 0; seed < 20000; seed += 1) {
+  // Hashed seeds (not sequential): the LCG multiplier is divisible by 5, so
+  // sequential seeds only ever reach a few residues for pool sizes multiple of 5.
+  for (let i = 0; i < 20000; i += 1) {
+    const seed = Math.imul(i, 2654435761) >>> 0;
     s.chaos = { rngState: seed, recent: [], active: null };
     if (pickChaosEvent(s)?.def.id === eventId) return;
   }
@@ -538,6 +543,247 @@ describe('chaos instant effects at the round wrap', () => {
     expect(wrapped.events).toContainEqual(expect.objectContaining({ type: 'SENT_TO_JAIL', playerId: next.id }));
     expect(wrapped.state.players[wrapped.state.currentIdx].id).toBe(next.id);
     expect(wrapped.state.phase.kind).toBe('AWAIT_ROLL');
+    expect(checkInvariants(wrapped.state)).toEqual([]);
+  });
+});
+
+describe('chaos wave 2 timed effects', () => {
+  it('Tourist Boom lifts Light Blue and Orange rent x1.5 only', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    own(s, COLOR_GROUPS.LIGHT_BLUE.tileIds[0], PL(1));
+    own(s, COLOR_GROUPS.ORANGE.tileIds[0], PL(1));
+    own(s, COLOR_GROUPS.BROWN.tileIds[0], PL(1));
+    setActive(s, 'tourist-boom');
+    for (const group of ['LIGHT_BLUE', 'ORANGE'] as const) {
+      const tileId = COLOR_GROUPS[group].tileIds[0];
+      expect(calcRent(s, tileId, 0)).toBe(Math.ceil(propRent(tileId) * 1.5));
+    }
+    expect(calcRent(s, COLOR_GROUPS.BROWN.tileIds[0], 0)).toBe(propRent(COLOR_GROUPS.BROWN.tileIds[0]));
+  });
+
+  it('Bollywood Premiere lifts Yellow and Red rent x1.5 only', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    own(s, COLOR_GROUPS.YELLOW.tileIds[0], PL(1));
+    own(s, COLOR_GROUPS.RED.tileIds[0], PL(1));
+    own(s, COLOR_GROUPS.PINK.tileIds[0], PL(1));
+    setActive(s, 'bollywood-premiere');
+    for (const group of ['YELLOW', 'RED'] as const) {
+      const tileId = COLOR_GROUPS[group].tileIds[0];
+      expect(calcRent(s, tileId, 0)).toBe(Math.ceil(propRent(tileId) * 1.5));
+    }
+    expect(calcRent(s, COLOR_GROUPS.PINK.tileIds[0], 0)).toBe(propRent(COLOR_GROUPS.PINK.tileIds[0]));
+  });
+
+  it('Double Dhamaka doubles all rent and Rent Freeze zeroes it', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    own(s, 1, PL(1));
+    own(s, RAILWAY_TILE_IDS[0], PL(1));
+    own(s, UTILITY_TILE_IDS[0], PL(1));
+    setActive(s, 'double-dhamaka', null, 1);
+    expect(calcRent(s, 1, 0)).toBe(propRent(1) * 2);
+    expect(calcRent(s, RAILWAY_TILE_IDS[0], 0)).toBe(50);
+    expect(calcRent(s, UTILITY_TILE_IDS[0], 8)).toBe(64);
+
+    setActive(s, 'rent-freeze', null, 1);
+    expect(calcRent(s, 1, 0)).toBe(0);
+    expect(calcRent(s, RAILWAY_TILE_IDS[0], 0)).toBe(0);
+    expect(calcRent(s, UTILITY_TILE_IDS[0], 8)).toBe(0);
+  });
+
+  it('Salary Strike halves the GO salary (rounded up) and leaves rent unchanged', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    own(s, 1, PL(1));
+    expect(goSalaryFor(s)).toBe(GO_SALARY);
+    setActive(s, 'salary-strike');
+    expect(goSalaryFor(s)).toBe(100);
+    expect(calcRent(s, 1, 0)).toBe(propRent(1));
+  });
+
+  it('Amnesty Week makes bail free: PAY_BAIL at zero cash works and stays legal', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    const jailed = s.players[0];
+    jailed.inJail = true;
+    jailed.position = 10;
+    setCash(s, jailed.id, 0);
+    expect(jailBailFor(s)).toBe(50);
+    expect(getLegalActions(s, jailed.id).some((a) => a.type === 'PAY_BAIL')).toBe(false);
+
+    setActive(s, 'amnesty-week');
+    expect(jailBailFor(s)).toBe(0);
+    expect(getLegalActions(s, jailed.id).some((a) => a.type === 'PAY_BAIL')).toBe(true);
+
+    const bankBefore = s.bankFlow;
+    const { state } = act(s, { type: 'PAY_BAIL', playerId: jailed.id });
+    expect(state.players[0].inJail).toBe(false);
+    expect(state.players[0].cash).toBe(0);
+    expect(state.bankFlow).toBe(bankBefore);
+    expect(checkInvariants(state)).toEqual([]);
+  });
+});
+
+describe('chaos wave 2 instant effects', () => {
+  const planMap = (s: GameState, id: ChaosEventId, rngState = 987654321): Record<string, number> => {
+    const { results } = planChaosInstant(s, id, rngState);
+    const map: Record<string, number> = {};
+    for (const r of results) map[r.playerId] = (map[r.playerId] ?? 0) + r.amount;
+    return map;
+  };
+
+  it('Cricket Win Bonus pays only the property leader(s), and is ineligible on ties or no properties', () => {
+    const s = makeGame(3, { houseRules: { chaosLevel: 'off' } });
+    own(s, 1, PL(1));
+    own(s, 3, PL(1));
+    own(s, 6, PL(2));
+    expect(isChaosEventEligible(s, 'cricket-win-bonus')).toBe(true);
+    expect(planMap(s, 'cricket-win-bonus')).toEqual({ [PL(1)]: 150 });
+
+    const tied = makeGame(3, { houseRules: { chaosLevel: 'off' } });
+    own(tied, 1, PL(1));
+    own(tied, 6, PL(2));
+    own(tied, 8, PL(3));
+    expect(isChaosEventEligible(tied, 'cricket-win-bonus')).toBe(false);
+
+    expect(isChaosEventEligible(makeGame(2, { houseRules: { chaosLevel: 'off' } }), 'cricket-win-bonus')).toBe(false);
+  });
+
+  it('Shopping Spree charges 5% rounded up, clamped 10-100 and capped at cash (0-cash pays nothing)', () => {
+    const s = makeGame(4, { houseRules: { chaosLevel: 'off' } });
+    setCash(s, PL(1), 1500);
+    setCash(s, PL(2), 101);
+    setCash(s, PL(3), 5);
+    setCash(s, PL(4), 10000);
+    // PL4 is the 4th player; the spec cases ride on the first three plus the max cap.
+    expect(planMap(s, 'shopping-spree')).toEqual({
+      [PL(1)]: -75,
+      [PL(2)]: -10,
+      [PL(3)]: -5,
+      [PL(4)]: -100,
+    });
+    const broke = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    setCash(broke, PL(1), 0);
+    expect(planMap(broke, 'shopping-spree')[PL(1)] ?? 0).toBe(0);
+  });
+
+  it('Kitty Party collects min(20, cash) from each and pays the whole pot to one random active player', () => {
+    const s = makeGame(3, { houseRules: { chaosLevel: 'off' } });
+    setCash(s, PL(1), 100);
+    setCash(s, PL(2), 10);
+    setCash(s, PL(3), 0);
+    expect(isChaosEventEligible(s, 'kitty-party')).toBe(true);
+    const { results } = planChaosInstant(s, 'kitty-party', 424242);
+    expect(results.reduce((sum, r) => sum + r.amount, 0)).toBe(0);
+    expect(results.filter((r) => r.amount > 0)).toEqual([expect.objectContaining({ amount: 30 })]);
+    expect(results.filter((r) => r.amount < 0).map((r) => r.amount).sort((a, b) => a - b)).toEqual([-20, -10]);
+
+    const solo = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    solo.players[1].bankrupt = true;
+    expect(isChaosEventEligible(solo, 'kitty-party')).toBe(false);
+  });
+
+  it('Building Inspection charges 20/house and 100/hotel capped at cash, only when buildings exist', () => {
+    const s = makeGame(3, { houseRules: { chaosLevel: 'off' } });
+    own(s, 6, PL(1), 2);
+    own(s, 8, PL(1), 5);
+    expect(isChaosEventEligible(s, 'building-inspection')).toBe(true);
+    expect(planMap(s, 'building-inspection')).toEqual({ [PL(1)]: -140 });
+
+    setCash(s, PL(1), 30);
+    expect(planMap(s, 'building-inspection')).toEqual({ [PL(1)]: -30 });
+
+    expect(isChaosEventEligible(makeGame(2, { houseRules: { chaosLevel: 'off' } }), 'building-inspection')).toBe(false);
+  });
+
+  it('Jugaad Fix frees exactly one mortgaged tile of a random holder, ownership untouched', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    own(s, 1, PL(1), 0, true);
+    own(s, 6, PL(2), 0, true);
+    expect(isChaosEventEligible(s, 'jugaad-fix')).toBe(true);
+    const { results } = planChaosInstant(s, 'jugaad-fix', 13579);
+    expect(results).toHaveLength(1);
+    const [result] = results;
+    expect(result.amount).toBe(0);
+    expect(result.tileId).toBeDefined();
+    expect(s.props[result.tileId!].ownerId).toBe(result.playerId);
+    expect(s.props[result.tileId!].mortgaged).toBe(true); // planning alone changes nothing
+
+    expect(isChaosEventEligible(makeGame(2, { houseRules: { chaosLevel: 'off' } }), 'jugaad-fix')).toBe(false);
+  });
+
+  it('Jugaad Fix at the wrap unmortgages for free with no cash movement or debt', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'medium' } });
+    own(s, 1, PL(1), 0, true);
+    own(s, 3, PL(1), 0, true);
+    const cashBefore = s.players.map((p) => p.cash);
+    forcePick(s, 'jugaad-fix');
+    const wrapped = advanceOneRound(s);
+    const freed = Object.values(wrapped.state.props).filter((ps) => ps.ownerId === PL(1) && !ps.mortgaged);
+    expect(freed).toHaveLength(1);
+    expect(wrapped.state.props[1].ownerId).toBe(PL(1));
+    expect(wrapped.state.props[3].ownerId).toBe(PL(1));
+    expect(wrapped.state.players.map((p) => p.cash)).toEqual(cashBefore);
+    expect(wrapped.state.debtQueue).toEqual([]);
+    expect(checkInvariants(wrapped.state)).toEqual([]);
+  });
+
+  it('Wrong Platform eligibility needs two non-jailed players on different tiles', () => {
+    const s = makeGame(3, { houseRules: { chaosLevel: 'off' } });
+    s.players[0].position = 5;
+    s.players[1].position = 20;
+    s.players[2].inJail = true;
+    s.players[2].position = 10;
+    expect(isChaosEventEligible(s, 'wrong-platform')).toBe(true);
+
+    const jailed = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    jailed.players.forEach((p) => {
+      p.inJail = true;
+      p.position = 10;
+    });
+    expect(isChaosEventEligible(jailed, 'wrong-platform')).toBe(false);
+
+    const stacked = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    stacked.players.forEach((p) => {
+      p.position = 7;
+    });
+    expect(isChaosEventEligible(stacked, 'wrong-platform')).toBe(false);
+  });
+
+  it('Wrong Platform plan swaps two distinct non-jailed players and nothing else', () => {
+    const s = makeGame(3, { houseRules: { chaosLevel: 'off' } });
+    s.players[0].position = 5;
+    s.players[1].position = 20;
+    s.players[2].position = 10;
+    s.players[2].inJail = true;
+    const { results } = planChaosInstant(s, 'wrong-platform', 24680);
+    expect(results).toHaveLength(2);
+    const byId = new Map(results.map((r) => [r.playerId, r.toPosition]));
+    expect([...byId.keys()].sort()).toEqual([PL(1), PL(2)]);
+    expect(byId.get(PL(1))).toBe(20);
+    expect(byId.get(PL(2))).toBe(5);
+    expect(results.every((r) => r.amount === 0)).toBe(true);
+  });
+
+  it('Wrong Platform at the wrap swaps positions only: no salary, no landing, jail flags intact', () => {
+    const s = makeGame(3, { houseRules: { chaosLevel: 'medium' } });
+    s.players[0].position = 35;
+    s.players[1].position = 5;
+    s.players[2].position = 10;
+    s.players[2].inJail = true;
+    s.currentIdx = 2;
+    const cashBefore = s.players.map((p) => p.cash);
+    const bankBefore = s.bankFlow;
+    forcePick(s, 'wrong-platform');
+    const wrapped = advanceOneRound(s);
+    expect(wrapped.state.players[0].position).toBe(5);
+    expect(wrapped.state.players[1].position).toBe(35);
+    expect(wrapped.state.players[2].position).toBe(10);
+    expect(wrapped.state.players[2].inJail).toBe(true);
+    expect(wrapped.state.players.map((p) => p.cash)).toEqual(cashBefore);
+    expect(wrapped.state.bankFlow).toBe(bankBefore);
+    expect(wrapped.state.debtQueue).toEqual([]);
+    expect(wrapped.events).toContainEqual(
+      expect.objectContaining({ type: 'CHAOS_INSTANT', eventId: 'wrong-platform' }),
+    );
+    expect(wrapped.events.some((e) => e.type === 'MOVED')).toBe(false);
     expect(checkInvariants(wrapped.state)).toEqual([]);
   });
 });

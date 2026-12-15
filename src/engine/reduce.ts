@@ -2,7 +2,6 @@ import {
   BOARD_SIZE,
   COLOR_GROUPS,
   DOUBLES_TO_JAIL,
-  JAIL_BAIL,
   JAIL_TILE_ID,
   MAX_JAIL_TURNS,
   RAILWAY_TILE_IDS,
@@ -15,7 +14,7 @@ import {
   unmortgageCost,
 } from '../data/boardData.ts';
 import type { GameCard, NearestRentRule, OwnableTile, PropertyTile } from '../data/boardData.ts';
-import { applyChaosRent, chaosOf, goSalaryFor, isChaosRound, pickChaosEvent, planChaosInstant } from './chaos.ts';
+import { applyChaosRent, chaosOf, goSalaryFor, isChaosRound, jailBailFor, pickChaosEvent, planChaosInstant } from './chaos.ts';
 import { checkBuild, checkMortgage, checkSell, checkUnmortgage, planSell, sellUnit } from './manage.ts';
 import { OWNABLE_TILE_IDS, calcBaseRent, calcRent } from './rent.ts';
 import { shuffle } from './rng.ts';
@@ -230,12 +229,14 @@ function apply(c: Ctx, a: Action): string | null {
       handleRoll(c);
       return null;
 
-    case 'PAY_BAIL':
+    case 'PAY_BAIL': {
       if (ph.kind !== 'AWAIT_ROLL' || !isCur || !player.inJail) return 'You cannot pay bail right now';
-      if (player.cash < JAIL_BAIL) return 'Not enough cash for bail';
-      transfer(c, player.id, 'BANK', JAIL_BAIL, 'BAIL');
+      const bail = jailBailFor(c.s);
+      if (player.cash < bail) return 'Not enough cash for bail';
+      transfer(c, player.id, 'BANK', bail, 'BAIL');
       leaveJail(c, player, 'BAIL');
       return null;
+    }
 
     case 'USE_JAIL_CARD':
       if (ph.kind !== 'AWAIT_ROLL' || !isCur || !player.inJail) return 'You cannot use a card right now';
@@ -392,8 +393,12 @@ function handleRoll(c: Ctx): void {
       p.jailTurns += 1;
       if (p.jailTurns >= MAX_JAIL_TURNS) {
         // Third failed turn: bail is mandatory (a held card is used first), then move by this roll.
+        // During Amnesty Week the forced bail is free, so no debt is queued.
         if (p.jailCards.length > 0) returnJailCard(c, p);
-        else c.s.debtQueue.push({ debtorId: p.id, payments: [{ to: 'BANK', amount: JAIL_BAIL }], reason: 'BAIL' });
+        else {
+          const bail = jailBailFor(c.s);
+          if (bail > 0) c.s.debtQueue.push({ debtorId: p.id, payments: [{ to: 'BANK', amount: bail }], reason: 'BAIL' });
+        }
         leaveJail(c, p, 'FORCED');
         c.s.turn.pendingMove = total;
         c.s.after = 'MOVE_AFTER_DEBT';
@@ -559,6 +564,14 @@ function applyChaosAtRoundStart(c: Ctx): void {
       if (player.inJail) leaveJail(c, player, 'CHAOS');
     } else if (picked.def.id === 'raid') {
       sendToJail(c, player);
+    } else if (picked.def.id === 'jugaad-fix') {
+      // Free unmortgage: clears the mortgaged flag only; ownership untouched.
+      if (result.tileId !== undefined && c.s.props[result.tileId]?.ownerId === player.id) {
+        c.s.props[result.tileId].mortgaged = false;
+      }
+    } else if (picked.def.id === 'wrong-platform') {
+      // Pure position swap: no landing resolution, no GO salary, jail flags intact.
+      if (result.toPosition !== undefined) player.position = result.toPosition;
     } else if (result.amount > 0) {
       transfer(c, 'BANK', player.id, result.amount, 'CHAOS');
     } else if (result.amount < 0) {

@@ -41,6 +41,48 @@ describe('TokenTracker basics', () => {
     expect(tracker.getCurrentTile('p1')).toBe(2);
     expect(tracker.getRenderState('p1')?.kind).toBe('idle');
   });
+
+  it('arcs both tokens to their swapped tiles on Wrong Platform and converges', () => {
+    const tracker = new TokenTracker([
+      { id: 'p1', position: 5 },
+      { id: 'p2', position: 20 },
+    ]);
+    const swap: GameEvent = {
+      type: 'CHAOS_INSTANT',
+      eventId: 'wrong-platform',
+      results: [
+        { playerId: 'p1', amount: 0, toPosition: 20 },
+        { playerId: 'p2', amount: 0, toPosition: 5 },
+      ],
+    };
+    tracker.applyEvents([swap]);
+    expect(tracker.getRenderState('p1')).toMatchObject({ kind: 'arc', fromTile: 5, toTile: 20 });
+    expect(tracker.getRenderState('p2')).toMatchObject({ kind: 'arc', fromTile: 20, toTile: 5 });
+
+    // State sync while busy must not strand the tokens; they drain to the swapped tiles.
+    tracker.syncToState([
+      { id: 'p1', position: 20 },
+      { id: 'p2', position: 5 },
+    ]);
+    expect(tracker.advance(5000)).toBe(false);
+    expect(tracker.getCurrentTile('p1')).toBe(20);
+    expect(tracker.getCurrentTile('p2')).toBe(5);
+    expect(tracker.getRenderState('p1')?.kind).toBe('idle');
+  });
+
+  it('snaps swapped tokens immediately when syncToState finds them idle (no event batch)', () => {
+    const tracker = new TokenTracker([
+      { id: 'p1', position: 5 },
+      { id: 'p2', position: 20 },
+    ]);
+    tracker.syncToState([
+      { id: 'p1', position: 20 },
+      { id: 'p2', position: 5 },
+    ]);
+    expect(tracker.getCurrentTile('p1')).toBe(20);
+    expect(tracker.getCurrentTile('p2')).toBe(5);
+    expect(tracker.hasActiveAnimations()).toBe(false);
+  });
 });
 
 describe('TokenTracker queueing', () => {

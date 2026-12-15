@@ -96,6 +96,38 @@ describe('deed cards under chaos', () => {
     expect(renderToStaticMarkup(<DeedPreview tileId={UTILITY_TILE_IDS[0]} state={cut} />)).toContain('0× dice');
   });
 
+  it('shows chaos-adjusted rents for the wave 2 timed events, matching engine rent', () => {
+    const tourist = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    const lightBlue = COLOR_GROUPS.LIGHT_BLUE.tileIds[0];
+    own(tourist, lightBlue, pid(tourist, 0));
+    setActive(tourist, 'tourist-boom');
+    const touristHtml = renderToStaticMarkup(<BuyDeedCard tileId={lightBlue} state={tourist} viewerId={pid(tourist, 0)} />);
+    expect(touristHtml).toContain(formatMoney(calcRent(tourist, lightBlue, 0)));
+    expect(touristHtml).toContain('Tourist Boom');
+
+    const dhamaka = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    own(dhamaka, 1, pid(dhamaka, 0));
+    setActive(dhamaka, 'double-dhamaka', null, 1);
+    const dhamakaHtml = renderToStaticMarkup(<TipBody tile={getTile(1)} state={dhamaka} />);
+    expect(dhamakaHtml).toContain(formatMoney(calcRent(dhamaka, 1, 0)));
+    expect(dhamakaHtml).toContain('Double Dhamaka');
+
+    const freeze = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    own(freeze, 1, pid(freeze, 0));
+    setActive(freeze, 'rent-freeze', null, 1);
+    expect(calcRent(freeze, 1, 0)).toBe(0);
+    const freezeHtml = renderToStaticMarkup(<DeedPreview tileId={1} state={freeze} />);
+    expect(freezeHtml).toContain('Rent Freeze');
+
+    const premiere = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    const yellow = COLOR_GROUPS.YELLOW.tileIds[0];
+    own(premiere, yellow, pid(premiere, 0));
+    setActive(premiere, 'bollywood-premiere');
+    expect(renderToStaticMarkup(<TipBody tile={getTile(yellow)} state={premiere} />)).toContain(
+      formatMoney(calcRent(premiere, yellow, 0)),
+    );
+  });
+
   it('shows chaos-adjusted rents in tile hover tips', () => {
     const monsoon = makeGame(2, { houseRules: { chaosLevel: 'off' } });
     own(monsoon, 39, pid(monsoon, 0));
@@ -180,6 +212,60 @@ describe('chaos feed entries', () => {
     );
     expect(moved?.text).toContain(`+${formatMoney(goSalaryFor(s))}`);
     expect(goSalaryFor(s)).toBeGreaterThan(200);
+  });
+
+  it('reports the halved GO salary under Salary Strike moves', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    setActive(s, 'salary-strike');
+    expect(goSalaryFor(s)).toBe(100);
+    const moved = describeEvent({ type: 'MOVED', playerId: pid(s, 0), from: 38, to: 1, passedGo: true }, s, 0);
+    expect(moved?.text).toContain(`+${formatMoney(100)}`);
+  });
+
+  it('describes wave 2 instant events: kitty pot, jugaad free unmortgage, platform swap', () => {
+    const s = makeGame(3, { houseRules: { chaosLevel: 'off' } });
+    const kitty = describeEvent(
+      {
+        type: 'CHAOS_INSTANT',
+        eventId: 'kitty-party',
+        results: [
+          { playerId: pid(s, 0), amount: -20 },
+          { playerId: pid(s, 1), amount: -20 },
+          { playerId: pid(s, 2), amount: -20 },
+          { playerId: pid(s, 1), amount: 60 },
+        ],
+      },
+      s,
+      0,
+    );
+    expect(kitty?.text).toContain('takes the');
+    expect(kitty?.text).toContain(formatMoney(60));
+
+    const jugaad = describeEvent(
+      { type: 'CHAOS_INSTANT', eventId: 'jugaad-fix', results: [{ playerId: pid(s, 0), amount: 0, tileId: 1 }] },
+      s,
+      1,
+    );
+    expect(jugaad?.text).toContain(getTile(1).name);
+    expect(jugaad?.text).toContain('unmortgaged, free');
+
+    s.players[0].position = 20;
+    s.players[1].position = 5;
+    const swap = describeEvent(
+      {
+        type: 'CHAOS_INSTANT',
+        eventId: 'wrong-platform',
+        results: [
+          { playerId: pid(s, 0), amount: 0, toPosition: 20 },
+          { playerId: pid(s, 1), amount: 0, toPosition: 5 },
+        ],
+      },
+      s,
+      2,
+    );
+    expect(swap?.text).toContain('swapped places');
+    expect(swap?.text).toContain(getTile(20).name);
+    expect(swap?.text).toContain(getTile(5).name);
   });
 
   it('describes a chaos jail release', () => {

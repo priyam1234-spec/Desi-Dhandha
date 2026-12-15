@@ -138,6 +138,11 @@ export class TokenTracker {
         this.enqueueArc(event.playerId, JAIL_TILE);
       } else if (event.type === 'MOVED') {
         this.enqueueMoved(event.playerId, event.from, event.to, cardActionByPlayer);
+      } else if (event.type === 'CHAOS_INSTANT' && event.eventId === 'wrong-platform') {
+        // Position swap only: arc each token to its swapped tile (converges via syncToState).
+        for (const result of event.results) {
+          if (result.toPosition !== undefined) this.enqueueArc(result.playerId, result.toPosition);
+        }
       }
     }
   }

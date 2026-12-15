@@ -1,12 +1,12 @@
 import {
   COLOR_GROUPS,
-  JAIL_BAIL,
   RAILWAY_RENT,
   UTILITY_MULTIPLIERS,
   formatMoney,
   getTile,
 } from '../../data/boardData.ts';
 import type { ColorGroup, OwnableTile, PropertyTile } from '../../data/boardData.ts';
+import { jailBailFor } from '../chaos.ts';
 import { getLegalActions } from '../legal.ts';
 import { createBotTradeMemory, evaluateBotTradeResponse, findNextBotTradeProposal } from './tradeBot.ts';
 import type { BotTradeMemory } from './tradeBot.ts';
@@ -170,7 +170,7 @@ export function chooseBotAction(
     if (!isCur) return null;
     if (player.inJail) {
       if (player.jailCards.length > 0) return of('USE_JAIL_CARD')[0] ?? null;
-      if (level !== 'CASUAL' && player.cash >= JAIL_BAIL + 100) return of('PAY_BAIL')[0] ?? null;
+      if (level !== 'CASUAL' && player.cash >= jailBailFor(s) + 100) return of('PAY_BAIL')[0] ?? null;
     }
     const manage = level === 'SHARK' ? chooseManageAction(s, playerId, level) : null;
     if (manage) return manage;

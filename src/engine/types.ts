@@ -327,7 +327,19 @@ export type ChaosEventId =
   | 'real-estate-boom'
   | 'pickpocket'
   | 'jailbreak'
-  | 'raid';
+  | 'raid'
+  | 'tourist-boom'
+  | 'bollywood-premiere'
+  | 'double-dhamaka'
+  | 'rent-freeze'
+  | 'salary-strike'
+  | 'amnesty-week'
+  | 'cricket-win-bonus'
+  | 'shopping-spree'
+  | 'kitty-party'
+  | 'jugaad-fix'
+  | 'building-inspection'
+  | 'wrong-platform';
 
 export interface ActiveChaosEvent {
   eventId: ChaosEventId;
@@ -347,8 +359,12 @@ export interface ChaosState {
 
 export interface ChaosInstantResult {
   playerId: PlayerId;
-  /** Signed cash delta applied; 0 for position events (jailbreak/raid). */
+  /** Signed cash delta applied; 0 for position events (jailbreak/raid/wrong-platform). */
   amount: number;
+  /** Jugaad Fix only: the mortgaged tile freed for this player. */
+  tileId?: number;
+  /** Wrong Platform only: the board position this player swaps to. */
+  toPosition?: number;
 }
 
 export type Phase =
