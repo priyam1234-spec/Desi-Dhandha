@@ -260,6 +260,7 @@ export function GameScreen({
   spectatorCount = 0,
   banner,
   turnTimer = null,
+  auctionTimer = null,
   botCover = false,
   onReclaimSeat,
   onRematch,
@@ -299,6 +300,8 @@ export function GameScreen({
   banner?: ReactNode;
   /** AFK turn-timer view from the latest online snapshot (online only). */
   turnTimer?: TurnTimerView | null;
+  /** Server-sent auction deadline view (online only); falls back to a local estimate in local games. */
+  auctionTimer?: TurnTimerView | null;
   /** True while the server has a bot covering this viewer's seat (AFK conversion or disconnect). */
   botCover?: boolean;
   /** Reclaim the seat from bot cover (online only). */
@@ -795,6 +798,7 @@ export function GameScreen({
                   thinking={thinking}
                   locked={locked}
                   turnTimer={turnTimer}
+                  auctionTimer={auctionTimer}
                   auctionDeedInPanel={showAuctionDeedInPanel}
                   auctionDeedExpandedDefault={viewportWidth >= 1024}
                 />
@@ -824,6 +828,7 @@ export function GameScreen({
                     thinking={thinking}
                     locked={locked}
                     turnTimer={turnTimer}
+                  auctionTimer={auctionTimer}
                     auctionDeedInPanel={showAuctionDeedInPanel}
                     auctionDeedExpandedDefault={viewportWidth >= 1440}
                   />
@@ -1177,7 +1182,7 @@ export function GameScreen({
           <div className="animate-modal-in panel flex h-[min(88dvh,42rem)] w-full max-w-sm flex-col overflow-hidden">
             <div className="flex min-h-0 flex-1 flex-col">
               {decisionKind === 'auction' && state.auction && (
-                <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} showDeed={use3D && queueIdle3D} />
+                <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} showDeed={use3D && queueIdle3D} auctionTimer={auctionTimer} />
               )}
               {decisionKind === 'debt' && (
                 <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} embedded turnTimer={turnTimer} />

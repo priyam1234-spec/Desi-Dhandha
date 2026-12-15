@@ -47,6 +47,19 @@ describe('auctions', () => {
     expect(res.error).toMatch(/more than your cash/);
   });
 
+  it('accepts bids above the minimum (quick-bid amounts) up to cash', () => {
+    const s = auctionState(1, 10, P(0)); // minimum next bid is 20
+    const jumped = act(s, { type: 'BID', playerId: P(1), amount: 110 }); // high bid + 100
+    expect(jumped.state.auction?.highBid).toBe(110);
+    expect(jumped.state.auction?.highBidderId).toBe(P(1));
+    expect(jumped.events.some((e) => e.type === 'AUCTION_BID' && e.amount === 110)).toBe(true);
+
+    const poor = auctionState(1, 10, P(0));
+    setCash(poor, P(1), 100);
+    const res = reduce(poor, { type: 'BID', playerId: P(1), amount: 110 }, createRng(1));
+    expect(res.error).toMatch(/more than your cash/);
+  });
+
   it('leaves the tile with the Bank when nobody bids', () => {
     let s = auctionState();
     s = act(s, { type: 'AUCTION_PASS', playerId: P(0) }).state;

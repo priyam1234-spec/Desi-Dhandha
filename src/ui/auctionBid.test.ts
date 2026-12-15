@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bidDisabledReason, bidPlusAmount, minimumNextBid, syncBidAmount } from './auctionBid.ts';
+import { AUCTION_TIMER_URGENT_MS, bidDisabledReason, bidPlusAmount, minimumNextBid, quickBidOptions, syncBidAmount } from './auctionBid.ts';
 
 describe('minimumNextBid', () => {
   it('is the start bid before any bid', () => {
@@ -22,6 +22,28 @@ describe('bidPlusAmount', () => {
   it('caps at the player cash', () => {
     expect(bidPlusAmount(830, 840)).toBe(840);
     expect(bidPlusAmount(900, 840)).toBe(840);
+  });
+});
+
+describe('quickBidOptions', () => {
+  it('offers +10/+50/+100 above the current high bid', () => {
+    expect(quickBidOptions(50, 840).map((o) => o.amount)).toEqual([60, 100, 150]);
+    expect(quickBidOptions(50, 840).map((o) => o.increment)).toEqual([10, 50, 100]);
+  });
+
+  it('with no bids yet the amounts are the increments themselves (start-bid sane)', () => {
+    expect(quickBidOptions(0, 840).map((o) => o.amount)).toEqual([10, 50, 100]);
+    expect(quickBidOptions(0, 840)[0].amount).toBe(minimumNextBid(null));
+  });
+
+  it('marks options above the bidder cash unaffordable', () => {
+    const options = quickBidOptions(50, 120);
+    expect(options.map((o) => o.affordable)).toEqual([true, true, false]);
+    expect(quickBidOptions(50, 59).every((o) => !o.affordable)).toBe(true);
+  });
+
+  it('the urgent window is the last 5 seconds', () => {
+    expect(AUCTION_TIMER_URGENT_MS).toBe(5_000);
   });
 });
 

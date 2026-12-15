@@ -10,6 +10,7 @@ import { describeEvent } from './eventText.ts';
 import { PlayerPanel } from './PlayerPanel.tsx';
 import { TradeBuilder } from './TradeBuilder.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
+import type { TurnTimerView } from './turnTimer.ts';
 
 function twoPlayerState() {
   const players = [
@@ -56,6 +57,64 @@ describe('auction End now gating', () => {
       <AuctionPanel state={state} viewerId="spectator-1" allowAll dispatch={noop} />,
     );
     expect(html).not.toContain('End now');
+  });
+});
+
+describe('auction quick bids and deadline timer', () => {
+  function auctionPanel(over: { cash?: number; view?: TurnTimerView } = {}) {
+    const state = twoPlayerState();
+    state.houseRules.auctionTimerSec = 60;
+    state.phase = { kind: 'AUCTION' };
+    state.auction = { tileId: 39, highBid: 50, highBidderId: 'guest', passed: [] };
+    if (over.cash !== undefined) state.players[0].cash = over.cash;
+    return renderToStaticMarkup(
+      <AuctionPanel state={state} viewerId="you" allowAll={false} dispatch={noop} auctionTimer={over.view ?? null} />,
+    );
+  }
+
+  it('renders +10/+50/+100 quick bids (44px targets) above the high bid', () => {
+    const html = auctionPanel();
+    expect(html).toContain('>+10</button>');
+    expect(html).toContain('>+50</button>');
+    expect(html).toContain('>+100</button>');
+    expect(html).toContain('aria-label="Bid ₹60"');
+    expect(html).toContain('aria-label="Bid ₹100"');
+    expect(html).toContain('aria-label="Bid ₹150"');
+    expect(html).toContain('min-h-11');
+  });
+
+  it('disables unaffordable quick bids with the needed amount in the title', () => {
+    const html = auctionPanel({ cash: 70 });
+    expect(html).toContain('title="₹150 — you have ₹70"');
+    expect(html).toContain('disabled=""');
+  });
+
+  it('shows urgent icon + text in the last 5s of the server deadline', () => {
+    const now = Date.now();
+    const view: TurnTimerView = {
+      deadline: { playerId: 'guest', phase: 'AUCTION', atMs: now + 3_000 },
+      serverNow: now,
+      receivedAt: now,
+      paused: false,
+    };
+    const html = auctionPanel({ view });
+    expect(html).toContain('⏰');
+    expect(html).toContain('Hurry — 3s');
+    expect(html).toContain('Auction ends in 3 seconds');
+  });
+
+  it('shows the plain countdown icon well before the deadline (a new bid resets via a new deadline)', () => {
+    const now = Date.now();
+    const view: TurnTimerView = {
+      deadline: { playerId: 'guest', phase: 'AUCTION', atMs: now + 30_000 },
+      serverNow: now,
+      receivedAt: now,
+      paused: false,
+    };
+    const html = auctionPanel({ view });
+    expect(html).toContain('⏳');
+    expect(html).toContain('>30s<');
+    expect(html).not.toContain('Hurry');
   });
 });
 

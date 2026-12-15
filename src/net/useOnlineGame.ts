@@ -100,6 +100,7 @@ export function useOnlineGame() {
   const [chatRateLimited, setChatRateLimited] = useState(false);
   const [eventBatch, setEventBatch] = useState<{ events: GameEvent[]; batchId: number }>({ events: [], batchId: 0 });
   const [turnTimerView, setTurnTimerView] = useState<TurnTimerView | null>(null);
+  const [auctionTimerView, setAuctionTimerView] = useState<TurnTimerView | null>(null);
   const eventBatchIdRef = useRef(0);
   const versionRef = useRef(-1);
   const feedIdRef = useRef(0);
@@ -336,6 +337,16 @@ export function useOnlineGame() {
               serverNow: snap.serverNow ?? 0,
               receivedAt: Date.now(),
               paused: snap.turnTimerPaused ?? false,
+            }
+          : null,
+      );
+      setAuctionTimerView(
+        snap.auctionDeadline
+          ? {
+              deadline: snap.auctionDeadline,
+              serverNow: snap.serverNow ?? 0,
+              receivedAt: Date.now(),
+              paused: false,
             }
           : null,
       );
@@ -740,6 +751,7 @@ export function useOnlineGame() {
     spectate,
     cancelRestore,
     turnTimerView,
+    auctionTimerView,
     reclaimSeat,
     savedSession,
     reconnecting,

@@ -48,6 +48,8 @@ export const AUCTION_START_BID = 10;
 export const AUCTION_MIN_INCREMENT = 10;
 /** Step added by the "+N" quick-bid button in the auction panel (UI convenience only). */
 export const AUCTION_BID_STEP = 50;
+/** Quick-bid increments above the current high bid (UI convenience only; the engine still validates every bid). */
+export const AUCTION_QUICK_BID_INCREMENTS = [10, 50, 100] as const;
 
 /** Minimum valid next bid: the start bid with no bids yet, else high bid + increment. */
 export function minimumNextBid(highBid: number, highBidderId: string | null): number {

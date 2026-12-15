@@ -62,6 +62,8 @@ export interface RoomSnapshot {
   tradeDeadline?: TurnDeadline | null;
   /** True while the trade expiry timer is frozen (recipient disconnected/grace, room paused). */
   tradeTimerPaused?: boolean;
+  /** Server-computed auction deadline (null = no auction timer running). Pair with `serverNow` for skew correction. */
+  auctionDeadline?: TurnDeadline | null;
   /** Server clock at snapshot build time, for skew-corrected countdowns. */
   serverNow: number;
   /** Player the turn timer auto-played the action behind this version for (null = manual/bot). */

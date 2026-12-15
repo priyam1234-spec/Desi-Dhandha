@@ -142,6 +142,8 @@ interface Room {
   botOfferSeenId: number | null;
   botOfferSeenAt: number;
   auctionTimer: NodeJS.Timeout | null;
+  /** Server-clock epoch ms when the current auction ends (sent to clients for the countdown). */
+  auctionDeadlineAt: number | null;
   /** AFK turn-timer state for the current pending decision (null decision = not timing). */
   turnTimer: TurnTimerTracker;
   /** Fixed 60s open-trade-offer expiry (independent of the turn-timer setting). */
@@ -286,6 +288,14 @@ function snapshot(room: Room): RoomSnapshot {
     turnTimerPaused: room.turnTimer.isPaused(),
     tradeDeadline: room.tradeTimer.current(),
     tradeTimerPaused: room.tradeTimer.isPaused(),
+    auctionDeadline:
+      room.auctionDeadlineAt !== null && room.state?.phase.kind === 'AUCTION'
+        ? {
+            playerId: room.state.auction?.highBidderId ?? room.state.players[room.state.currentIdx]?.id ?? '',
+            phase: 'AUCTION',
+            atMs: room.auctionDeadlineAt,
+          }
+        : null,
     serverNow: Date.now(),
     lastAutoPlayerId: room.lastAutoPlayerId,
   };
@@ -367,6 +377,7 @@ function pauseRoom(room: Room): void {
     clearTimeout(room.auctionTimer);
     room.auctionTimer = null;
   }
+  room.auctionDeadlineAt = null;
   syncTurnTimer(room);
   console.log(`[idle] paused room ${room.code} after ${Math.round((Date.now() - room.lastHumanSeenAt) / 1000)}s idle`);
 }
@@ -379,9 +390,9 @@ function resumeRoom(room: Room): void {
   room.lastHumanSeenAt = Date.now();
   console.log(`[idle] resumed room ${room.code} after ${idleSecs}s idle`);
   syncTurnTimer(room);
+  scheduleAuctionTimer(room);
   broadcast(room);
   scheduleBots(room);
-  scheduleAuctionTimer(room);
 }
 
 /** Record human presence; waking a paused room is a side effect. */
@@ -555,9 +566,11 @@ function scheduleAuctionTimer(room: Room): void {
     clearTimeout(room.auctionTimer);
     room.auctionTimer = null;
   }
+  room.auctionDeadlineAt = null;
   if (!room.state || room.state.phase.kind !== 'AUCTION' || room.paused || !rooms.has(room.code)) return;
   const secs = room.state.houseRules.auctionTimerSec;
   if (secs <= 0) return;
+  room.auctionDeadlineAt = Date.now() + secs * 1000;
   room.auctionTimer = setTimeout(() => {
     try {
       if (room.paused || !rooms.has(room.code)) return;
@@ -620,6 +633,7 @@ function resetRoomToLobby(room: Room): string | null {
     clearTimeout(room.auctionTimer);
     room.auctionTimer = null;
   }
+  room.auctionDeadlineAt = null;
   room.turnTimer.clear();
   room.tradeTimer.clear();
   room.botTradeMemory = createBotTradeMemory();
@@ -824,6 +838,7 @@ io.on('connection', (socket) => {
       botOfferSeenId: null,
       botOfferSeenAt: 0,
       auctionTimer: null,
+      auctionDeadlineAt: null,
       turnTimer: null as unknown as TurnTimerTracker, // replaced immediately below
       tradeTimer: null as unknown as TurnTimerTracker, // replaced immediately below
       lastAutoPlayerId: null,

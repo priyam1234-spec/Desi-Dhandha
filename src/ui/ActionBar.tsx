@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { AUCTION_BID_STEP, AUCTION_MIN_INCREMENT, formatMoney, getTile } from '../data/boardData.ts';
+import { AUCTION_MIN_INCREMENT, formatMoney, getTile } from '../data/boardData.ts';
 import type { OwnableTile } from '../data/boardData.ts';
 import { jailBailFor } from '../engine/chaos.ts';
 import { getLegalActions } from '../engine/legal.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { BuyDeedCard } from './BuyDeedCard.tsx';
 import { tileColor } from './DeedPreview.tsx';
-import { bidDisabledReason, bidPlusAmount, minimumNextBid, syncBidAmount } from './auctionBid.ts';
+import { AUCTION_TIMER_URGENT_MS, bidDisabledReason, minimumNextBid, quickBidOptions, syncBidAmount } from './auctionBid.ts';
 import { MyProperties } from './MyProperties.tsx';
+import { useReducedMotion } from './motion.ts';
+import { displayRemainingMs } from './turnTimer.ts';
+import { playSound } from '../utils/soundEffects.ts';
 import { TurnTimerCountdown } from './TurnTimerCountdown.tsx';
 import type { TurnTimerView } from './turnTimer.ts';
 
@@ -43,6 +46,67 @@ function AuctionTimer({ totalSec, resetKey }: { totalSec: number; resetKey: stri
   );
 }
 
+/**
+ * Visible auction countdown driven by the SERVER-sent deadline (skew-corrected
+ * via turnTimer.ts), so it resets exactly when a new bid lands. The last 5s are
+ * urgent: ⏰ icon + bold red text (never colour alone); no pulse under reduced
+ * motion. `tickSound` instances (the viewer who may bid) play one tick at the
+ * 5s mark; playSound honours the persisted mute.
+ */
+function AuctionDeadlineTimer({
+  view,
+  totalSec,
+  tickSound = false,
+}: {
+  view: TurnTimerView;
+  totalSec: number;
+  tickSound?: boolean;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const reducedMotion = useReducedMotion();
+  const prevRemainingRef = useRef<number | null>(null);
+  const atMs = view.deadline.atMs;
+  const receivedAt = view.receivedAt;
+
+  useEffect(() => {
+    setNow(Date.now());
+    const t = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(t);
+  }, [atMs, receivedAt]);
+
+  const remaining = displayRemainingMs(view, now);
+
+  useEffect(() => {
+    if (!tickSound) return;
+    const prev = prevRemainingRef.current;
+    if (prev !== null && prev > AUCTION_TIMER_URGENT_MS && remaining <= AUCTION_TIMER_URGENT_MS && remaining > 0) {
+      playSound('tick');
+    }
+    prevRemainingRef.current = remaining;
+  }, [tickSound, remaining]);
+
+  const secs = Math.max(0, Math.ceil(remaining / 1000));
+  const totalMs = totalSec * 1000;
+  const pct = totalMs > 0 ? Math.max(0, Math.min(100, (remaining / totalMs) * 100)) : 0;
+  const urgent = remaining <= AUCTION_TIMER_URGENT_MS && remaining > 0;
+
+  return (
+    <div
+      role="timer"
+      aria-label={`Auction ends in ${secs} seconds${urgent ? ' — hurry' : ''}`}
+      className={`mt-1 flex items-center gap-2 ${urgent ? 'font-bold text-red-300' : 'text-white/60'}`}
+    >
+      <span aria-hidden="true" className={`shrink-0 text-xs ${urgent && !reducedMotion ? 'animate-pulse' : ''}`}>
+        {urgent ? '⏰' : '⏳'}
+      </span>
+      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/10">
+        <div className={`h-full ${urgent ? 'bg-red-400' : 'bg-gold'}`} style={{ width: `${pct}%` }} />
+      </div>
+      <span className="shrink-0 text-[10px] tabular-nums">{urgent ? `Hurry — ${secs}s` : `${secs}s`}</span>
+    </div>
+  );
+}
+
 export function AuctionPanel({
   state,
   viewerId,
@@ -51,6 +115,7 @@ export function AuctionPanel({
   locked = false,
   showDeed = false,
   deedExpandedDefault = false,
+  auctionTimer = null,
 }: {
   state: GameState;
   viewerId: PlayerId;
@@ -61,6 +126,8 @@ export function AuctionPanel({
   showDeed?: boolean;
   /** Expand the deed block by default (wide >=1440px viewports); user toggle wins. */
   deedExpandedDefault?: boolean;
+  /** Server-sent auction deadline (online only); null falls back to the local estimate. */
+  auctionTimer?: TurnTimerView | null;
 }) {
   const au = state.auction!;
   const min = minimumNextBid(au);
@@ -132,12 +199,19 @@ export function AuctionPanel({
           by {au.highBidderId ? state.players.find((p) => p.id === au.highBidderId)?.name : '—'}
         </div>
         <div className="text-white/60">Minimum next bid {formatMoney(min)}</div>
-        {!allowAll && (
-          <AuctionTimer
-            totalSec={state.houseRules.auctionTimerSec}
-            resetKey={`${au.tileId}:${au.highBid}:${au.highBidderId ?? ''}:${au.passed.join(',')}`}
-          />
-        )}
+        {!allowAll &&
+          (auctionTimer ? (
+            <AuctionDeadlineTimer
+              view={auctionTimer}
+              totalSec={state.houseRules.auctionTimerSec}
+              tickSound={actor?.id === viewerId}
+            />
+          ) : (
+            <AuctionTimer
+              totalSec={state.houseRules.auctionTimerSec}
+              resetKey={`${au.tileId}:${au.highBid}:${au.highBidderId ?? ''}:${au.passed.join(',')}`}
+            />
+          ))}
       </div>
 
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-1.5">
@@ -247,13 +321,26 @@ export function AuctionPanel({
             >
               Min
             </button>
-            <button
-              type="button"
-              className="btn-ghost min-h-11 !px-2"
-              onClick={() => setAmount(bidPlusAmount(amount, actor.cash))}
-            >
-              +{AUCTION_BID_STEP}
-            </button>
+            {quickBidOptions(au.highBid, actor.cash).map((option) => {
+              const unaffordable = !option.affordable;
+              return (
+                <button
+                  key={option.increment}
+                  type="button"
+                  className="btn-ghost min-h-11 !px-2"
+                  disabled={locked || unaffordable || actorReason !== null}
+                  aria-label={`Bid ${formatMoney(option.amount)}`}
+                  title={
+                    unaffordable
+                      ? `${formatMoney(option.amount)} — you have ${formatMoney(actor.cash)}`
+                      : `Bid ${formatMoney(option.amount)}`
+                  }
+                  onClick={() => setAmount(option.amount)}
+                >
+                  +{option.increment}
+                </button>
+              );
+            })}
             <button
               type="button"
               className="btn-primary min-h-11 !px-3"
@@ -356,6 +443,7 @@ export function ActionBar({
   dispatch,
   locked = false,
   turnTimer = null,
+  auctionTimer = null,
   auctionDeedInPanel = false,
   auctionDeedExpandedDefault = false,
 }: {
@@ -367,6 +455,8 @@ export function ActionBar({
   locked?: boolean;
   /** AFK turn-timer view (online only); countdown shows for whoever must act. */
   turnTimer?: TurnTimerView | null;
+  /** Server-sent auction deadline (online only), passed through to the auction panel. */
+  auctionTimer?: TurnTimerView | null;
   /** 3D centre panel: show the collapsible auction deed above the bid row. */
   auctionDeedInPanel?: boolean;
   /** Expand the auction deed by default on wide (>=1440px) viewports. */
@@ -397,7 +487,7 @@ export function ActionBar({
   if (ph.kind === 'GAME_OVER') return <div className={row} />;
 
   if (ph.kind === 'AUCTION') {
-    return <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} locked={locked} showDeed={auctionDeedInPanel} deedExpandedDefault={auctionDeedExpandedDefault} />;
+    return <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} locked={locked} showDeed={auctionDeedInPanel} deedExpandedDefault={auctionDeedExpandedDefault} auctionTimer={auctionTimer} />;
   }
 
   if (ph.kind === 'DEBT') {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AUCTION_BID_STEP,
   AUCTION_MIN_INCREMENT,
+  AUCTION_QUICK_BID_INCREMENTS,
   AUCTION_START_BID,
   BOARD_TILES,
   COLOR_GROUPS,
@@ -73,6 +74,7 @@ describe('boardData', () => {
     expect(AUCTION_MIN_INCREMENT).toBeGreaterThanOrEqual(1);
     // The "+N" quick-bid must always reach at least the minimum increment.
     expect(AUCTION_BID_STEP).toBeGreaterThanOrEqual(AUCTION_MIN_INCREMENT);
+    expect([...AUCTION_QUICK_BID_INCREMENTS]).toEqual([10, 50, 100]);
     expect(minimumNextBid(0, null)).toBe(AUCTION_START_BID);
     expect(minimumNextBid(50, 'p1')).toBe(50 + AUCTION_MIN_INCREMENT);
   });
