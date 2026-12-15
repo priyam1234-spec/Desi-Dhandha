@@ -7,6 +7,17 @@ import { sideFor, tileIndexToPosition } from './layout.ts';
  * slot geometry (never over the text zone or token lane) and the
  * add/upgrade/downgrade/remove event diff are unit-testable without WebGL.
  * Board3D feeds the placements into two InstancedMeshes (houses, hotels).
+ *
+ * Placement (settled state): houses/hotels stand centred on the tile's
+ * colour BAND (18% of the across size at the inner edge); the mortgage lock
+ * badge sits in the reserved strip beside the band. The band is far enough
+ * from the name/price text zone that even the buildings' projected height
+ * at the fixed 65° camera elevation (which shifts the visible top toward
+ * the far side — into the price row on top-row tiles) stays clear of the
+ * text on every side. The previous layout stood buildings in the strip
+ * beside the band; on the top row their roofs projected onto the price
+ * glyphs. Footprint/height constants below mirror the Board3D geometries
+ * so tests can assert the settled clearance in pure code.
  */
 
 export interface BuildingPlacement {
@@ -29,12 +40,23 @@ export interface LockBadgePlacement {
 
 /** Colour band fraction of the across size (mirrors the texture/lane math). */
 const BAND_FRACTION = 0.18;
-/** Building strip fraction beside the band (mirrors tileTextZoneRectWithStrips). */
+/** Reserved lock-badge strip fraction beside the band (mirrors tileTextZoneRectWithStrips). */
 const STRIP_FRACTION = 0.16;
 /** Centre-to-centre spacing of houses along the tile edge (board units). */
 export const HOUSE_SPACING = 0.24;
 /** Lock badge centre distance from the tile trailing edge along the band. */
 export const LOCK_BADGE_INSET = 0.15;
+
+/**
+ * Settled footprint half-extents (board units) of the Board3D meshes,
+ * along/across the tile edge, plus total mesh height. House: box
+ * 0.19×0.12 (along×across) under a pitched roof 0.21 wide × 0.144 deep,
+ * apex at y=0.195. Hotel: plates 0.52×0.155, top at y≈0.261. Lock badge:
+ * disc radius 0.075.
+ */
+export const HOUSE_FOOTPRINT = { alongHalf: 0.105, acrossHalf: 0.072, height: 0.195 } as const;
+export const HOTEL_FOOTPRINT = { alongHalf: 0.26, acrossHalf: 0.0775, height: 0.261 } as const;
+export const LOCK_FOOTPRINT_RADIUS = 0.075;
 
 export const HOUSE_DROP_MS = 350;
 export const HOUSE_SHRINK_MS = 200;
@@ -78,17 +100,17 @@ function offsetToWorld(tileId: number, along: number, across: number): { x: numb
     : { x: pos.x + across, z: pos.z + along };
 }
 
-/** Across-offset of the building-strip centre (between band and text zone). */
-export function buildingStripAcross(tileId: number): number {
+/** Across-offset of the colour-band centre (where buildings stand). */
+export function buildingBandAcross(tileId: number): number {
+  const g = sideGeometry(tileId);
+  return g.innerSign * (g.acrossSize / 2 - (BAND_FRACTION / 2) * g.acrossSize);
+}
+
+/** Across-offset of the reserved lock strip centre beside the band (where lock badges sit). */
+export function lockStripAcross(tileId: number): number {
   const g = sideGeometry(tileId);
   const fromInnerEdge = BAND_FRACTION + STRIP_FRACTION / 2;
   return g.innerSign * (g.acrossSize / 2 - fromInnerEdge * g.acrossSize);
-}
-
-/** Across-offset of the colour-band centre (where lock badges sit). */
-export function colourBandAcross(tileId: number): number {
-  const g = sideGeometry(tileId);
-  return g.innerSign * (g.acrossSize / 2 - (BAND_FRACTION / 2) * g.acrossSize);
 }
 
 /** Slot offsets along the tile edge for `count` houses (1..4), centred. */
@@ -105,10 +127,12 @@ export interface BuildingPlacements {
 
 /**
  * Settled 3D placements for every built/mortgaged tile: up to 4 houses in a
- * row on the building strip beside the colour band, or one centred hotel.
- * Slots stay inside the tile and inside the strip the text zone already
- * excludes (tileTextZoneRectWithStrips), so they can never cover the name,
- * price, lock badge (in the band) or the token lane (outer strip).
+ * row centred on the colour band, or one centred hotel on the band; lock
+ * badges in the reserved strip beside the band. The text zone already
+ * excludes band + strip (tileTextZoneRectWithStrips), so every footprint —
+ * including the top projected at the fixed camera elevation — stays clear
+ * of the name, price, lock badge, token lane and neighbouring buildings
+ * on all four sides (asserted in buildings.test.ts).
  */
 export function buildingPlacements(props: GameState['props']): BuildingPlacements {
   const houses: BuildingPlacement[] = [];
@@ -118,22 +142,22 @@ export function buildingPlacements(props: GameState['props']): BuildingPlacement
     const ps = props[tile.id];
     if (!ps) continue;
     const g = sideGeometry(tile.id);
-    const stripAcross = buildingStripAcross(tile.id);
+    const bandAcross = buildingBandAcross(tile.id);
     const buildings = Math.max(0, Math.min(5, ps.buildings));
     if (tile.type === 'PROPERTY') {
       if (buildings === 5) {
-        const w = offsetToWorld(tile.id, 0, stripAcross);
+        const w = offsetToWorld(tile.id, 0, bandAcross);
         hotels.push({ tileId: tile.id, index: 0, x: w.x, z: w.z, rotationY: g.rotationY });
       } else {
         houseSlotOffsets(buildings).forEach((along, index) => {
-          const w = offsetToWorld(tile.id, along, stripAcross);
+          const w = offsetToWorld(tile.id, along, bandAcross);
           houses.push({ tileId: tile.id, index, x: w.x, z: w.z, rotationY: g.rotationY });
         });
       }
     }
     if (ps.mortgaged && isOwnable(tile)) {
       const along = -g.edgeLen / 2 + LOCK_BADGE_INSET;
-      const w = offsetToWorld(tile.id, along, colourBandAcross(tile.id));
+      const w = offsetToWorld(tile.id, along, lockStripAcross(tile.id));
       locks.push({ tileId: tile.id, x: w.x, z: w.z, rotationY: g.rotationY });
     }
   }

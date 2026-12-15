@@ -26,7 +26,7 @@ import { TurnTimerCountdown } from './TurnTimerCountdown.tsx';
 import { DEED_DOCK_MIN_VIEWPORT_PX, DEED_WIDE_VIEWPORT_PX, deedPlacement } from './deedDisplay.ts';
 import type { TurnTimerView } from './turnTimer.ts';
 import { isWebGLAvailable } from '../render3d/webgl.ts';
-import { Z_INDEX } from '../render3d/overlapLayout.ts';
+import { Z_INDEX, centrePanelInsets } from '../render3d/overlapLayout.ts';
 
 const Board3D = lazy(() => import('../render3d/Board3D.tsx'));
 
@@ -484,7 +484,9 @@ export function GameScreen({
   );
 
   const isYourTurn = current.id === viewerId;
-  const turnText = isYourTurn ? 'Your turn' : `${current.name}'s turn`;
+  // In hotseat viewerId tracks the acting seat (App.tsx), which may be a bot
+  // seat: never label a bot's turn "Your turn" — show its name with its token.
+  const turnText = isYourTurn && !current.isBot ? 'Your turn' : `${current.name}'s turn`;
   const yourTurn = !spectator && isYourTurn;
   const buyPhase = phase.kind === 'AWAIT_BUY' ? phase : null;
   const smallBoard = boardWidth > 0 && boardWidth < 520;
@@ -610,6 +612,12 @@ export function GameScreen({
     !use3D || boardWidth <= 0
       ? 1
       : Math.min(1, Math.max(0.42, Math.min(boardWidth / 640, (boardWidth * 0.52 - 34) / 285)));
+
+  // 3D centre-panel insets derived from the projected felt trapezoid at the
+  // default camera (see centrePanelInsets): the panel surface stays inside
+  // the felt at any viewport height instead of crossing the tile ring the
+  // way the old fixed 16% margins did at the far edge.
+  const centreInsets = centrePanelInsets(1);
 
   const boardCenter = (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
@@ -906,18 +914,18 @@ export function GameScreen({
                   </Suspense>
                 </Board3DErrorBoundary>
               </div>
-              {/* Centre panel: in 3D the side panels narrow to 300px (main grid
-                  above) and this overlay widens from 23% to 16% margins —
-                  still inside the felt — giving >=420px width at 1366px so
-                  the docked deed and the pinned bid row fit without scroll. */}
+              {/* Centre panel: in 3D the insets come from the projected felt
+                  trapezoid (centrePanelInsets) so the decision panels'
+                  opaque surface never crosses the tile ring at the default
+                  camera; 2D keeps the narrower centred column. */}
               <div
                 className="absolute overflow-hidden"
                 style={{
                   zIndex: Z_INDEX.centrePanel,
-                  left: use3D ? '16%' : '23%',
-                  right: use3D ? '16%' : '23%',
-                  top: '26%',
-                  bottom: '22%',
+                  left: use3D ? `${centreInsets.leftPct}%` : '23%',
+                  right: use3D ? `${centreInsets.rightPct}%` : '23%',
+                  top: use3D ? `${centreInsets.topPct}%` : '26%',
+                  bottom: use3D ? `${centreInsets.bottomPct}%` : '22%',
                 }}
               >
                 {boardCenter}

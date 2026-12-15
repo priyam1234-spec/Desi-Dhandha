@@ -26,7 +26,7 @@ export function TradeOfferPanel({
   const canCancel = allowAll || viewerId === offer.fromId;
 
   return (
-    <div className="panel flex min-h-0 flex-1 flex-col border-gold/40 bg-gold/10 p-3 text-xs">
+    <div className="panel-opaque flex min-h-0 flex-1 flex-col border-gold/40 p-3 text-xs">
       <div className="shrink-0 font-bold text-gold">Open trade offer</div>
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto py-1 text-white/80">
         <div>

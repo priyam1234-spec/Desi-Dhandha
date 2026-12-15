@@ -40,7 +40,7 @@ export function PlayerPanel({
           const owned = OWNABLE_TILE_IDS.filter((id) => state.props[id].ownerId === p.id).length;
           const turnIdx = order.findIndex((x) => x.id === p.id);
           const isTurn = state.players[state.currentIdx].id === p.id;
-          const showYou = p.id === viewerId && p.name.trim().toLowerCase() !== 'you';
+          const showYou = p.id === viewerId && !p.isBot && p.name.trim().toLowerCase() !== 'you';
           const isSelf = p.id === viewerId;
           const rowClass = `rounded-xl border px-2 py-2 text-left ${
             isTurn ? 'pulse-ring border-gold/70 bg-gold/10' : 'border-white/10 bg-black/20'

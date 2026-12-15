@@ -3,6 +3,8 @@ import {
   TOOLBAR_LABEL_MIN_VIEWPORT_PX,
   TOOLBAR_PHONE_MAX_VIEWPORT_PX,
   Z_INDEX,
+  centrePanelInsets,
+  projectBoardPointToScreenFraction,
   rectsIntersect,
   toolbarPlacement,
 } from './overlapLayout.ts';
@@ -74,5 +76,42 @@ describe('rectsIntersect', () => {
     expect(rectsIntersect(a, { x: 100, y: 0, width: 50, height: 50 })).toBe(false);
     expect(rectsIntersect(a, { x: 0, y: 50, width: 100, height: 50 })).toBe(false);
     expect(rectsIntersect(a, { x: 200, y: 200, width: 10, height: 10 })).toBe(false);
+  });
+});
+
+describe('centrePanelInsets (felt-projected, default camera)', () => {
+  it('projects the board centre to the canvas centre and far edge above near edge', () => {
+    expect(projectBoardPointToScreenFraction(0, 0, 1)).toEqual({ x: 0.5, y: 0.5 });
+    const far = projectBoardPointToScreenFraction(0, -4.5, 1);
+    const near = projectBoardPointToScreenFraction(0, 4.5, 1);
+    expect(far.y).toBeLessThan(0.5);
+    expect(near.y).toBeGreaterThan(0.5);
+    // Perspective: the far felt edge is narrower than the near edge.
+    expect(projectBoardPointToScreenFraction(-4.5, -4.5, 1).x).toBeGreaterThan(
+      projectBoardPointToScreenFraction(-4.5, 4.5, 1).x,
+    );
+  });
+
+  it('keeps the panel rect inside the felt trapezoid on every side', () => {
+    const insets = centrePanelInsets(1);
+    // Vertical: top below the felt's far edge, bottom above its near edge.
+    expect(insets.topPct).toBeGreaterThan(insets.feltTopPct);
+    expect(insets.bottomPct).toBeGreaterThan(insets.feltBottomPct);
+    // Horizontal: insets clear the felt's far (narrowest) corners by the safety.
+    expect(insets.leftPct).toBeGreaterThan(insets.feltFarLeftPct);
+    expect(100 - insets.rightPct).toBeLessThan(100 - insets.feltFarLeftPct);
+    // Sane square-canvas values: ~55% wide panel, leaving the ring visible.
+    expect(insets.widthPct).toBeGreaterThan(50);
+    expect(insets.widthPct).toBeLessThan(60);
+    expect(insets.leftPct).toBeCloseTo(insets.rightPct, 1);
+  });
+
+  it('widens the panel when the safety clearance is reduced, and validates inputs', () => {
+    const loose = centrePanelInsets(1, 0);
+    const safe = centrePanelInsets(1, 1.5);
+    expect(loose.widthPct).toBeGreaterThan(safe.widthPct);
+    expect(loose.topPct).toBeCloseTo(loose.feltTopPct, 6);
+    expect(() => centrePanelInsets(0)).toThrow(RangeError);
+    expect(() => centrePanelInsets(1, -1)).toThrow(RangeError);
   });
 });

@@ -11,6 +11,7 @@ describe('polish fixture', () => {
     expect(state.props[11]?.buildings).toBeGreaterThan(0);
     expect(state.props[31]?.buildings).toBe(3);
     expect(state.props[34]?.buildings).toBe(2);
+    expect(state.props[24]).toMatchObject({ ownerId: 'you', mortgaged: false, buildings: 4 });
     expect(state.players.every((p) => !p.isBot)).toBe(true);
   });
 

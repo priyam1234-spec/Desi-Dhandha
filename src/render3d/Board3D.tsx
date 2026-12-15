@@ -142,7 +142,7 @@ function createBoardTexture(
     const strip = tileStripColor(tile);
     const isSideStrip = side === 'left' || side === 'right';
     // Fixed-size band on the INNER edge (toward board centre, matching 2D Tile).
-    // 3D houses/hotels are real meshes on the strip beside it (see Buildings
+    // 3D houses/hotels are real meshes standing on the band (see Buildings
     // in this file) — the texture draws only static content.
     const bandT = isCorner ? 0 : isSideStrip ? localW * 0.18 : localH * 0.18;
     if (strip && !isCorner) {
@@ -180,9 +180,9 @@ function createBoardTexture(
       }
     }
 
-    // Buildings are real 3D meshes standing on the strip beside the band
-    // (Buildings component below); the strip area stays reserved in the text
-    // zone for every property tile so mesh placement never shifts the text.
+    // Buildings are real 3D meshes standing on the colour band (Buildings
+    // below); band + lock strip stay reserved in the text zone for every
+    // property tile so mesh placement never shifts the text.
 
     if (ps.mortgaged) {
       ctx.fillStyle = tokens.texture.mortgagedDim;

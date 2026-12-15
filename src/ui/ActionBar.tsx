@@ -117,7 +117,7 @@ export function AuctionPanel({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col text-xs">
+    <div className="panel-opaque flex min-h-0 flex-1 flex-col p-3 text-xs">
       <div className="shrink-0 px-2 pt-2">
         <div className="h-1 rounded-full" style={{ background: accent }} aria-hidden="true" />
         <div className="mt-1 flex items-baseline justify-between gap-2">
@@ -150,7 +150,7 @@ export function AuctionPanel({
               <span className="truncate">
                 <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: p.color }} />
                 {p.name}
-                {p.id === viewerId ? ' (you)' : ''} · {formatMoney(p.cash)}
+                {p.id === viewerId && !p.isBot ? ' (you)' : ''} · {formatMoney(p.cash)}
                 {allowAll && isActor && !passed && !isHigh ? ' · bidding' : ''}
               </span>
               <span className="shrink-0 text-white/50">{isHigh ? '👑 high' : passed ? 'passed' : ''}</span>
@@ -317,7 +317,7 @@ export function DebtPanel({
   const canDebtAct = allowAll || debtor?.id === viewerId;
   const total = state.debtQueue[0].payments.reduce((n, p) => n + p.amount, 0);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
+    <div className="panel-opaque flex min-h-0 flex-1 flex-col gap-2 p-3 text-xs">
       <TurnTimerCountdown view={turnTimer} playerId={debtor.id} totalSec={state.houseRules.turnTimerSec} />
       <div className="shrink-0 font-bold text-red-300">
         {debtor.name} must raise {formatMoney(total)}
