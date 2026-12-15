@@ -27,9 +27,11 @@ interface BuyDeedCardProps {
   forceVisible?: boolean;
   /** Auction variant: the "cash after buying" line would be misleading. */
   hideCashAfter?: boolean;
+  /** Docked variant: stretch to the full panel width instead of max-w-xs. */
+  wide?: boolean;
 }
 
-export function BuyDeedCard({ tileId, state, viewerId, forceVisible = false, hideCashAfter = false }: BuyDeedCardProps) {
+export function BuyDeedCard({ tileId, state, viewerId, forceVisible = false, hideCashAfter = false, wide = false }: BuyDeedCardProps) {
   const tile = getTile(tileId);
   if (!isOwnable(tile)) return null;
 
@@ -58,7 +60,7 @@ export function BuyDeedCard({ tileId, state, viewerId, forceVisible = false, hid
 
   return (
     <div
-      className="buy-deed-card animate-pop w-full max-w-xs overflow-hidden rounded-xl border text-left"
+      className={`buy-deed-card animate-pop w-full ${wide ? 'max-w-none' : 'max-w-xs'} overflow-hidden rounded-xl border text-left`}
       style={{
         ...(forceVisible ? { display: 'block' as const } : {}),
         fontSize: FS,

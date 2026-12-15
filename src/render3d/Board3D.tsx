@@ -48,6 +48,7 @@ import type { TokenRenderState } from './tokenAnimation.ts';
 import { DiceQueue, initialDiceValues, parseDiceOverride } from './diceAnimation.ts';
 import { Dice3D } from './Dice3D.tsx';
 import { HOVER_DWELL_MS, describeSpecialTile, placeTip, shouldShowHoverTip } from './hoverTip.ts';
+import { Z_INDEX } from './overlapLayout.ts';
 import { OWNER_PLATE_Y_OFFSET, OWNER_TINT_OPACITY, ownerTintChanged, ownerTintPlates, ownerTintSignature } from './ownerTint.ts';
 import { colorName } from '../data/colorNames.ts';
 import { TipBody } from '../ui/Tile.tsx';
@@ -1072,6 +1073,8 @@ export default function Board3D({
   // are written straight to the tooltip DOM node, and React state changes
   // only when the hovered tile changes.
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
   const pickRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<Camera | null>(null);
@@ -1373,6 +1376,10 @@ export default function Board3D({
     const y = clientY - rect.top;
     const tw = tip.offsetWidth || 220;
     const th = tip.offsetHeight || 170;
+    // The hover card flips to the other side of the tile rather than
+    // covering the camera toolbar (toolbar rect in canvas-wrap coords).
+    const toolbarEl = toolbarRef.current;
+    const toolbarRect = toolbarEl?.getBoundingClientRect();
     const { left, top } = placeTip({
       pointerX: x,
       pointerY: y,
@@ -1380,6 +1387,14 @@ export default function Board3D({
       tipHeight: th,
       viewportWidth: rect.width,
       viewportHeight: rect.height,
+      avoidRect: toolbarRect
+        ? {
+            x: toolbarRect.left - rect.left,
+            y: toolbarRect.top - rect.top,
+            width: toolbarRect.width,
+            height: toolbarRect.height,
+          }
+        : undefined,
     });
     tip.style.transform = `translate3d(${left}px, ${top}px, 0)`;
     tip.style.opacity = '1';
@@ -1678,7 +1693,7 @@ export default function Board3D({
   // Only active when the canvas wrapper or its camera buttons are focused,
   // and never while typing in an input/textarea/contentEditable.
   useEffect(() => {
-    const wrap = wrapRef.current;
+    const wrap = rootRef.current;
     if (!wrap) return;
     const isTyping = () => {
       const el = document.activeElement;
@@ -1738,11 +1753,12 @@ export default function Board3D({
     );
   };
   const cameraButtonClass =
-    'flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/55 text-lg font-bold leading-none text-white shadow backdrop-blur-sm transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-default disabled:opacity-40';
+    'flex h-10 min-w-11 items-center justify-center gap-1 rounded-full border border-white/25 bg-black/55 px-2 text-lg font-bold leading-none text-white shadow backdrop-blur-sm transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-default disabled:opacity-40';
 
   return (
-    <div ref={wrapRef} className="relative h-full w-full">
-      <div className="pointer-events-none absolute inset-0">
+    <div ref={rootRef} className="relative flex h-full w-full flex-col">
+      <div ref={wrapRef} className="relative min-h-0 flex-1">
+      <div className="pointer-events-none absolute inset-0" style={{ zIndex: Z_INDEX.canvas }}>
         <Canvas
           frameloop="demand"
           dpr={[1, dprCap]}
@@ -1831,12 +1847,16 @@ export default function Board3D({
         onPointerLeave={clearHover}
         onDoubleClick={onPickDoubleClick}
       />
-      {/* Camera controls: parked over the felt's right edge (right: 29%) so
-          they clear the centre panel/Dice3D (centre-far), the token lanes
-          (tile outer strips) and the parent ActionBar/HUD below the board. */}
+      {/* Camera controls: one compact horizontal row centred directly below
+          the canvas (top-full of the canvas wrap, over the reserved spacer
+          strip) — outside the board footprint and the centre panel, so it
+          can never cover deed values, action buttons, tiles or the hover
+          card. Text labels show at >=1280px viewports; below 1024px this is
+          the slim phone row (see toolbarPlacement in overlapLayout.ts). */}
       <div
-        className="absolute top-[30%] z-40 flex flex-col gap-1.5"
-        style={{ right: '29%' }}
+        ref={toolbarRef}
+        className="absolute left-1/2 top-[calc(100%+2px)] flex -translate-x-1/2 flex-row items-center gap-1.5 whitespace-nowrap"
+        style={{ zIndex: Z_INDEX.toolbar }}
         role="group"
         aria-label="3D board camera controls"
       >
@@ -1848,7 +1868,8 @@ export default function Board3D({
           disabled={atMaxZoom}
           onClick={() => zoomCameraByButton(1.35)}
         >
-          +
+          <span aria-hidden="true">+</span>
+          <span className="hidden text-xs font-semibold min-[1280px]:inline">Zoom in</span>
         </button>
         <button
           type="button"
@@ -1858,7 +1879,8 @@ export default function Board3D({
           disabled={!zoomed}
           onClick={() => zoomCameraByButton(1 / 1.35)}
         >
-          −
+          <span aria-hidden="true">−</span>
+          <span className="hidden text-xs font-semibold min-[1280px]:inline">Zoom out</span>
         </button>
         <button
           type="button"
@@ -1868,7 +1890,8 @@ export default function Board3D({
           disabled={!zoomed && !followMode}
           onClick={resetCameraView}
         >
-          ⟲
+          <span aria-hidden="true">⟲</span>
+          <span className="hidden text-xs font-semibold min-[1280px]:inline">Reset</span>
         </button>
         <button
           type="button"
@@ -1878,7 +1901,8 @@ export default function Board3D({
           title="Follow current player"
           onClick={() => setFollowMode((on) => !on)}
         >
-          ◎
+          <span aria-hidden="true">◎</span>
+          <span className="hidden text-xs font-semibold min-[1280px]:inline">Follow</span>
         </button>
         <button
           type="button"
@@ -1892,11 +1916,12 @@ export default function Board3D({
             }
           }}
         >
-          🎯
+          <span aria-hidden="true">🎯</span>
+          <span className="hidden text-xs font-semibold min-[1280px]:inline">My token</span>
         </button>
       </div>
       {hoverTile && (
-        <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: 60 }} role="tooltip">
+        <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: Z_INDEX.hoverCard }} role="tooltip">
           <div className="font-display text-[13px] font-bold leading-tight text-gold">{hoverTile.name}</div>
           <TipBody tile={hoverTile} />
           {describeSpecialTile(hoverTile) && <div className="mt-1 text-white/70">{describeSpecialTile(hoverTile)}</div>}
@@ -1910,6 +1935,10 @@ export default function Board3D({
           )}
         </div>
       )}
+      </div>
+      {/* Reserved strip below the canvas: the camera toolbar row centres
+          itself here (absolute top-full of the canvas wrap above). */}
+      <div className="h-12 shrink-0" aria-hidden="true" />
     </div>
   );
 }

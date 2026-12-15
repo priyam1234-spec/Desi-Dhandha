@@ -39,6 +39,57 @@ describe('placeTip', () => {
     expect(left).toBeGreaterThanOrEqual(4);
     expect(top).toBeGreaterThanOrEqual(4);
   });
+
+  it('flips to the other side of the pointer when the card would cover the toolbar rect', () => {
+    // Toolbar strip along the bottom-right of the canvas: the default
+    // below-right placement (414,114) would cover it, so the card flips left.
+    const toolbar = { x: 400, y: 100, width: 240, height: 60 };
+    const { left, top } = placeTip({
+      pointerX: 400,
+      pointerY: 100,
+      tipWidth: 220,
+      tipHeight: 170,
+      ...VIEW,
+      avoidRect: toolbar,
+    });
+    expect(left).toBe(400 - 220 - 14);
+    expect(top).toBe(114);
+    const overlaps =
+      left < toolbar.x + toolbar.width &&
+      toolbar.x < left + 220 &&
+      top < toolbar.y + toolbar.height &&
+      toolbar.y < top + 170;
+    expect(overlaps).toBe(false);
+  });
+
+  it('flips above the pointer when both below-side placements collide with the toolbar', () => {
+    // Wide toolbar band across the lower middle: below-right and below-left
+    // both hit it, so the card goes above the pointer instead.
+    const toolbar = { x: 0, y: 340, width: 640, height: 80 };
+    const { left, top } = placeTip({
+      pointerX: 320,
+      pointerY: 350,
+      tipWidth: 220,
+      tipHeight: 170,
+      ...VIEW,
+      avoidRect: toolbar,
+    });
+    expect(top).toBe(350 - 170 - 14);
+    expect(left).toBe(320 + 14);
+  });
+
+  it('ignores an avoid rect the default placement does not touch', () => {
+    const { left, top } = placeTip({
+      pointerX: 100,
+      pointerY: 100,
+      tipWidth: 220,
+      tipHeight: 170,
+      ...VIEW,
+      avoidRect: { x: 500, y: 500, width: 100, height: 50 },
+    });
+    expect(left).toBe(114);
+    expect(top).toBe(114);
+  });
 });
 
 describe('shouldShowHoverTip', () => {

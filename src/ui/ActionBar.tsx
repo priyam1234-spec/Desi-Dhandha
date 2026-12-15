@@ -49,14 +49,17 @@ export function AuctionPanel({
   dispatch,
   locked = false,
   showDeed = false,
+  deedExpandedDefault = false,
 }: {
   state: GameState;
   viewerId: PlayerId;
   allowAll: boolean;
   dispatch: (a: Action) => void;
   locked?: boolean;
-  /** 3D only: show the auctioned tile's deed above the bid controls. */
+  /** Show the auctioned tile's deed in a collapsible block above the bid controls. */
   showDeed?: boolean;
+  /** Expand the deed block by default (wide >=1440px viewports); user toggle wins. */
+  deedExpandedDefault?: boolean;
 }) {
   const au = state.auction!;
   const min = minimumNextBid(au);
@@ -80,6 +83,18 @@ export function AuctionPanel({
     (p) => !au.passed.includes(p.id) && p.id !== au.highBidderId,
   );
   const primary = eligible.find((p) => p.id === viewerId) ?? eligible[0] ?? viewer ?? actionPlayers[0];
+  // Hotseat (allowAll): the pinned row bids for the selected bidder — click a
+  // bidder row to switch (defaults to the viewer / first eligible player).
+  const [selectedActorId, setSelectedActorId] = useState<PlayerId | null>(null);
+  const actor =
+    eligible.find((p) => p.id === selectedActorId) ?? primary;
+  // Deed block: collapsed to one line by default below 1440px, expanded on
+  // wider screens; a manual toggle overrides until the tile changes.
+  const [deedOverride, setDeedOverride] = useState<boolean | null>(null);
+  useEffect(() => {
+    setDeedOverride(null);
+  }, [au.tileId]);
+  const deedExpanded = deedOverride ?? deedExpandedDefault;
   const reasonFor = (p: (typeof bidders)[number]) =>
     bidDisabledReason({
       amount: Math.floor(amount),
@@ -89,7 +104,7 @@ export function AuctionPanel({
       isHighBidder: au.highBidderId === p.id,
       bankrupt: p.bankrupt,
     });
-  const primaryReason = primary ? reasonFor(primary) : 'Waiting for bids';
+  const actorReason = actor ? reasonFor(actor) : 'Waiting for bids';
 
   const submitBid = (playerId: PlayerId) => {
     const p = state.players.find((x) => x.id === playerId);
@@ -107,15 +122,6 @@ export function AuctionPanel({
         <div className="h-1 rounded-full" style={{ background: accent }} aria-hidden="true" />
         <div className="mt-1 flex items-baseline justify-between gap-2">
           <div className="font-bold text-gold">Auction: {tile.name}</div>
-          {allowAll && viewer && !viewer.bankrupt && (
-            <button
-              className="btn-ghost shrink-0 !px-2 !py-0.5 text-[11px]"
-              disabled={locked}
-              onClick={() => dispatch({ type: 'END_AUCTION', playerId: viewerId })}
-            >
-              End now
-            </button>
-          )}
         </div>
         <div className="text-white/60">
           High bid{' '}
@@ -133,127 +139,149 @@ export function AuctionPanel({
         )}
       </div>
 
-      {showDeed && (
-        <div className="shrink-0 px-2 pb-1">
-          <BuyDeedCard tileId={au.tileId} state={state} viewerId={viewerId} forceVisible hideCashAfter />
-        </div>
-      )}
-
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-1.5">
         {bidders.map((p) => {
           const passed = au.passed.includes(p.id);
           const isHigh = au.highBidderId === p.id;
-          return (
-            <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2 py-1">
+          const isActor = actor?.id === p.id;
+          const selectable = allowAll && !passed && !isHigh && !p.bankrupt;
+          const rowContent = (
+            <>
               <span className="truncate">
                 <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: p.color }} />
                 {p.name}
                 {p.id === viewerId ? ' (you)' : ''} · {formatMoney(p.cash)}
+                {allowAll && isActor && !passed && !isHigh ? ' · bidding' : ''}
               </span>
-              <span className="shrink-0 text-white/50">
-                {isHigh ? '👑 high' : passed ? 'passed' : ''}
-              </span>
+              <span className="shrink-0 text-white/50">{isHigh ? '👑 high' : passed ? 'passed' : ''}</span>
+            </>
+          );
+          return selectable ? (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={isActor}
+              title={`Bid as ${p.name}`}
+              onClick={() => setSelectedActorId(p.id)}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left ${
+                isActor ? 'bg-gold/20 ring-1 ring-gold/50' : 'bg-white/5 hover:bg-white/10'
+              }`}
+            >
+              {rowContent}
+            </button>
+          ) : (
+            <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2 py-1">
+              {rowContent}
             </div>
           );
         })}
       </div>
 
-      <div className="shrink-0 border-t border-white/10 px-2 py-2">
-        <div className="flex items-center gap-1.5">
-          <input
-            type="number"
-            aria-label="Bid amount"
-            value={amount || ''}
-            min={min}
-            step={AUCTION_MIN_INCREMENT}
-            onChange={(e) => setAmount(Number(e.target.value))}
-            onFocus={() => {
-              focusedRef.current = true;
-            }}
-            onBlur={() => {
-              focusedRef.current = false;
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && primary) {
-                e.preventDefault();
-                submitBid(primary.id);
-              }
-            }}
-            className="min-h-11 w-24 shrink-0 rounded-lg border border-white/20 bg-black/40 px-2 py-1 text-white"
-          />
-          <button
-            type="button"
-            className="btn-ghost min-h-11 !px-2"
-            onClick={() => setAmount(min)}
-          >
-            Min
-          </button>
-          <button
-            type="button"
-            className="btn-ghost min-h-11 !px-2"
-            onClick={() => setAmount(bidPlusAmount(amount, primary?.cash ?? viewer?.cash ?? 0))}
-          >
-            +{AUCTION_BID_STEP}
-          </button>
-          <span className="ml-auto text-right text-[11px] text-white/60">
-            You have {formatMoney(viewer?.cash ?? 0)}
-          </span>
-        </div>
-        {primaryReason && <div className="mt-1 text-[11px] font-semibold text-amber-300">{primaryReason}</div>}
-
-        {allowAll ? (
-          <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-0.5">
-            {actionPlayers.map((p) => {
-              const passed = au.passed.includes(p.id);
-              const isHigh = au.highBidderId === p.id;
-              return (
-                <div key={p.id} className="flex items-center gap-1.5">
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: p.color }} />
-                    {p.name} · {formatMoney(p.cash)}
-                    {passed ? ' · passed' : isHigh ? ' · 👑' : ''}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-primary min-h-11 shrink-0 !px-3"
-                    disabled={locked || reasonFor(p) !== null}
-                    onClick={() => submitBid(p.id)}
-                  >
-                    Bid
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost min-h-11 shrink-0 !px-3"
-                    disabled={locked || passed || isHigh}
-                    onClick={() => passBid(p.id)}
-                  >
-                    Pass
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          viewer && (
-            <div className="mt-2 flex gap-2">
+      {showDeed && (
+        <div className="shrink-0 px-2 pb-1">
+          {deedExpanded ? (
+            <div>
+              <BuyDeedCard tileId={au.tileId} state={state} viewerId={viewerId} forceVisible hideCashAfter wide />
               <button
                 type="button"
-                className="btn-primary min-h-11 flex-1"
-                disabled={locked || primaryReason !== null}
-                onClick={() => submitBid(viewer.id)}
+                aria-expanded={true}
+                onClick={() => setDeedOverride(false)}
+                className="mt-1 w-full text-center text-[11px] font-semibold text-white/60 hover:text-white/90"
               >
-                Bid
-              </button>
-              <button
-                type="button"
-                className="btn-ghost min-h-11 flex-1"
-                disabled={locked || au.passed.includes(viewer.id) || au.highBidderId === viewer.id}
-                onClick={() => passBid(viewer.id)}
-              >
-                Pass
+                Hide rent table ▴
               </button>
             </div>
-          )
+          ) : (
+            <button
+              type="button"
+              aria-expanded={false}
+              onClick={() => setDeedOverride(true)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg bg-white/5 px-2 py-1 text-left font-semibold text-white/80 hover:bg-white/10"
+            >
+              <span className="truncate">
+                {tile.name} {'price' in tile ? formatMoney(tile.price) : ''} — rent table
+              </span>
+              <span aria-hidden="true" className="shrink-0">▾</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="shrink-0 border-t border-white/10 px-2 py-2">
+        {actor && (
+          <div className="mb-1 text-right text-[11px] text-white/60">
+            {actor.id === viewerId
+              ? `You have ${formatMoney(actor.cash)}`
+              : `${actor.name} has ${formatMoney(actor.cash)}`}
+          </div>
+        )}
+        {actorReason && <div className="mb-1 text-[11px] font-semibold text-amber-300">{actorReason}</div>}
+        {actor ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              type="number"
+              aria-label="Bid amount"
+              value={amount || ''}
+              min={min}
+              step={AUCTION_MIN_INCREMENT}
+              onChange={(e) => setAmount(Number(e.target.value))}
+              onFocus={() => {
+                focusedRef.current = true;
+              }}
+              onBlur={() => {
+                focusedRef.current = false;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && actor) {
+                  e.preventDefault();
+                  submitBid(actor.id);
+                }
+              }}
+              className="min-h-11 w-20 shrink-0 rounded-lg border border-white/20 bg-black/40 px-2 py-1 text-white"
+            />
+            <button
+              type="button"
+              className="btn-ghost min-h-11 !px-2"
+              onClick={() => setAmount(min)}
+            >
+              Min
+            </button>
+            <button
+              type="button"
+              className="btn-ghost min-h-11 !px-2"
+              onClick={() => setAmount(bidPlusAmount(amount, actor.cash))}
+            >
+              +{AUCTION_BID_STEP}
+            </button>
+            <button
+              type="button"
+              className="btn-primary min-h-11 !px-3"
+              disabled={locked || actorReason !== null}
+              onClick={() => submitBid(actor.id)}
+            >
+              Bid
+            </button>
+            <button
+              type="button"
+              className="btn-ghost min-h-11 !px-3"
+              disabled={locked || au.passed.includes(actor.id) || au.highBidderId === actor.id}
+              onClick={() => passBid(actor.id)}
+            >
+              Pass
+            </button>
+            {allowAll && viewer && !viewer.bankrupt && (
+              <button
+                type="button"
+                className="btn-ghost min-h-11 !px-2"
+                disabled={locked}
+                onClick={() => dispatch({ type: 'END_AUCTION', playerId: viewerId })}
+              >
+                End now
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="text-[11px] text-white/60">Waiting for bids</div>
         )}
       </div>
     </div>
@@ -327,6 +355,8 @@ export function ActionBar({
   dispatch,
   locked = false,
   turnTimer = null,
+  auctionDeedInPanel = false,
+  auctionDeedExpandedDefault = false,
 }: {
   state: GameState;
   viewerId: PlayerId;
@@ -336,6 +366,10 @@ export function ActionBar({
   locked?: boolean;
   /** AFK turn-timer view (online only); countdown shows for whoever must act. */
   turnTimer?: TurnTimerView | null;
+  /** 3D centre panel: show the collapsible auction deed above the bid row. */
+  auctionDeedInPanel?: boolean;
+  /** Expand the auction deed by default on wide (>=1440px) viewports. */
+  auctionDeedExpandedDefault?: boolean;
 }) {
   const ph = state.phase;
   const current = state.players[state.currentIdx];
@@ -362,7 +396,7 @@ export function ActionBar({
   if (ph.kind === 'GAME_OVER') return <div className={row} />;
 
   if (ph.kind === 'AUCTION') {
-    return <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} locked={locked} />;
+    return <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatch} locked={locked} showDeed={auctionDeedInPanel} deedExpandedDefault={auctionDeedExpandedDefault} />;
   }
 
   if (ph.kind === 'DEBT') {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEED_CARD_MIN_VIEWPORT_PX,
+  DEED_DOCK_MIN_VIEWPORT_PX,
   DEED_WIDE_VIEWPORT_PX,
   activeDeedTileId,
   deedPlacement,
@@ -42,10 +43,18 @@ describe('deedPlacement', () => {
     expect(deedPlacement({ use3D: true, viewportWidthPx: 500, boardWidthPx: 480 })).toBe('modal');
   });
 
-  it('uses a card on wide (>=1024px viewport) 3D boards', () => {
+  it('uses the modal on wide-but-not-dockable (1024–1280px) 3D viewports', () => {
     expect(DEED_WIDE_VIEWPORT_PX).toBe(1024);
-    expect(deedPlacement({ use3D: true, viewportWidthPx: 1366, boardWidthPx: 640 })).toBe('card');
-    expect(deedPlacement({ use3D: true, viewportWidthPx: 1024, boardWidthPx: 640 })).toBe('card');
+    expect(DEED_DOCK_MIN_VIEWPORT_PX).toBe(1280);
+    expect(deedPlacement({ use3D: true, viewportWidthPx: 1024, boardWidthPx: 640 })).toBe('modal');
+    expect(deedPlacement({ use3D: true, viewportWidthPx: 1200, boardWidthPx: 640 })).toBe('modal');
+    expect(deedPlacement({ use3D: true, viewportWidthPx: 1279, boardWidthPx: 640 })).toBe('modal');
+  });
+
+  it('docks inline at >=1280px viewports', () => {
+    expect(deedPlacement({ use3D: true, viewportWidthPx: 1280, boardWidthPx: 640 })).toBe('dock');
+    expect(deedPlacement({ use3D: true, viewportWidthPx: 1366, boardWidthPx: 640 })).toBe('dock');
+    expect(deedPlacement({ use3D: true, viewportWidthPx: 1920, boardWidthPx: 800 })).toBe('dock');
   });
 
   it('uses a card from the 520px viewport threshold up', () => {
@@ -69,5 +78,6 @@ describe('shouldShow3DDeedCard', () => {
   it('never forces the card in 2D or on a narrow/modal board', () => {
     expect(shouldShow3DDeedCard({ ...base, use3D: false })).toBe(false);
     expect(shouldShow3DDeedCard({ ...base, viewportWidthPx: 390, boardWidthPx: 374 })).toBe(false);
+    expect(shouldShow3DDeedCard({ ...base, viewportWidthPx: 1200, boardWidthPx: 640 })).toBe(false);
   });
 });
