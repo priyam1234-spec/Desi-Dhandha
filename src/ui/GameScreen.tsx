@@ -263,7 +263,7 @@ export function GameScreen({
   const [listView, setListView] = useState(false);
   const [view3D, setView3D] = useState<boolean>(() => loadView3DPreference());
   const [groupLabels, setGroupLabels] = useState<boolean>(() => loadGroupLabelsPreference());
-  const inviteCode = title.match(/^Room\s+([A-Za-z0-9]{4})\b/)?.[1]?.toUpperCase() ?? roomCodeFromLocation();
+  const inviteCode = title.match(/^Room\s+([A-Za-z0-9]{6})\b/)?.[1]?.toUpperCase() ?? roomCodeFromLocation();
   const [webglUnavailable] = useState<boolean>(() => !isWebGLAvailable());
   const [viewNotice, setViewNotice] = useState<string | null>(null);
   const use3D = view3D && !webglUnavailable;

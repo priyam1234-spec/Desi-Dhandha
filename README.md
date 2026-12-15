@@ -22,6 +22,8 @@ For local play, `npm run dev` is enough. For online rooms, run the server in a s
 
 The 3D view is split into lazy production chunks, so the initial 2D experience does not load the three.js vendor bundle.
 
+The server exposes `GET /health` with aggregate JSON counts (`{ ok, rooms, players, spectators }`, no codes or names) for uptime checks. Rooms are cleaned up when everyone leaves and after an idle timeout, room codes are six unambiguous characters, and create/join attempts are rate-limited per network.
+
 ## Settings and motion
 
 Settings are available from Home and from the in-game ⚙️ button. Sound and motion preferences are stored per device/browser. Motion defaults to following the operating system; you can explicitly choose **Reduce motion** (tokens, dice, buildings and camera moves settle/snap instead of animating) or **Allow motion**.

@@ -8,6 +8,7 @@ import { canSendReaction, playSoundCue } from '../utils/soundEffects.ts';
 import { trackEvent } from '../utils/analytics.ts';
 import { DESI_TOKENS } from '../data/boardData.ts';
 import type { Ack, ChatMessage, LobbySnapshot, RoomSnapshot } from './protocol.ts';
+import { ROOM_NOT_FOUND_ERROR } from './protocol.ts';
 import { socket } from './socket.ts';
 
 const MAX_FEED = 80;
@@ -97,6 +98,7 @@ export function useOnlineGame() {
   const [role, setRole] = useState<'player' | 'spectator' | null>(null);
   const [tokenNotice, setTokenNotice] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<boolean>(() => readSession() !== null);
+  const [roomUnavailable, setRoomUnavailable] = useState(false);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [unreadChat, setUnreadChat] = useState(0);
   const [mutedSenders, setMutedSenders] = useState<Set<string>>(loadMutedSenders);
@@ -161,6 +163,7 @@ export function useOnlineGame() {
   // so we must re-send join (with the seat token) or spectate.
   const rejoin = useCallback(
     async (sess: SavedSession) => {
+      let roomGone = false;
       if (sess.role === 'player' && sess.playerId && sess.token) {
         const res = await emitAck('room:rejoin', { code: sess.code, playerId: sess.playerId, token: sess.token });
         if (res.ok) {
@@ -175,6 +178,7 @@ export function useOnlineGame() {
           });
           return;
         }
+        roomGone = res.error === ROOM_NOT_FOUND_ERROR;
       } else if (sess.role === 'spectator') {
         const res = await emitAck('room:spectate', { code: sess.code, name: sess.name });
         if (res.ok) {
@@ -182,13 +186,25 @@ export function useOnlineGame() {
           setRestoring(false);
           return;
         }
+        roomGone = res.error === ROOM_NOT_FOUND_ERROR;
       }
       // Session is stale (room gone / seat taken) — drop it and show the form.
       sessionRef.current = null;
       saveSession(null);
       setRestoring(false);
+      if (roomGone) {
+        // The server restarted or the room was cleaned up: never leave a stale
+        // board on screen with no way back. Clear it and offer a fresh start.
+        lobbyRef.current = null;
+        setLobby(null);
+        setState(null);
+        setRole(null);
+        setPlayerId(null);
+        resetFeed();
+        setRoomUnavailable(true);
+      }
     },
-    [persist],
+    [persist, resetFeed],
   );
 
   useEffect(() => {
@@ -282,6 +298,7 @@ export function useOnlineGame() {
   }, [rejoin]);
 
   const createRoom = useCallback(async (name: string, tokenId: string, color: string) => {
+    setRoomUnavailable(false);
     const res = await emitAck('room:create', { name, tokenId, color });
     noteTokenSwap(res);
     if (res.ok && res.playerId) {
@@ -304,6 +321,7 @@ export function useOnlineGame() {
   }, [noteTokenSwap, persist, resetFeed]);
 
   const joinRoom = useCallback(async (code: string, name: string, tokenId: string, color: string, via: 'code' | 'link' = 'code') => {
+    setRoomUnavailable(false);
     const res = await emitAck('room:join', { code, name, tokenId, color });
     noteTokenSwap(res);
     if (res.ok && res.playerId) {
@@ -321,7 +339,14 @@ export function useOnlineGame() {
       resetFeed();
       trackEvent('online_room_joined', { via });
     }
-    if (!res.ok) setError(res.error ?? 'Could not join room');
+    if (!res.ok) {
+      if (res.error === ROOM_NOT_FOUND_ERROR) {
+        setError(null);
+        setRoomUnavailable(true);
+      } else {
+        setError(res.error ?? 'Could not join room');
+      }
+    }
     return res;
   }, [noteTokenSwap, persist, resetFeed]);
 
@@ -425,6 +450,7 @@ export function useOnlineGame() {
     setRole(null);
     setTokenNotice(null);
     setRestoring(false);
+    setRoomUnavailable(false);
     setTurnTimerView(null);
     setFeed([]);
     resetChat();
@@ -438,7 +464,13 @@ export function useOnlineGame() {
 
   const spectate = async (code: string, name?: string) => {
     const res = await emitAck('room:spectate', { code, name });
-    if (!res.ok) throw new Error(res.error ?? 'Could not spectate');
+    if (!res.ok) {
+      if (res.error === ROOM_NOT_FOUND_ERROR) {
+        setRoomUnavailable(true);
+        return;
+      }
+      throw new Error(res.error ?? 'Could not spectate');
+    }
     setRole('spectator');
     persist({ code: res.code ?? code, name: name ?? '', role: 'spectator', tokenId: '' });
     trackEvent('online_room_joined', { via: 'spectate' });
@@ -495,6 +527,8 @@ export function useOnlineGame() {
     reclaimSeat,
     spectator: role === 'spectator',
     restoring,
+    roomUnavailable,
+    dismissRoomUnavailable: () => setRoomUnavailable(false),
     snapAt,
   };
 }

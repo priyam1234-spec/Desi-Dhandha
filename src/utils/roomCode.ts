@@ -1,4 +1,6 @@
-export const ROOM_CODE_LENGTH = 4;
+import { ROOM_CODE_LENGTH } from '../net/roomCode.ts';
+
+export { ROOM_CODE_LENGTH };
 
 export function normalizeRoomCode(value: string): string {
   return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, ROOM_CODE_LENGTH);
