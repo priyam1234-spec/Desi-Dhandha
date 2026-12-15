@@ -9,11 +9,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { BoxGeometry, Camera, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, SphereGeometry, SRGBColorSpace, Vector2, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Camera, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, Vector3 } from 'three';
 import { BOARD_TILES, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
 import type { GameEvent, GameState, Player } from '../engine/types.ts';
-import { prefersReducedMotion } from '../ui/motion.ts';
+import { prefersReducedMotion, useReducedMotion } from '../ui/motion.ts';
 import { BOARD_UNITS, TOKEN_FOOTPRINT_RADIUS, rotatedSideTextLayout, sideFor, tileIdAtPoint, tileIndexToPosition, tileTextZoneRectWithStrips, tokenRadiusForCount, tokenSlotPosition } from './layout.ts';
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
 import {
@@ -50,6 +50,15 @@ import { Dice3D } from './Dice3D.tsx';
 import { HOVER_DWELL_MS, describeSpecialTile, placeTip, shouldShowHoverTip } from './hoverTip.ts';
 import { Z_INDEX } from './overlapLayout.ts';
 import { OWNER_PLATE_Y_OFFSET, OWNER_TINT_OPACITY, ownerTintChanged, ownerTintPlates, ownerTintSignature } from './ownerTint.ts';
+import {
+  BUILDING_DROP_HEIGHT,
+  HOUSE_DROP_MS,
+  HOUSE_SHRINK_MS,
+  buildingPlacements,
+  buildingSignature,
+  diffBuildingEvents,
+} from './buildings.ts';
+import type { BuildingAnimEvent, BuildingPlacement, BuildingPlacements, LockBadgePlacement } from './buildings.ts';
 import { colorName } from '../data/colorNames.ts';
 import { TipBody } from '../ui/Tile.tsx';
 
@@ -93,62 +102,6 @@ function tileStripColor(tile: BoardTile): string | null {
 // Band marker text is dark on the light groups, ivory on the dark ones (mirrors 2D Tile).
 const MARKER_DARK_TEXT_GROUPS = new Set(['LIGHT_BLUE', 'YELLOW', 'ORANGE']);
 
-/** Pentagon house glyph pointing toward `angle` (canvas rotation). Plain ivory fill. */
-function drawHouseGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, angle: number): void {
-  const pts: [number, number][] = [
-    [0, -0.5],
-    [0.5, -0.05],
-    [0.34, 0.5],
-    [-0.34, 0.5],
-    [-0.5, -0.05],
-  ];
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(angle);
-  ctx.beginPath();
-  pts.forEach(([px, py], i) => {
-    if (i === 0) ctx.moveTo(px * size, py * size);
-    else ctx.lineTo(px * size, py * size);
-  });
-  ctx.closePath();
-  ctx.fillStyle = tokens.texture.house;
-  ctx.fill();
-  ctx.restore();
-}
-
-/** One wider hotel block: gold body with a dark edge, roof pointing toward `angle`. */
-function drawHotelGlyph(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  width: number,
-  height: number,
-  angle: number,
-): void {
-  const pts: [number, number][] = [
-    [0, -0.5 * height],
-    [0.5 * width, -0.08 * height],
-    [0.42 * width, 0.5 * height],
-    [-0.42 * width, 0.5 * height],
-    [-0.5 * width, -0.08 * height],
-  ];
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(angle);
-  ctx.beginPath();
-  pts.forEach(([px, py], i) => {
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  });
-  ctx.closePath();
-  ctx.fillStyle = tokens.texture.hotel;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.4)';
-  ctx.lineWidth = Math.max(1.5, height * 0.12);
-  ctx.stroke();
-  ctx.restore();
-}
-
 /** Draws the whole board face into a canvas and wraps it in a CanvasTexture. */
 function createBoardTexture(
   state: GameState,
@@ -188,11 +141,10 @@ function createBoardTexture(
 
     const strip = tileStripColor(tile);
     const isSideStrip = side === 'left' || side === 'right';
-    // Fixed-size band on the INNER edge (toward board centre, matching 2D Tile);
-    // it never thickens for buildings — those sit on a neutral strip beside it.
+    // Fixed-size band on the INNER edge (toward board centre, matching 2D Tile).
+    // 3D houses/hotels are real meshes on the strip beside it (see Buildings
+    // in this file) — the texture draws only static content.
     const bandT = isCorner ? 0 : isSideStrip ? localW * 0.18 : localH * 0.18;
-    const buildT =
-      !isCorner && ps.buildings > 0 ? (isSideStrip ? localW * 0.16 : localH * 0.16) : 0;
     if (strip && !isCorner) {
       ctx.fillStyle = strip;
       if (side === 'bottom') ctx.fillRect(-localW / 2, -localH / 2, localW, bandT);
@@ -228,38 +180,9 @@ function createBoardTexture(
       }
     }
 
-    // Neutral building strip next to the band, with ivory houses / gold hotel.
-    if (buildT > 0 && tile.type === 'PROPERTY') {
-      ctx.fillStyle = tokens.tile.buildingStrip;
-      if (side === 'bottom') ctx.fillRect(-localW / 2, -localH / 2 + bandT, localW, buildT);
-      else if (side === 'top') ctx.fillRect(-localW / 2, localH / 2 - bandT - buildT, localW, buildT);
-      else if (side === 'left') ctx.fillRect(localW / 2 - bandT - buildT, -localH / 2, buildT, localH);
-      else ctx.fillRect(-localW / 2 + bandT, -localH / 2, buildT, localH);
-      ctx.strokeStyle = withAlpha(tokens.tile.text, 0.2);
-      ctx.lineWidth = Math.max(1, scale * 0.02);
-      ctx.strokeRect(
-        side === 'bottom' ? -localW / 2 : side === 'top' ? -localW / 2 : side === 'left' ? localW / 2 - bandT - buildT : -localW / 2 + bandT,
-        side === 'bottom' ? -localH / 2 + bandT : side === 'top' ? localH / 2 - bandT - buildT : -localH / 2,
-        isSideStrip ? buildT : localW,
-        isSideStrip ? localH : buildT,
-      );
-
-      const angle = side === 'bottom' ? 0 : side === 'top' ? Math.PI : side === 'left' ? Math.PI / 2 : -Math.PI / 2;
-      const stripLen = (isSideStrip ? localH : localW) * 0.9;
-      const stripCx = side === 'bottom' || side === 'top' ? 0 : side === 'left' ? localW / 2 - bandT - buildT / 2 : -localW / 2 + bandT + buildT / 2;
-      const stripCy = side === 'bottom' ? -localH / 2 + bandT + buildT / 2 : side === 'top' ? localH / 2 - bandT - buildT / 2 : 0;
-      if (ps.buildings === 5) {
-        drawHotelGlyph(ctx, stripCx, stripCy, Math.min(stripLen * 0.72, buildT * 2.4), buildT * 0.82, angle);
-      } else {
-        const n = ps.buildings;
-        const size = Math.min(buildT * 0.88, stripLen / Math.max(1, n * 1.15));
-        const step = n > 1 ? (stripLen - size) / (n - 1) : 0;
-        for (let i = 0; i < n; i++) {
-          const along = n > 1 ? -stripLen / 2 + size / 2 + i * step : 0;
-          drawHouseGlyph(ctx, isSideStrip ? stripCx : along, isSideStrip ? along : stripCy, size, angle);
-        }
-      }
-    }
+    // Buildings are real 3D meshes standing on the strip beside the band
+    // (Buildings component below); the strip area stays reserved in the text
+    // zone for every property tile so mesh placement never shifts the text.
 
     if (ps.mortgaged) {
       ctx.fillStyle = tokens.texture.mortgagedDim;
@@ -274,7 +197,7 @@ function createBoardTexture(
     // by the inner colour/building strips and padding. Canvas local coords
     // map 1:1 to world offsets (x = dx * scale, y = dz * scale), so tokens
     // confined to the lane can never sit on name/price/icon text drawn here.
-    const textZone = tileTextZoneRectWithStrips(tile.id, ps.buildings > 0 && tile.type === 'PROPERTY');
+    const textZone = tileTextZoneRectWithStrips(tile.id, tile.type === 'PROPERTY');
     const zoneMinX = textZone.minDx * scale;
     const zoneMaxX = textZone.maxDx * scale;
     const zoneMinY = textZone.minDz * scale;
@@ -300,7 +223,7 @@ function createBoardTexture(
     const priceText = 'price' in tile ? formatMoney(tile.price) : tile.type === 'TAX' ? formatMoney(tile.amount) : null;
     const rotLayout = rotatedSideTextLayout(
       tile.id,
-      ps.buildings > 0 && tile.type === 'PROPERTY',
+      tile.type === 'PROPERTY',
       Boolean(tile.icon),
       Boolean(priceText),
     );
@@ -410,41 +333,8 @@ function createBoardTexture(
       }
     }
 
-    // Buildings are drawn on the neutral strip above (next to the band).
-
-    if (ps.mortgaged) {
-      // Badge sits inside the colour band at its trailing end — clear of the
-      // name/price zone (and of the token lane). Every mortgaged (ownable)
-      // tile has a band; the fallback corner is only for safety.
-      const inBand = bandT > 0;
-      const r = inBand ? bandT * 0.45 : Math.min(localW, localH) * 0.13;
-      let bx: number;
-      let by: number;
-      if (side === 'bottom') {
-        bx = -localW / 2 + r * 1.3;
-        by = inBand ? -localH / 2 + bandT / 2 : -localH / 2 + r * 1.3;
-      } else if (side === 'top') {
-        bx = -localW / 2 + r * 1.3;
-        by = inBand ? localH / 2 - bandT / 2 : localH / 2 - r * 1.3;
-      } else if (side === 'left') {
-        bx = inBand ? localW / 2 - bandT / 2 : localW / 2 - r * 1.3;
-        by = -localH / 2 + r * 1.3;
-      } else {
-        bx = inBand ? -localW / 2 + bandT / 2 : -localW / 2 + r * 1.3;
-        by = -localH / 2 + r * 1.3;
-      }
-      ctx.beginPath();
-      ctx.arc(bx, by, r, 0, Math.PI * 2);
-      ctx.fillStyle = tokens.texture.mortgagedBadge;
-      ctx.fill();
-      ctx.strokeStyle = tokens.texture.mortgagedBadgeStroke;
-      ctx.lineWidth = Math.max(1, r * 0.14);
-      ctx.stroke();
-      ctx.font = `${r * 1.1}px system-ui, sans-serif`;
-      ctx.fillStyle = tokens.texture.mortgagedBadgeText;
-      ctx.fillText('🔒', bx, by);
-      ctx.fillStyle = ink;
-    }
+    // Buildings and the mortgage lock badge are meshes (Buildings below),
+    // not texture content; the mortgaged dim above is the only texture cue.
 
     // Owner signal is the thin coloured frame only (drawn below, unrotated).
 
@@ -537,13 +427,15 @@ function createBoardTexture(
   return texture;
 }
 
-/** Signature of everything the texture/tokens depend on (regen only then). */
+/** Signature of everything the texture depends on (regen only then).
+ *  Buildings are meshes now, so building counts are excluded — buying a
+ *  house never redraws the board texture. Mortgage stays (texture dim). */
 function boardSignature(state: GameState, showGroupLabels = false, smallScreen = false): string {
   let sig = state.players.map((p) => `${p.id}:${p.color}`).join(',');
   sig += '|';
   for (let id = 0; id < 40; id++) {
     const ps = state.props[id];
-    if (ps && (ps.ownerId || ps.mortgaged || ps.buildings > 0)) sig += `${id}:${ps.ownerId ?? ''}:${ps.mortgaged ? 1 : 0}:${ps.buildings};`;
+    if (ps && (ps.ownerId || ps.mortgaged)) sig += `${id}:${ps.ownerId ?? ''}:${ps.mortgaged ? 1 : 0};`;
   }
   sig += `|labels:${showGroupLabels ? 1 : 0}|small:${smallScreen ? 1 : 0}`;
   return sig;
@@ -556,6 +448,9 @@ const TILE_BOX_CENTER_Y = 0.175 + TILE_BOX_HEIGHT / 2;
 const BOARD_TOP_Y = 0.175 + TILE_BOX_HEIGHT + 0.002;
 const TOKEN_BASE_Y = BOARD_TOP_Y + 0.15;
 const SHADOW_Y = BOARD_TOP_Y + 0.007;
+// Real building/lock meshes stand just above the owner-colour plates.
+const BUILDING_BASE_Y = BOARD_TOP_Y + OWNER_PLATE_Y_OFFSET + 0.003;
+const LOCK_BADGE_Y = BOARD_TOP_Y + OWNER_PLATE_Y_OFFSET + 0.005;
 const HOP_HEIGHT = 0.3;
 const EMPTY_EVENTS: GameEvent[] = [];
 
@@ -761,6 +656,399 @@ function FocusHighlight({ tileId }: { tileId: number }) {
           </mesh>
         </group>
       ))}
+    </group>
+  );
+}
+
+interface ColoredGeometryPart {
+  geometry: BufferGeometry;
+  color: string;
+}
+
+/** Merges simple three geometries into one vertex-coloured BufferGeometry. */
+function mergeColoredGeometries(parts: readonly ColoredGeometryPart[]): BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const color = new Color();
+
+  for (const part of parts) {
+    const source = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry;
+    const position = source.getAttribute('position');
+    const normal = source.getAttribute('normal');
+    if (position && normal) {
+      positions.push(...position.array);
+      normals.push(...normal.array);
+      color.set(part.color);
+      for (let i = 0; i < position.count; i++) colors.push(color.r, color.g, color.b);
+    }
+    if (source !== part.geometry) source.dispose();
+    part.geometry.dispose();
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
+  geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function createPitchedRoofGeometry(): BufferGeometry {
+  const x = 0.105;
+  const y0 = 0.12;
+  const y1 = 0.195;
+  const z = 0.072;
+  const vertices = [
+    // Front slope.
+    -x, y0, z, x, y0, z, x, y1, 0,
+    -x, y0, z, x, y1, 0, -x, y1, 0,
+    // Back slope.
+    x, y0, -z, -x, y0, -z, -x, y1, 0,
+    x, y0, -z, -x, y1, 0, x, y1, 0,
+    // Right gable.
+    x, y0, z, x, y0, -z, x, y1, 0,
+    // Left gable.
+    -x, y0, -z, -x, y0, z, -x, y1, 0,
+  ];
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function createHouseGeometry(): BufferGeometry {
+  return mergeColoredGeometries([
+    { geometry: new BoxGeometry(0.19, 0.12, 0.12).translate(0, 0.06, 0), color: tokens.texture.house },
+    { geometry: createPitchedRoofGeometry(), color: '#dfc08a' },
+  ]);
+}
+
+function createHotelGeometry(): BufferGeometry {
+  const windowColor = '#2b2118';
+  return mergeColoredGeometries([
+    { geometry: new BoxGeometry(0.5, 0.035, 0.155).translate(0, 0.018, 0), color: '#7a521f' },
+    { geometry: new BoxGeometry(0.46, 0.18, 0.14).translate(0, 0.125, 0), color: tokens.texture.hotel },
+    { geometry: new BoxGeometry(0.52, 0.045, 0.155).translate(0, 0.238, 0), color: '#cf952f' },
+    { geometry: new BoxGeometry(0.075, 0.075, 0.006).translate(-0.115, 0.135, 0.073), color: windowColor },
+    { geometry: new BoxGeometry(0.075, 0.075, 0.006).translate(0.115, 0.135, 0.073), color: windowColor },
+    { geometry: new BoxGeometry(0.07, 0.11, 0.006).translate(0, 0.09, 0.073), color: windowColor },
+  ]);
+}
+
+function createLockBadgeGeometry(): BufferGeometry {
+  return mergeColoredGeometries([
+    { geometry: new CylinderGeometry(0.075, 0.075, 0.014, 24).translate(0, 0.007, 0), color: tokens.texture.mortgagedBadge },
+    {
+      geometry: new BoxGeometry(0.072, 0.012, 0.054).translate(0, 0.018, -0.018),
+      color: tokens.texture.mortgagedBadgeText,
+    },
+    {
+      geometry: new TorusGeometry(0.025, 0.007, 6, 14, Math.PI).rotateX(Math.PI / 2).translate(0, 0.021, 0.006),
+      color: tokens.texture.mortgagedBadgeText,
+    },
+    { geometry: new BoxGeometry(0.015, 0.014, 0.015).translate(0, 0.025, -0.018), color: tokens.texture.mortgagedBadge },
+  ]);
+}
+
+interface BuildingMeshes {
+  houses: InstancedMesh;
+  hotels: InstancedMesh;
+  locks: InstancedMesh;
+}
+
+function createBuildingMeshes(): BuildingMeshes {
+  const buildingMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.03 });
+  const lockMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.02 });
+  const propertyCount = BOARD_TILES.filter((tile) => tile.type === 'PROPERTY').length;
+  const houses = new InstancedMesh(createHouseGeometry(), buildingMaterial, propertyCount * 8);
+  const hotels = new InstancedMesh(createHotelGeometry(), buildingMaterial, propertyCount * 2);
+  const locks = new InstancedMesh(
+    createLockBadgeGeometry(),
+    lockMaterial,
+    BOARD_TILES.filter((tile) => isOwnable(tile)).length,
+  );
+  for (const mesh of [houses, hotels, locks]) {
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+  }
+  houses.renderOrder = 3;
+  hotels.renderOrder = 3;
+  locks.renderOrder = 4;
+  return { houses, hotels, locks };
+}
+
+function disposeBuildingMeshes(meshes: BuildingMeshes): void {
+  for (const mesh of [meshes.houses, meshes.hotels, meshes.locks]) {
+    mesh.geometry.dispose();
+    const material = mesh.material;
+    if (Array.isArray(material)) material.forEach((m) => m.dispose());
+    else material.dispose();
+  }
+}
+
+interface BuildingInstanceTransform {
+  placement: BuildingPlacement;
+  yOffset: number;
+  scale: number;
+}
+
+interface ActiveBuildingAnimation {
+  fromProps: GameState['props'];
+  toProps: GameState['props'];
+  fromPlacements: BuildingPlacements;
+  toPlacements: BuildingPlacements;
+  events: BuildingAnimEvent[];
+  startedAt: number | null;
+  totalMs: number;
+}
+
+const HIDDEN_BUILDING_Y_OFFSET = -10;
+
+function buildingPlacementKey(placement: BuildingPlacement): string {
+  return `${placement.tileId}:${placement.index}`;
+}
+
+function easeOutBounce(x: number): number {
+  const n1 = 7.5625;
+  const d1 = 2.75;
+  let t = Math.min(1, Math.max(0, x));
+  if (t < 1 / d1) return n1 * t * t;
+  if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75;
+  if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375;
+  return n1 * (t -= 2.625 / d1) * t + 0.984375;
+}
+
+function buildingDropTransform(elapsedMs: number, delayMs: number): Pick<BuildingInstanceTransform, 'yOffset' | 'scale'> {
+  if (elapsedMs < delayMs) return { yOffset: HIDDEN_BUILDING_Y_OFFSET, scale: 0.0001 };
+  const progress = Math.min(1, (elapsedMs - delayMs) / HOUSE_DROP_MS);
+  return { yOffset: BUILDING_DROP_HEIGHT * (1 - easeOutBounce(progress)), scale: 1 };
+}
+
+function buildingShrinkTransform(elapsedMs: number, delayMs: number): Pick<BuildingInstanceTransform, 'yOffset' | 'scale'> {
+  if (elapsedMs < delayMs) return { yOffset: 0, scale: 1 };
+  const progress = Math.min(1, (elapsedMs - delayMs) / HOUSE_SHRINK_MS);
+  if (progress >= 1) return { yOffset: HIDDEN_BUILDING_Y_OFFSET, scale: 0.0001 };
+  return { yOffset: 0, scale: Math.max(0.0001, 1 - progress) };
+}
+
+/**
+ * Real house/hotel/lock meshes. Building changes are diffed from the last
+ * settled/target state and held until the dice/token queue is idle; first
+ * render, snapshots and reduced motion settle instantly.
+ */
+function Buildings({
+  state,
+  diceQueue,
+  tokensBusyRef,
+  invalidateRef,
+}: {
+  state: GameState;
+  diceQueue: DiceQueue;
+  tokensBusyRef: { current: boolean };
+  invalidateRef: { current: () => void };
+}) {
+  const invalidate = useThree((s) => s.invalidate);
+  const reducedMotion = useReducedMotion();
+  const meshes = useMemo(createBuildingMeshes, []);
+  const dummy = useMemo(() => new Object3D(), []);
+  const basePropsRef = useRef(state.props);
+  const targetPropsRef = useRef(state.props);
+  const animationRef = useRef<ActiveBuildingAnimation | null>(null);
+  const signatureRef = useRef<string | null>(null);
+  const signature = buildingSignature(state.props);
+
+  const writeInstances = useCallback(
+    (
+      fromPlacements: BuildingPlacements,
+      toPlacements: BuildingPlacements,
+      animation: ActiveBuildingAnimation | null,
+      elapsedMs: number | null,
+    ) => {
+      const houseItems: BuildingInstanceTransform[] = toPlacements.houses.map((placement) => ({
+        placement,
+        yOffset: 0,
+        scale: 1,
+      }));
+      const hotelItems: BuildingInstanceTransform[] = toPlacements.hotels.map((placement) => ({
+        placement,
+        yOffset: 0,
+        scale: 1,
+      }));
+
+      if (animation && elapsedMs !== null) {
+        const fromHouses = new Map(fromPlacements.houses.map((p) => [buildingPlacementKey(p), p]));
+        const fromHotels = new Map(fromPlacements.hotels.map((p) => [buildingPlacementKey(p), p]));
+        const houseItemByKey = new Map(houseItems.map((item) => [buildingPlacementKey(item.placement), item]));
+        const hotelItemByKey = new Map(hotelItems.map((item) => [buildingPlacementKey(item.placement), item]));
+
+        for (const event of animation.events) {
+          if (event.kind === 'house-drop' && event.houseIndex !== undefined) {
+            const item = houseItemByKey.get(`${event.tileId}:${event.houseIndex}`);
+            if (item) Object.assign(item, buildingDropTransform(elapsedMs, event.delayMs));
+          } else if (event.kind === 'house-shrink' && event.houseIndex !== undefined) {
+            const placement = fromHouses.get(`${event.tileId}:${event.houseIndex}`);
+            if (placement) houseItems.push({ placement, ...buildingShrinkTransform(elapsedMs, event.delayMs) });
+          } else if (event.kind === 'hotel-drop') {
+            const item = hotelItemByKey.get(`${event.tileId}:0`);
+            if (item) Object.assign(item, buildingDropTransform(elapsedMs, event.delayMs));
+          } else if (event.kind === 'hotel-shrink') {
+            const placement = fromHotels.get(`${event.tileId}:0`);
+            if (placement) hotelItems.push({ placement, ...buildingShrinkTransform(elapsedMs, event.delayMs) });
+          }
+        }
+      }
+
+      const writeMesh = (mesh: InstancedMesh, items: readonly BuildingInstanceTransform[], baseY: number) => {
+        const capacity = Math.floor(mesh.instanceMatrix.array.length / 16);
+        items.forEach((item, i) => {
+          if (i >= capacity) return;
+          dummy.position.set(item.placement.x, baseY + item.yOffset, item.placement.z);
+          dummy.rotation.set(0, item.placement.rotationY, 0);
+          dummy.scale.setScalar(item.scale);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        });
+        mesh.count = Math.min(capacity, items.length);
+        mesh.instanceMatrix.needsUpdate = true;
+      };
+
+      writeMesh(meshes.houses, houseItems, BUILDING_BASE_Y);
+      writeMesh(meshes.hotels, hotelItems, BUILDING_BASE_Y);
+    },
+    [dummy, meshes],
+  );
+
+  const writeLocks = useCallback(
+    (locks: readonly LockBadgePlacement[]) => {
+      locks.forEach((lock, i) => {
+        dummy.position.set(lock.x, LOCK_BADGE_Y, lock.z);
+        dummy.rotation.set(0, lock.rotationY, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        meshes.locks.setMatrixAt(i, dummy.matrix);
+      });
+      meshes.locks.count = locks.length;
+      meshes.locks.instanceMatrix.needsUpdate = true;
+    },
+    [dummy, meshes],
+  );
+
+  const writeSettled = useCallback(
+    (props: GameState['props']) => {
+      const placements = buildingPlacements(props);
+      writeInstances(placements, placements, null, null);
+      writeLocks(placements.locks);
+    },
+    [writeInstances, writeLocks],
+  );
+
+  const settleToProps = useCallback(
+    (props: GameState['props']) => {
+      animationRef.current = null;
+      basePropsRef.current = props;
+      targetPropsRef.current = props;
+      writeSettled(props);
+      invalidateRef.current();
+    },
+    [invalidateRef, writeSettled],
+  );
+
+  useEffect(() => {
+    if (signature === signatureRef.current) return;
+    signatureRef.current = signature;
+    const nextProps = state.props;
+
+    if (reducedMotion || document.hidden) {
+      settleToProps(nextProps);
+      return;
+    }
+
+    if (animationRef.current) {
+      basePropsRef.current = targetPropsRef.current;
+      animationRef.current = null;
+    }
+
+    const events = diffBuildingEvents(basePropsRef.current, nextProps);
+    targetPropsRef.current = nextProps;
+    const toPlacements = buildingPlacements(nextProps);
+    writeLocks(toPlacements.locks);
+
+    if (events.length === 0) {
+      basePropsRef.current = nextProps;
+      writeInstances(toPlacements, toPlacements, null, null);
+      invalidateRef.current();
+      return;
+    }
+
+    const fromPlacements = buildingPlacements(basePropsRef.current);
+    const totalMs = Math.max(
+      ...events.map(
+        (event) => event.delayMs + (event.kind.endsWith('drop') ? HOUSE_DROP_MS : HOUSE_SHRINK_MS),
+      ),
+    );
+    animationRef.current = {
+      fromProps: basePropsRef.current,
+      toProps: nextProps,
+      fromPlacements,
+      toPlacements,
+      events,
+      startedAt: null,
+      totalMs,
+    };
+    // Until the queue is idle, keep showing the previous settled buildings.
+    writeInstances(fromPlacements, fromPlacements, null, null);
+    invalidateRef.current();
+  }, [invalidateRef, reducedMotion, signature, state.props, settleToProps, writeInstances, writeLocks]);
+
+  useEffect(() => {
+    if (reducedMotion && animationRef.current) settleToProps(targetPropsRef.current);
+  }, [reducedMotion, settleToProps]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && animationRef.current) {
+        settleToProps(targetPropsRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [settleToProps]);
+
+  useEffect(() => () => disposeBuildingMeshes(meshes), [meshes]);
+
+  useFrame(() => {
+    const animation = animationRef.current;
+    if (!animation || document.hidden) return;
+    if (animation.startedAt === null) {
+      if (diceQueue.isBusy() || tokensBusyRef.current) {
+        invalidate();
+        return;
+      }
+      animation.startedAt = performance.now();
+    }
+
+    const elapsedMs = performance.now() - animation.startedAt;
+    if (elapsedMs >= animation.totalMs) {
+      const targetProps = animation.toProps;
+      animationRef.current = null;
+      basePropsRef.current = targetProps;
+      targetPropsRef.current = targetProps;
+      writeSettled(targetProps);
+      invalidate();
+      return;
+    }
+
+    writeInstances(animation.fromPlacements, animation.toPlacements, animation, elapsedMs);
+    invalidate();
+  });
+
+  return (
+    <group>
+      <primitive object={meshes.houses} />
+      <primitive object={meshes.hotels} />
+      <primitive object={meshes.locks} />
     </group>
   );
 }
@@ -1745,6 +2033,15 @@ export default function Board3D({
   const hoverTile = hoverTileId !== null ? getTile(hoverTileId) : null;
   const hoverPs = hoverTile ? state.props[hoverTile.id] : null;
   const hoverOwner = hoverPs?.ownerId ? state.players.find((p) => p.id === hoverPs.ownerId) : null;
+  const hoverBuildings = hoverPs?.buildings ?? 0;
+  const hoverBuildingsLabel =
+    hoverBuildings === 5
+      ? 'Hotel'
+      : hoverBuildings === 1
+        ? '1 house'
+        : hoverBuildings > 1
+          ? `${hoverBuildings} houses`
+          : 'No buildings';
 
   const zoomCameraByButton = (factor: number) => {
     const view = viewRef.current;
@@ -1770,6 +2067,11 @@ export default function Board3D({
           camera={{ position: cameraPositionForAspect(1), fov: BOARD_CAMERA_FOV_DEG, near: 0.5, far: 120 }}
           onCreated={(s) => {
             s.camera.lookAt(0, 0, 0);
+            // Dev-only perf probe (tree-shaken in prod): lets fixture checks
+            // read renderer.info.render calls/triangles via CDP.
+            if (import.meta.env.DEV) {
+              (window as unknown as { __board3dGl?: typeof s.gl }).__board3dGl = s.gl;
+            }
             s.gl.domElement.addEventListener(
               'webglcontextlost',
               (e) => {
@@ -1828,6 +2130,7 @@ export default function Board3D({
           {focusedTileId !== null && <FocusHighlight tileId={focusedTileId} />}
           <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} onBusyChange={handleTokensBusy} />
           <Dice3D state={state} events={events} eventBatchId={eventBatchId} queue={diceQueueRef.current} />
+          <Buildings state={state} diceQueue={diceQueueRef.current} tokensBusyRef={queueBusyRef} invalidateRef={invalidateRef} />
         </Canvas>
       </div>
       {/* Invisible picking layer: taps/clicks select tiles, mouse hover shows
@@ -1925,6 +2228,7 @@ export default function Board3D({
           <div className="font-display text-[13px] font-bold leading-tight text-gold">{hoverTile.name}</div>
           <TipBody tile={hoverTile} />
           {describeSpecialTile(hoverTile) && <div className="mt-1 text-white/70">{describeSpecialTile(hoverTile)}</div>}
+          {hoverTile.type === 'PROPERTY' && <div className="mt-1 text-white/80">Buildings: {hoverBuildingsLabel}</div>}
           {isOwnable(hoverTile) && (
             <div className="mt-1 border-t border-white/10 pt-1 text-white/80">
               {hoverOwner
