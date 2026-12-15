@@ -23,6 +23,7 @@ import { InviteButton } from './InviteButton.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
 import { TurnTimerCountdown } from './TurnTimerCountdown.tsx';
+import { shouldShow3DDeedCard } from './deedDisplay.ts';
 import type { TurnTimerView } from './turnTimer.ts';
 import { isWebGLAvailable } from '../render3d/webgl.ts';
 
@@ -325,6 +326,15 @@ export function GameScreen({
   const lastCardId = useRef<number | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [boardWidth, setBoardWidth] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth));
+  const [queueIdle3D, setQueueIdle3D] = useState(true);
+
+  useEffect(() => {
+    const update = () => setViewportWidth(window.innerWidth);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   const [locked, setLocked] = useState(false);
   const lockRef = useRef(false);
   const unlockTimer = useRef<number | null>(null);
@@ -481,6 +491,15 @@ export function GameScreen({
   const buyLegal = buyModalOpen ? getLegalActions(state, viewerId) : [];
   const buyAction = buyLegal.find((a) => a.type === 'BUY');
   const passBuyAction = buyLegal.find((a) => a.type === 'PASS_BUY');
+  // 3D deed cards are forced visible only on card placements (viewport/board
+  // wide enough) once the dice/token queue is idle; 2D is untouched.
+  const show3DDeedCard = shouldShow3DDeedCard({
+    use3D,
+    viewportWidthPx: viewportWidth,
+    boardWidthPx: boardWidth,
+    queueIdle: queueIdle3D,
+  });
+  const showBuyDeedCard3D = show3DDeedCard && buyPhase !== null && !buyModalOpen && boardWidth >= 520;
 
   // Decision panels (auction / debt / trade) get the whole centre height:
   // the title, dice slot and status line collapse so the panel's own pinned
@@ -508,6 +527,8 @@ export function GameScreen({
       !!state.tradeOffer &&
       (state.tradeOffer.toId === viewerId || state.tradeOffer.fromId === viewerId));
   const panelSheetOpen = !spectator && smallBoard && decisionActive && viewerCanActOnDecision;
+  const showAuctionDeedCard3D =
+    show3DDeedCard && state.phase.kind === 'AUCTION' && state.auction !== null && !panelSheetOpen && boardWidth >= 520;
 
   useEffect(() => {
     const base = baseTitle.current;
@@ -844,6 +865,7 @@ export function GameScreen({
                       onContextLost={handleContextLost}
                       onSelect={setSelectedTileId}
                       suspendHover={selectedTileId !== null || activeCard !== null}
+                      onQueueIdleChange={setQueueIdle3D}
                       viewerId={viewerId}
                     />
                   </Suspense>
@@ -855,6 +877,22 @@ export function GameScreen({
               >
                 {boardCenter}
               </div>
+              {/* 3D buy deed: beside the centre panel (inside ActionBar the
+                  card stays CSS-hidden in 3D — no container ancestor). Wide
+                  placements only; narrow boards use the buy modal below. */}
+              {showBuyDeedCard3D && buyPhase && (
+                <div className="pointer-events-none absolute right-2 top-2 z-20 w-60 max-w-[42%]">
+                  <BuyDeedCard tileId={buyPhase.tileId} state={state} viewerId={viewerId} forceVisible />
+                </div>
+              )}
+              {/* 3D auction deed beside the centre panel (the panel itself is
+                  too short to also hold the deed above the bid row; narrow
+                  boards show it inside the bottom sheet instead). */}
+              {showAuctionDeedCard3D && state.auction && (
+                <div className="pointer-events-none absolute right-2 top-2 z-20 w-60 max-w-[42%]">
+                  <BuyDeedCard tileId={state.auction.tileId} state={state} viewerId={viewerId} forceVisible hideCashAfter />
+                </div>
+              )}
             </div>
           ) : (
             <GameBoard
@@ -983,7 +1021,7 @@ export function GameScreen({
           <div className="animate-modal-in panel flex h-[min(88dvh,42rem)] w-full max-w-sm flex-col overflow-hidden">
             <div className="flex min-h-0 flex-1 flex-col">
               {decisionKind === 'auction' && state.auction && (
-                <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} />
+                <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} showDeed={use3D && queueIdle3D} />
               )}
               {decisionKind === 'debt' && (
                 <DebtPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} embedded turnTimer={turnTimer} />

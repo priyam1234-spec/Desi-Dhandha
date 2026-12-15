@@ -6,7 +6,7 @@
  * no CDN fonts). Player tokens are pawn-style pieces positioned from
  * state (with a fake ground shadow). Loaded lazily via React.lazy so the 2D bundle stays small.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { BoxGeometry, Camera, CanvasTexture, CircleGeometry, CylinderGeometry, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Plane, Raycaster, SphereGeometry, SRGBColorSpace, Vector2, Vector3 } from 'three';
@@ -47,6 +47,7 @@ import { TokenTracker } from './tokenAnimation.ts';
 import type { TokenRenderState } from './tokenAnimation.ts';
 import { DiceQueue, initialDiceValues, parseDiceOverride } from './diceAnimation.ts';
 import { Dice3D } from './Dice3D.tsx';
+import { HOVER_DWELL_MS, describeSpecialTile, placeTip, shouldShowHoverTip } from './hoverTip.ts';
 import { TipBody } from '../ui/Tile.tsx';
 
 const ICON_GLYPH: Record<TileIcon, string> = {
@@ -766,12 +767,15 @@ function Tokens({
   events,
   eventBatchId,
   diceQueue,
+  onBusyChange,
 }: {
   state: GameState;
   events: GameEvent[];
   eventBatchId: number;
   /** While the dice throw/pause runs, token segments wait (see DiceQueue). */
   diceQueue: DiceQueue;
+  /** Reports dice+token animation activity so the parent can gate deeds. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const invalidate = useThree((s) => s.invalidate);
   const trackerRef = useRef<TokenTracker | null>(null);
@@ -779,6 +783,7 @@ function Tokens({
   const processedBatchRef = useRef(eventBatchId);
   const latestPlayersRef = useRef(state.players);
   latestPlayersRef.current = state.players;
+  const lastBusyRef = useRef(false);
   const meshCacheRef = useRef(new Map<string, Group>());
 
   const visiblePlayers = state.players.filter((p) => !p.bankrupt);
@@ -836,7 +841,12 @@ function Tokens({
       tracker.advance(delta * 1000);
     }
     applyTokenPositions(meshes, tracker, state.players, state.players[state.currentIdx]?.id);
-    if (tracker.hasActiveAnimations() || diceBusy) invalidate();
+    const busy = diceBusy || tracker.hasActiveAnimations();
+    if (busy !== lastBusyRef.current) {
+      lastBusyRef.current = busy;
+      onBusyChange?.(busy);
+    }
+    if (busy) invalidate();
   });
 
   const slotInfo = buildTokenSlots(state.players);
@@ -949,6 +959,8 @@ export interface Board3DProps {
   onSelect?: (tileId: number) => void;
   /** While true (e.g. a deed/modal is open), the desktop hover tooltip stays hidden. */
   suspendHover?: boolean;
+  /** Reports whether the dice+token animation queue is idle (deed gating). */
+  onQueueIdleChange?: (idle: boolean) => void;
   /** The viewer's player id; used for "Zoom to my token". */
   viewerId?: string;
 }
@@ -962,6 +974,7 @@ export default function Board3D({
   onContextLost,
   onSelect,
   suspendHover = false,
+  onQueueIdleChange,
   viewerId,
 }: Board3DProps) {
   const stateRef = useRef(state);
@@ -1110,6 +1123,28 @@ export default function Board3D({
   const hoverTileIdRef = useRef<number | null>(null);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
   const downRef = useRef<{ x: number; y: number; time: number; tileId: number | null; diceBusy: boolean } | null>(null);
+  const dwellTimerRef = useRef<number | null>(null);
+  const dwellCandidateRef = useRef<{ tileId: number; since: number } | null>(null);
+  const cancelDwell = () => {
+    if (dwellTimerRef.current !== null) {
+      window.clearTimeout(dwellTimerRef.current);
+      dwellTimerRef.current = null;
+    }
+    dwellCandidateRef.current = null;
+  };
+  // Dice/token queue activity: mirrored into React state only so the parent
+  // can gate the 3D deed card; the ref keeps hover checks synchronous.
+  const queueBusyRef = useRef(false);
+  const [queueIdle, setQueueIdle] = useState(true);
+  const handleTokensBusy = useCallback((busy: boolean) => {
+    queueBusyRef.current = busy;
+    setQueueIdle(!busy);
+  }, []);
+  const onQueueIdleRef = useRef(onQueueIdleChange);
+  onQueueIdleRef.current = onQueueIdleChange;
+  useEffect(() => {
+    onQueueIdleRef.current?.(queueIdle);
+  }, [queueIdle]);
 
   const pickBoardPoint = (clientX: number, clientY: number): BoardPoint | null => {
     const wrap = wrapRef.current;
@@ -1159,6 +1194,13 @@ export default function Board3D({
   /** Ease the camera to a view; snaps under reduced motion. */
   const animateViewTo = (to: CameraViewState, durationMs = 380) => {
     cancelViewAnimation();
+    // Camera easing hides any hover card (and cancels a pending dwell).
+    cancelDwell();
+    if (tipRef.current) tipRef.current.style.opacity = '0';
+    if (hoverTileIdRef.current !== null) {
+      hoverTileIdRef.current = null;
+      setHoverTileId(null);
+    }
     const viewport = getCameraViewport();
     const target = clampCameraView(to, viewport);
     if (shouldSnapCamera(prefersReducedMotion(), document.hidden) || durationMs <= 0) {
@@ -1247,6 +1289,7 @@ export default function Board3D({
   };
 
   const clearHover = () => {
+    cancelDwell();
     hideTip();
     if (hoverTileIdRef.current !== null) {
       hoverTileIdRef.current = null;
@@ -1258,7 +1301,11 @@ export default function Board3D({
   const hoverBlocked = () =>
     suspendHoverRef.current ||
     stateRef.current.phase.kind === 'AWAIT_BUY' ||
+    queueBusyRef.current ||
     (diceQueueRef.current?.isBusy() ?? false) ||
+    animRef.current !== null ||
+    draggingRef.current ||
+    pointersRef.current.size > 0 ||
     document.hidden;
 
   const moveTip = (clientX: number, clientY: number) => {
@@ -1270,8 +1317,14 @@ export default function Board3D({
     const y = clientY - rect.top;
     const tw = tip.offsetWidth || 220;
     const th = tip.offsetHeight || 170;
-    const left = x + tw + 16 <= rect.width ? x + 14 : Math.max(4, x - tw - 14);
-    const top = y + th + 16 <= rect.height ? y + 14 : Math.max(4, y - th - 14);
+    const { left, top } = placeTip({
+      pointerX: x,
+      pointerY: y,
+      tipWidth: tw,
+      tipHeight: th,
+      viewportWidth: rect.width,
+      viewportHeight: rect.height,
+    });
     tip.style.transform = `translate3d(${left}px, ${top}px, 0)`;
     tip.style.opacity = '1';
   };
@@ -1285,6 +1338,7 @@ export default function Board3D({
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
       if (pointersRef.current.size > 0) {
         hideTip();
+        cancelDwell();
         return;
       }
       if (e.target !== pickRef.current) {
@@ -1293,6 +1347,7 @@ export default function Board3D({
       }
       if (hoverBlocked()) {
         hideTip();
+        cancelDwell();
         return;
       }
       const id = pickTile(e.clientX, e.clientY);
@@ -1301,13 +1356,45 @@ export default function Board3D({
         return;
       }
       if (pickRef.current) pickRef.current.style.cursor = 'pointer';
-      if (id !== hoverTileIdRef.current) {
-        hoverTileIdRef.current = id;
-        setHoverTileId(id);
+      if (hoverTileIdRef.current === id) {
+        moveTip(e.clientX, e.clientY);
+        return;
       }
-      moveTip(e.clientX, e.clientY);
+      // Dwell: the card appears only after the pointer rests on the tile
+      // for ~150ms (moving within the tile does not restart the timer).
+      if (dwellCandidateRef.current?.tileId !== id) {
+        cancelDwell();
+        hideTip();
+        const since = performance.now();
+        dwellCandidateRef.current = { tileId: id, since };
+        dwellTimerRef.current = window.setTimeout(() => {
+          dwellTimerRef.current = null;
+          const cand = dwellCandidateRef.current;
+          if (!cand || cand.tileId !== id) return;
+          if (
+            !shouldShowHoverTip({
+              pointerType: 'mouse',
+              dragging: pointersRef.current.size > 0 || draggingRef.current,
+              cameraAnimating: animRef.current !== null,
+              queueBusy: queueBusyRef.current || (diceQueueRef.current?.isBusy() ?? false),
+              suspended: suspendHoverRef.current,
+              documentHidden: document.hidden,
+              dwellMs: performance.now() - cand.since,
+            })
+          ) {
+            return;
+          }
+          hoverTileIdRef.current = id;
+          setHoverTileId(id);
+          const last = lastPointerRef.current;
+          if (last) moveTip(last.x, last.y);
+        }, HOVER_DWELL_MS);
+      }
     };
-    const onDown = () => hideTip();
+    const onDown = () => {
+      hideTip();
+      cancelDwell();
+    };
     const onVisibility = () => {
       if (document.hidden) clearHover();
     };
@@ -1315,6 +1402,7 @@ export default function Board3D({
     window.addEventListener('pointerdown', onDown);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      cancelDwell();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerdown', onDown);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -1665,7 +1753,7 @@ export default function Board3D({
             </mesh>
           </group>
           {focusedTileId !== null && <FocusHighlight tileId={focusedTileId} />}
-          <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} />
+          <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} onBusyChange={handleTokensBusy} />
           <Dice3D state={state} events={events} eventBatchId={eventBatchId} queue={diceQueueRef.current} />
         </Canvas>
       </div>
@@ -1751,9 +1839,10 @@ export default function Board3D({
         </button>
       </div>
       {hoverTile && (
-        <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: 30 }} role="tooltip">
+        <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: 60 }} role="tooltip">
           <div className="font-display text-[13px] font-bold leading-tight text-gold">{hoverTile.name}</div>
           <TipBody tile={hoverTile} />
+          {describeSpecialTile(hoverTile) && <div className="mt-1 text-white/70">{describeSpecialTile(hoverTile)}</div>}
           {isOwnable(hoverTile) && (
             <div className="mt-1 border-t border-white/10 pt-1 text-white/80">
               {hoverOwner ? `Owner: ${hoverOwner.name}` : 'Unowned'}

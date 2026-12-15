@@ -48,12 +48,15 @@ export function AuctionPanel({
   allowAll,
   dispatch,
   locked = false,
+  showDeed = false,
 }: {
   state: GameState;
   viewerId: PlayerId;
   allowAll: boolean;
   dispatch: (a: Action) => void;
   locked?: boolean;
+  /** 3D only: show the auctioned tile's deed above the bid controls. */
+  showDeed?: boolean;
 }) {
   const au = state.auction!;
   const min = minimumNextBid(au);
@@ -129,6 +132,12 @@ export function AuctionPanel({
           />
         )}
       </div>
+
+      {showDeed && (
+        <div className="shrink-0 px-2 pb-1">
+          <BuyDeedCard tileId={au.tileId} state={state} viewerId={viewerId} forceVisible hideCashAfter />
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-1.5">
         {bidders.map((p) => {

@@ -19,9 +19,17 @@ interface BuyDeedCardProps {
   tileId: number;
   state: GameState;
   viewerId: PlayerId;
+  /**
+   * 3D only: show regardless of the board container-query rule in index.css
+   * (`.buy-deed-card` is display:none without a >=520px container ancestor,
+   * which the 3D board wrapper does not provide). 2D never passes this.
+   */
+  forceVisible?: boolean;
+  /** Auction variant: the "cash after buying" line would be misleading. */
+  hideCashAfter?: boolean;
 }
 
-export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
+export function BuyDeedCard({ tileId, state, viewerId, forceVisible = false, hideCashAfter = false }: BuyDeedCardProps) {
   const tile = getTile(tileId);
   if (!isOwnable(tile)) return null;
 
@@ -52,6 +60,7 @@ export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
     <div
       className="buy-deed-card animate-pop w-full max-w-xs overflow-hidden rounded-xl border text-left"
       style={{
+        ...(forceVisible ? { display: 'block' as const } : {}),
         fontSize: FS,
         lineHeight: 1.2,
         borderColor: 'var(--border-strong)',
@@ -97,13 +106,15 @@ export function BuyDeedCard({ tileId, state, viewerId }: BuyDeedCardProps) {
           </div>
         )}
         {setLine && <div className="mt-0.5 font-semibold text-gold">{setLine}</div>}
-        <div
-          className="mt-0.5 flex items-baseline justify-between gap-2 font-semibold"
-          style={{ color: low ? tokens.colors.dangerLight : 'var(--ink)' }}
-        >
-          <span>Cash after buying</span>
-          <span>{formatMoney(after)}</span>
-        </div>
+        {!hideCashAfter && (
+          <div
+            className="mt-0.5 flex items-baseline justify-between gap-2 font-semibold"
+            style={{ color: low ? tokens.colors.dangerLight : 'var(--ink)' }}
+          >
+            <span>Cash after buying</span>
+            <span>{formatMoney(after)}</span>
+          </div>
+        )}
       </div>
     </div>
   );
