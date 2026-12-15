@@ -93,6 +93,30 @@ export const CHAOS_EVENTS: Record<ChaosEventId, ChaosEventDef> = {
 
 export const CHAOS_EVENT_LIST: readonly ChaosEventDef[] = Object.values(CHAOS_EVENTS);
 
+export interface ChaosGuideEntry {
+  id: ChaosEventId;
+  name: string;
+  emoji: string;
+  description: string;
+  durationTag: string;
+}
+
+/** Short duration label for the guide: "Instant" or "N round(s)". */
+export function chaosDurationTag(def: ChaosEventDef): string {
+  return def.kind === 'instant' ? 'Instant' : `${def.durationRounds} round${def.durationRounds === 1 ? '' : 's'}`;
+}
+
+/** Guide entries generated from the live event definitions (cannot drift). */
+export function chaosGuideEntries(): ChaosGuideEntry[] {
+  return CHAOS_EVENT_LIST.map((def) => ({
+    id: def.id,
+    name: def.name,
+    emoji: def.emoji,
+    description: def.description,
+    durationTag: chaosDurationTag(def),
+  }));
+}
+
 export function chaosEventById(id: ChaosEventId): ChaosEventDef {
   return CHAOS_EVENTS[id];
 }

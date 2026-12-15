@@ -7,6 +7,7 @@ import {
   THIRD_PARTY_CREDITS,
 } from '../config/credits.ts';
 import { Modal } from './Modal.tsx';
+import { ChaosGuideList } from './ChaosGuide.tsx';
 
 export function AboutModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
@@ -45,6 +46,18 @@ export function AboutModal({ open, onClose }: { open: boolean; onClose: () => vo
               </li>
             ))}
           </ul>
+        </section>
+
+        <section aria-labelledby="about-chaos-title">
+          <h3 id="about-chaos-title" className="text-xs font-bold uppercase tracking-[0.18em] text-gold">
+            Chaos events
+          </h3>
+          <p className="mt-2 text-ink/70">
+            Every twist that can ambush a round, generated from the same definitions the engine uses.
+          </p>
+          <div className="mt-3">
+            <ChaosGuideList />
+          </div>
         </section>
 
         <section aria-labelledby="about-assets-title">

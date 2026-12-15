@@ -43,6 +43,29 @@ describe('ChaosBanner', () => {
     expect(html).toContain('1 round left');
     expect(html).not.toContain('1 rounds left');
   });
+
+  it('has a 44px chaos guide button', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    setActive(s, 'monsoon', null, 2);
+    const html = renderToStaticMarkup(<ChaosBanner state={s} />);
+    expect(html).toContain('aria-label="Chaos events guide"');
+    expect(html).toContain('h-11');
+    expect(html).toContain('w-11');
+  });
+});
+
+describe('ChaosGuideList', () => {
+  it('renders every event generated from the defs with duration tags', async () => {
+    const { CHAOS_EVENT_LIST } = await import('../engine/chaos.ts');
+    const { ChaosGuideList } = await import('./ChaosGuide.tsx');
+    const html = renderToStaticMarkup(<ChaosGuideList />);
+    for (const def of CHAOS_EVENT_LIST) {
+      expect(html, def.id).toContain(def.name);
+    }
+    expect(html).toContain('Instant');
+    expect(html).toContain('2 rounds');
+    expect(html).toContain('Wrong Platform');
+  });
 });
 
 describe('deed cards under chaos', () => {

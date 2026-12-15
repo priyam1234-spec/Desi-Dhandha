@@ -11,6 +11,8 @@ export {
   COASTAL_TILE_IDS,
   applyChaosRent,
   chaosAffectedTilesForInstant,
+  chaosGuideEntries,
+  chaosDurationTag,
   chaosEventById,
   chaosOf,
   chaosRentMultiplier,
@@ -26,7 +28,7 @@ export {
   pickChaosEvent,
   planChaosInstant,
 } from './chaos.ts';
-export type { ChaosEventDef, ChaosRentScope } from './chaos.ts';
+export type { ChaosEventDef, ChaosGuideEntry, ChaosRentScope } from './chaos.ts';
 export {
   MUTATOR_LIST,
   MUTATORS,

@@ -128,6 +128,8 @@ Selection is random among **eligible** events, excluding the last 3 events used 
 
 **Rent:** a timed rent modifier applies **after** the normal rent calculation (full-set doubling and buildings included), rounded **up** (`Math.ceil`). The card rent shortcuts (`DOUBLE_RAILWAY_RENT`, `TEN_TIMES_DICE`) are likewise chaos-adjusted after their own rule. The same adjusted rent is used for payments and for every rent number shown in the UI.
 
+**Highlights & guide:** tiles affected by the active (timed) or most recent (instant, ~4 s) event glow on the board — gold outline plus the event's icon in a corner tile badge on 2D, gold overlay rings on 3D; reduced motion shows a static outline. Affected tiles are computed by the pure engine function `getChaosAffectedTiles` from each event's own definition. The in-game guide (About modal "Chaos events" section, and the "?" button on the chaos banner) is generated from the same definitions (`chaosGuideEntries`); tests fail if any event lacks a one-line description or is missing from the tables below by name.
+
 **Timed events** (active for the stated number of rounds, including the round they start in):
 
 | Event | Duration | Effect |

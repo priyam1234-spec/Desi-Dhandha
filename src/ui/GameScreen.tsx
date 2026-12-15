@@ -24,6 +24,7 @@ import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
 import { MutatorChips } from './MutatorChips.tsx';
 import { useChaosHighlight } from './chaosHighlight.ts';
+import { ChaosGuideModal } from './ChaosGuide.tsx';
 import { InviteButton } from './InviteButton.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
@@ -164,26 +165,39 @@ function EventToast({ feed }: { feed: FeedEntry[] }) {
 }
 
 export function ChaosBanner({ state }: { state: GameState }) {
+  const [guideOpen, setGuideOpen] = useState(false);
   const active = chaosOf(state).active;
   if (!active) return null;
   const def = chaosEventById(active.eventId);
   const group =
     active.eventId === 'festival-rush' && active.groupId ? ` (${COLOR_GROUPS[active.groupId].label})` : '';
   return (
-    <div
-      role="status"
-      className="mb-2 w-full rounded-xl border border-gold/40 bg-gold/10 px-3 py-1.5 text-center text-xs leading-5 text-gold sm:text-sm"
-      style={{ width: 'min(100%, calc(100dvh - 130px))' }}
-    >
-      <span className="font-bold">
-        {def.emoji} {def.name}
-        {group}
-      </span>{' '}
-      <span>{def.description}</span>{' '}
-      <span className="whitespace-nowrap font-semibold">
-        {active.roundsRemaining} round{active.roundsRemaining === 1 ? '' : 's'} left
-      </span>
-    </div>
+    <>
+      <div
+        role="status"
+        className="mb-2 w-full rounded-xl border border-gold/40 bg-gold/10 px-3 py-1.5 text-center text-xs leading-5 text-gold sm:text-sm"
+        style={{ width: 'min(100%, calc(100dvh - 130px))' }}
+      >
+        <span className="font-bold">
+          {def.emoji} {def.name}
+          {group}
+        </span>{' '}
+        <span>{def.description}</span>{' '}
+        <span className="whitespace-nowrap font-semibold">
+          {active.roundsRemaining} round{active.roundsRemaining === 1 ? '' : 's'} left
+        </span>
+        <button
+          type="button"
+          onClick={() => setGuideOpen(true)}
+          aria-label="Chaos events guide"
+          title="Chaos events guide"
+          className="ml-2 inline-flex h-11 w-11 items-center justify-center rounded-full border border-gold/50 align-middle text-base font-bold text-gold transition hover:bg-gold/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+        >
+          ?
+        </button>
+      </div>
+      <ChaosGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+    </>
   );
 }
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { COLOR_GROUPS, GO_SALARY, RAILWAY_TILE_IDS, UTILITY_TILE_IDS, getTile } from '../data/boardData.ts';
 import type { ColorGroup } from '../data/boardData.ts';
@@ -5,6 +6,8 @@ import {
   CHAOS_EVENT_LIST,
   COASTAL_TILE_IDS,
   chaosAffectedTilesForInstant,
+  chaosGuideEntries,
+  chaosDurationTag,
   getChaosAffectedTiles,
   goSalaryFor,
   isChaosEventEligible,
@@ -932,6 +935,37 @@ describe('getChaosAffectedTiles', () => {
       expect(started.affectedTileIds).toEqual([...COASTAL_TILE_IDS].sort((a, b) => a - b));
     }
     expect(state.chaos.active?.eventId).toBe('monsoon');
+  });
+});
+
+describe('chaos guide data', () => {
+  it('every chaos event has a one-line description, name and emoji', () => {
+    for (const def of CHAOS_EVENT_LIST) {
+      expect(def.description.trim().length, def.id).toBeGreaterThan(10);
+      expect(def.description.includes('\n'), def.id).toBe(false);
+      expect(def.name.trim().length, def.id).toBeGreaterThan(0);
+      expect(def.emoji.trim().length, def.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('guide entries are generated from the defs, one per event, with duration tags', () => {
+    const entries = chaosGuideEntries();
+    expect(entries.map((e) => e.id)).toEqual(CHAOS_EVENT_LIST.map((d) => d.id));
+    for (const entry of entries) {
+      const def = CHAOS_EVENT_LIST.find((d) => d.id === entry.id)!;
+      expect(entry.description).toBe(def.description);
+      expect(entry.durationTag).toBe(chaosDurationTag(def));
+    }
+    expect(chaosDurationTag(CHAOS_EVENT_LIST.find((d) => d.id === 'diwali-bonus')!)).toBe('Instant');
+    expect(chaosDurationTag(CHAOS_EVENT_LIST.find((d) => d.id === 'railway-strike')!)).toBe('1 round');
+    expect(chaosDurationTag(CHAOS_EVENT_LIST.find((d) => d.id === 'monsoon')!)).toBe('2 rounds');
+  });
+
+  it('RULES.md lists every chaos event by name (drift check)', () => {
+    const rules = readFileSync(new URL('../../RULES.md', import.meta.url), 'utf8');
+    for (const def of CHAOS_EVENT_LIST) {
+      expect(rules, def.id).toContain(def.name);
+    }
   });
 });
 
