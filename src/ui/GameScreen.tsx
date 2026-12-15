@@ -22,6 +22,7 @@ import { PlayerPanel } from './PlayerPanel.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
+import { MutatorChips } from './MutatorChips.tsx';
 import { InviteButton } from './InviteButton.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
@@ -974,6 +975,7 @@ export function GameScreen({
         {/* CENTER: Board */}
         <section className="order-1 flex min-w-0 flex-col items-center justify-center lg:order-2 lg:min-h-0">
           <ChaosBanner state={state} />
+          <MutatorChips state={state} />
           {listView ? (
             <TileList state={state} onSelect={setSelectedTileId} />
           ) : use3D ? (

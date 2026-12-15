@@ -12,6 +12,7 @@ import type { LobbyPlayer } from '../net/protocol.ts';
 import { ERR_DUPLICATE_NAME_ACTIVE, ERR_RECLAIMABLE, ROOM_NOT_FOUND_ERROR } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
 import { SeatRow } from './SeatRow.tsx';
+import { MutatorPicker } from './MutatorPicker.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
 import { CheckIcon, CopyIcon, InviteButton } from './InviteButton.tsx';
 import { normalizeRoomCode, ROOM_CODE_LENGTH, roomCodeFromLocation } from '../utils/roomCode.ts';
@@ -760,6 +761,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
     lobby.houseRules.tradingAnytime !== DEFAULT_HOUSE_RULES.tradingAnytime,
     lobby.houseRules.turnTimerSec !== DEFAULT_HOUSE_RULES.turnTimerSec,
     lobby.houseRules.chaosLevel !== DEFAULT_HOUSE_RULES.chaosLevel,
+    (lobby.houseRules.mutators?.length ?? 0) > 0,
   ].filter(Boolean).length;
   const selectMode = (mode: GameMode) => {
     const preset = GAME_MODE_PRESETS[mode];
@@ -1154,6 +1156,13 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                       </option>
                     ))}
                   </RuleSelect>
+                  <div className="sm:col-span-2">
+                    <MutatorPicker
+                      value={lobby.houseRules.mutators ?? []}
+                      onChange={(next) => void online.setRules({ mutators: next })}
+                      disabled={!connected}
+                    />
+                  </div>
                 </div>
               ) : (
                 <div>
@@ -1196,6 +1205,9 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                       </div>
                     ))}
                   </dl>
+                  <div className="mt-3">
+                    <MutatorPicker value={lobby.houseRules.mutators ?? []} onChange={() => undefined} disabled />
+                  </div>
                 </div>
               )}
             </div>

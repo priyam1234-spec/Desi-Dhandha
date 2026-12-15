@@ -80,6 +80,14 @@ export const CHAOS_AMOUNTS = {
   inspectionPerHotel: 100,
 } as const;
 
+/** Cash/multiplier constants for lobby mutators (see src/engine/mutators.ts). */
+export const MUTATOR_AMOUNTS = {
+  underdogBoost: 50,
+  rentRushMultiplier: 1.5,
+  hotPropertyMultiplier: 2,
+  startingDealsPerPlayer: 2,
+} as const;
+
 /** Cost to unmortgage = mortgageValue + 10% interest, rounded UP to the next whole unit. */
 export function unmortgageCost(mortgageValue: number): number {
   // Epsilon guard: FP overshoot (e.g. 100 * 1.1 = 110.00000000000001) must not

@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
 import { RAILWAY_RENT, UTILITY_MULTIPLIERS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { BoardTile } from '../data/boardData.ts';
-import { applyChaosRent, chaosRentMultiplier, chaosRentNote } from '../engine/chaos.ts';
+import { chaosRentNote } from '../engine/chaos.ts';
+import { mutatorRentNotes } from '../engine/mutators.ts';
+import { applyAllRentMultipliers, totalRentMultiplier } from '../engine/rent.ts';
 import type { GameState } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
 import { groupMarkers, tokens } from '../theme/tokens.ts';
@@ -68,6 +70,11 @@ function tipPosition(id: number): string {
 
 export function TipBody({ tile, state }: { tile: BoardTile; state?: GameState }) {
   const rentNote = state ? chaosRentNote(state, tile.id, tile.type === 'PROPERTY' ? 1 : undefined) : null;
+  const extraNotes = state ? mutatorRentNotes(state, tile.id) : [];
+  const notes = [
+    ...(rentNote ? [rentNote] : []),
+    ...extraNotes,
+  ];
   if (tile.type === 'PROPERTY') {
     return (
       <>
@@ -76,12 +83,14 @@ export function TipBody({ tile, state }: { tile: BoardTile; state?: GameState })
           {tile.rent.map((r, i) => (
             <div key={i} className="contents">
               <span className="text-white/60">{RENT_LABELS[i]}</span>
-              <span className="text-right font-semibold">{formatMoney(state ? applyChaosRent(state, tile.id, r, i) : r)}</span>
+              <span className="text-right font-semibold">{formatMoney(state ? applyAllRentMultipliers(state, tile.id, r, i) : r)}</span>
             </div>
           ))}
         </div>
         <div className="mt-1 text-white/60">House cost {formatMoney(tile.houseCost)}</div>
-        {rentNote && <div className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{rentNote}</div>}
+        {notes.map((note) => (
+          <div key={note} className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{note}</div>
+        ))}
       </>
     );
   }
@@ -91,21 +100,26 @@ export function TipBody({ tile, state }: { tile: BoardTile; state?: GameState })
         <div className="text-white/70">Price {formatMoney(tile.price)}</div>
         {RAILWAY_RENT.map((r, i) => (
           <div key={i} className="text-white/80">
-            {i + 1} owned: {formatMoney(state ? applyChaosRent(state, tile.id, r) : r)}
+            {i + 1} owned: {formatMoney(state ? applyAllRentMultipliers(state, tile.id, r) : r)}
           </div>
         ))}
-        {rentNote && <div className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{rentNote}</div>}
+        {notes.map((note) => (
+          <div key={note} className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{note}</div>
+        ))}
       </>
     );
   }
   if (tile.type === 'UTILITY') {
-    const utilityMultiplier = state ? chaosRentMultiplier(state, tile.id) : 1;
+    const totalMultiplier = state ? totalRentMultiplier(state, tile.id) : 1;
+    const fmt = (n: number) => Math.round(n * 100) / 100;
     return (
       <>
         <div className="text-white/70">Price {formatMoney(tile.price)}</div>
-        <div className="text-white/80">1 owned: {UTILITY_MULTIPLIERS[0] * utilityMultiplier}× dice</div>
-        <div className="text-white/80">Both owned: {UTILITY_MULTIPLIERS[1] * utilityMultiplier}× dice</div>
-        {rentNote && <div className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{rentNote}</div>}
+        <div className="text-white/80">1 owned: {fmt(UTILITY_MULTIPLIERS[0] * totalMultiplier)}× dice</div>
+        <div className="text-white/80">Both owned: {fmt(UTILITY_MULTIPLIERS[1] * totalMultiplier)}× dice</div>
+        {notes.map((note) => (
+          <div key={note} className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{note}</div>
+        ))}
       </>
     );
   }

@@ -130,6 +130,7 @@ describe('room:rematch and late arrivals after GAME_OVER', () => {
         roundLimit: 8,
         maxBuildsPerTurn: 2,
         auctionTimerSec: 0,
+        mutators: ['rent-rush', 'underdog-boost'],
       });
       expect(rules).toMatchObject({ ok: true });
 
@@ -150,6 +151,7 @@ describe('room:rematch and late arrivals after GAME_OVER', () => {
         roundLimit: 8,
         requireFullSetForBuilding: false,
         evenBuilding: false,
+        mutators: ['rent-rush', 'underdog-boost'],
       });
 
       const socketByPlayer = new Map<string, Socket>([
@@ -264,6 +266,8 @@ describe('room:rematch and late arrivals after GAME_OVER', () => {
       );
       expect(fresh.round).toBe(1);
       expect(fresh.stats.netWorthByRound).toHaveLength(0);
+      // Mutators survive the rematch into the fresh game.
+      expect(fresh.houseRules.mutators).toEqual(['rent-rush', 'underdog-boost']);
     } finally {
       for (const socket of sockets) socket.close();
     }

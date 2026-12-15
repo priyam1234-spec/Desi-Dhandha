@@ -1,7 +1,7 @@
 import { migrateChaosState } from './chaos.ts';
 import { OWNABLE_TILE_IDS, netWorth } from './rent.ts';
 import { migrateGameStats } from './stats.ts';
-import { migrateHouseRules } from './types.ts';
+import { migrateHouseRules, sanitizeMutators } from './types.ts';
 import type { GameOverReason, GameOverResult, GameState, HouseRules, Phase, PlayerId, Standing } from './types.ts';
 
 function compareStandings(a: Standing, b: Standing): number {
@@ -85,17 +85,29 @@ export function migrateGameState(state: GameState): GameState {
     houseRules?: Partial<HouseRules> & { chaosEvents?: unknown };
     stats?: unknown;
     chaos?: unknown;
+    freeParkingPot?: unknown;
+    hotPropertyTileId?: unknown;
   };
   const needsRound = typeof raw.round !== 'number';
   const needsOrder = !Array.isArray(raw.bankruptcyOrder);
   const rules = raw.houseRules;
   const rulesWithoutChaos = !rules || (rules.chaosLevel === undefined && rules.chaosEvents === undefined);
+  const mutatorsRaw = rules?.mutators as unknown;
+  const mutatorsClean =
+    Array.isArray(mutatorsRaw) &&
+    mutatorsRaw.length === sanitizeMutators(mutatorsRaw).length &&
+    mutatorsRaw.every((id, i) => sanitizeMutators(mutatorsRaw)[i] === id);
   const needsRules =
     !rules ||
     rules.gameMode === undefined ||
     rules.roundLimit === undefined ||
     rulesWithoutChaos ||
+    !mutatorsClean ||
     (rules.gameMode === 'quick' && (rules.requireFullSetForBuilding !== false || rules.evenBuilding !== false));
+  const needsPot = typeof raw.freeParkingPot !== 'number' || !Number.isFinite(raw.freeParkingPot) || raw.freeParkingPot < 0;
+  const needsHot =
+    raw.hotPropertyTileId !== null &&
+    !(typeof raw.hotPropertyTileId === 'number' && state.props[raw.hotPropertyTileId] !== undefined);
   const chaosMigration = migrateChaosState(raw.chaos);
   const needsChaos = chaosMigration.changed;
   const stats = raw.stats as { players?: unknown; netWorthByRound?: unknown } | undefined;
@@ -113,7 +125,8 @@ export function migrateGameState(state: GameState): GameState {
       !Array.isArray(phase.winnerIds) ||
       !Array.isArray(phase.standings) ||
       !('winnerId' in phase));
-  if (!needsRound && !needsOrder && !needsRules && !needsOver && !needsStats && !needsChaos) return state;
+  if (!needsRound && !needsOrder && !needsRules && !needsOver && !needsStats && !needsChaos && !needsPot && !needsHot)
+    return state;
 
   const migratedRules = migrateHouseRules(rules);
   if (rulesWithoutChaos) migratedRules.chaosLevel = 'off';
@@ -126,6 +139,8 @@ export function migrateGameState(state: GameState): GameState {
       : (raw.bankruptcyOrder as PlayerId[]),
     stats: needsStats ? migrateGameStats(stats, state.players.map((p) => p.id)) : state.stats,
     chaos: needsChaos ? chaosMigration.state : state.chaos,
+    freeParkingPot: needsPot ? 0 : (raw.freeParkingPot as number),
+    hotPropertyTileId: needsHot ? null : (raw.hotPropertyTileId as number | null),
     phase: state.phase,
   };
   if (needsOver) {

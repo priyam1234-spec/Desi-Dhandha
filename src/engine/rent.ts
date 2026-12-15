@@ -10,7 +10,8 @@ import {
   isOwnable,
 } from '../data/boardData.ts';
 import type { ColorGroup } from '../data/boardData.ts';
-import { applyChaosRent } from './chaos.ts';
+import { chaosRentMultiplier } from './chaos.ts';
+import { mutatorRentMultiplier } from './mutators.ts';
 import type { GameState, PlayerId } from './types.ts';
 
 export const OWNABLE_TILE_IDS: readonly number[] = BOARD_TILES.filter(isOwnable).map((t) => t.id);
@@ -70,5 +71,26 @@ export function calcBaseRent(state: GameState, tileId: number, diceTotal: number
 
 /** Rent owed including any active chaos modifier (the single rent function for payments and UI). */
 export function calcRent(state: GameState, tileId: number, diceTotal: number): number {
-  return applyChaosRent(state, tileId, calcBaseRent(state, tileId, diceTotal));
+  return applyAllRentMultipliers(state, tileId, calcBaseRent(state, tileId, diceTotal));
+}
+
+/** Chaos × mutator rent multiplier for a tile (1 when nothing applies). */
+export function totalRentMultiplier(state: GameState, tileId: number, buildingsOverride?: number): number {
+  return chaosRentMultiplier(state, tileId, buildingsOverride) * mutatorRentMultiplier(state, tileId);
+}
+
+/**
+ * Applies every rent multiplier (Chaos events, Rent Rush, Hot Property) to a
+ * base amount with a single Math.ceil at the end — the one path shared by
+ * rent payments and every deed-card number, so they can never drift apart.
+ */
+export function applyAllRentMultipliers(
+  state: GameState,
+  tileId: number,
+  amount: number,
+  buildingsOverride?: number,
+): number {
+  if (amount <= 0) return 0;
+  const multiplier = totalRentMultiplier(state, tileId, buildingsOverride);
+  return multiplier === 1 ? amount : Math.ceil(amount * multiplier);
 }

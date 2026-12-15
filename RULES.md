@@ -18,11 +18,12 @@ The engine takes a `HouseRules` object at game start. Defaults:
 | `maxBuildsPerTurn` | `1` | Custom rule: a player may place at most this many houses or hotels per turn; `null` = unlimited (build as many as cash/supply allow). Replaces the old `oneBuildPerTurn` boolean (`true` → `1`, `false` → `null`); saved/lobby data with the legacy key is migrated automatically. |
 | `evenBuilding` | `true` | Standard rule: build and sell evenly across a complete set. `false` = custom rule: build/sell on any owned property, in any order. |
 | `sellRefundPct` | `50` | Buildings sell back at 50% of `houseCost` (configurable, e.g. 80%). |
-| `freeParkingJackpot` | `false` | ⚙️ **Not yet implemented** (parsed/stored only; Free Parking pays nothing). When implemented: Free Parking does nothing. `true` = taxes and bank fees fill a pot, paid out to whoever lands there. |
+| `freeParkingJackpot` | `false` | ⚙️ Legacy reserved flag. `true` migrates to the `'free-parking-jackpot'` mutator (see §8.5) and the two are kept in sync. |
 | `tradingAnytime` | `false` | Trades can only be proposed by the player whose turn it is (see §7). `true` = any time. |
 | `turnTimerSec` | `0` | **Online AFK turn timer** (server-enforced, see §9). `0` = off. Allowed values: `0, 30, 60, 90, 120`. |
 | `auctionTimerSec` | `15` | ⚙️ Auction ends this long after the last bid. |
 | `chaosLevel` | `'medium'` | Chaos events (see §8). `'off'` = none; `'mild'` fires every 4th round from round 3 (3, 7, 11…); `'medium'` every 3rd round from round 2 (2, 5, 8…); `'wild'` every 2nd round from round 2 (2, 4, 6…). Legacy `chaosEvents` boolean migrates `true` → `'mild'`, `false` → `'off'`; old saved states without either key migrate to `'off'`. |
+| `mutators` | `[]` | Optional lobby toggles applied to the whole game (see §8.5). Whitelist of at most 5 ids; unknown ids are rejected online and filtered out during migration. Old saved states without the key migrate to `[]`. |
 
 Starting cash is **not a stored house rule**: `createGame` derives it from `gameMode` (Classic M1,500, Quick M2,000), so clients cannot set arbitrary amounts. The server rejects every unknown rule key and any `gameMode`/`roundLimit`/`chaosLevel` outside the allowed values.
 
@@ -171,6 +172,22 @@ Selection is random among **eligible** events, excluding the last 3 events used 
 | 🚉 Wrong Platform | Two random active players who are not in Jail swap board positions; no landing effects and no GO salary (needs at least 2 such players on different tiles) |
 
 **Eligibility** beyond the table: Festival Rush needs at least one owned colour group; Wealth Tax, Chai Break, Lucky Draw, Pickpocket and Kitty Party need at least 2 active players; Jailbreak needs at least one player in Jail; Raid needs a single unique richest active player who is not in Jail; Cricket Win Bonus needs a property leader (someone owns a property and not all active players are tied); Jugaad Fix needs a mortgaged property; Building Inspection needs buildings on the board; Wrong Platform needs at least two non-jailed active players on different tiles. All other events are always eligible.
+
+---
+
+## 8.5 Mutators (optional lobby toggles)
+
+`HouseRules.mutators` is a whitelist of at most 5 ids (default `[]`), chosen in the lobby (locally, or by the online host via the validated `lobby:rules` gate) and applied to the whole game, including rematches. Active mutators show as chips in the HUD; tapping a chip lists them. They compose with Quick round limits, Chaos events and the turn timer.
+
+| Mutator | Effect |
+|---|---|
+| 🅿️ Free Parking Jackpot | Income Tax, Luxury Tax, bank-bound card fines (PAY/REPAIRS) and jail bail (voluntary or forced) go into a pot instead of vanishing; landing on Free Parking collects the whole pot. The pot is shown in the HUD, is **not** part of net worth, and chaos event payments never go into it. |
+| 🎁 Random Starting Deals | At game start each player gets 2 random unowned streets for free (no railways/utilities), from two different colour groups, so nobody can start with a complete set. Seeded by the setup RNG. |
+| 📈 Rent Rush | All rent ×1.5 for the whole game. Stacks multiplicatively with Chaos events and Hot Property; `Math.ceil` is applied once after all multipliers (payments and deed cards use the same function). |
+| 🔥 Hot Property | At the start of each round (round 1 included) one random owned, unmortgaged property has rent ×2 for that round. Shown in a HUD chip and on the property's card; changes every round. |
+| 🐢 Underdog Boost | At the start of each round from round 2, the active player(s) with the lowest net worth each receive M50 from the Bank. Ties all get paid; bankrupt players are excluded. |
+
+Round-start order: Underdog Boost payout → Hot Property re-roll → Chaos expiry/start/instant. A Quick-game final-round wrap ends the game before any of these.
 
 ---
 

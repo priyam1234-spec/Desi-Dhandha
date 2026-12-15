@@ -64,6 +64,8 @@ const PAYMENT_LABELS: Record<PaymentReason, string> = {
   CARD_COLLECT: 'card payout',
   CHAOS: 'chaos',
   TRADE: 'trade',
+  JACKPOT: 'Free Parking jackpot',
+  UNDERDOG: 'underdog boost',
 };
 
 // These payments already have their own sound (buy / build / auction), so skip the coin sound.

@@ -4,6 +4,7 @@ import {
   DOUBLES_TO_JAIL,
   JAIL_TILE_ID,
   MAX_JAIL_TURNS,
+  MUTATOR_AMOUNTS,
   RAILWAY_TILE_IDS,
   UTILITY_MULTIPLIERS,
   UTILITY_TILE_IDS,
@@ -14,9 +15,10 @@ import {
   unmortgageCost,
 } from '../data/boardData.ts';
 import type { GameCard, NearestRentRule, OwnableTile, PropertyTile } from '../data/boardData.ts';
-import { applyChaosRent, chaosOf, goSalaryFor, isChaosRound, jailBailFor, pickChaosEvent, planChaosInstant } from './chaos.ts';
+import { chaosOf, goSalaryFor, isChaosRound, jailBailFor, pickChaosEvent, planChaosInstant } from './chaos.ts';
 import { checkBuild, checkMortgage, checkSell, checkUnmortgage, planSell, sellUnit } from './manage.ts';
-import { OWNABLE_TILE_IDS, calcBaseRent, calcRent } from './rent.ts';
+import { freeParkingPotOf, hasMutator, jackpotActive, pickHotPropertyTile } from './mutators.ts';
+import { OWNABLE_TILE_IDS, applyAllRentMultipliers, calcBaseRent, calcRent, netWorth } from './rent.ts';
 import { shuffle } from './rng.ts';
 import { computeGameOverResult, migrateGameState } from './standings.ts';
 import { recordNetWorthRound, recordRent, recordTurn } from './stats.ts';
@@ -204,6 +206,16 @@ function transfer(c: Ctx, from: Payee, to: Payee, amount: number, reason: Paymen
   }
   if (to === 'BANK') c.s.bankFlow -= amount;
   else pl(c, to).cash += amount;
+  // Free Parking Jackpot: taxes, bank-bound card fines and bail fill the pot
+  // (still inside bankFlow accounting) instead of vanishing. Chaos event
+  // payments (reason CHAOS) and every other bank payment are excluded.
+  if (
+    to === 'BANK' &&
+    jackpotActive(c.s.houseRules) &&
+    (reason === 'TAX' || reason === 'CARD' || reason === 'BAIL')
+  ) {
+    c.s.freeParkingPot = freeParkingPotOf(c.s) + amount;
+  }
   if (c.trackStats && reason === 'RENT' && from !== 'BANK' && to !== 'BANK') recordRent(c.s, from, to, amount);
   c.ev.push({ type: 'PAYMENT', from, to, amount, reason });
 }
@@ -495,6 +507,7 @@ function advanceTurn(c: Ctx): void {
     return;
   }
   if (wrapped) s.round = finishedRound + 1;
+  if (wrapped) applyMutatorsAtRoundStart(c);
   if (wrapped) applyChaosAtRoundStart(c);
   s.currentIdx = i;
   s.turnNumber += 1;
@@ -509,6 +522,31 @@ function advanceTurn(c: Ctx): void {
     p.interestDebt = 0;
     s.after = 'ROLL';
     continueFlow(c);
+  }
+}
+
+/**
+ * Round-start mutators, before chaos expiry/start/instant:
+ * Underdog Boost (from round 2: lowest net-worth active player(s) get paid),
+ * then Hot Property re-roll for the new round.
+ */
+function applyMutatorsAtRoundStart(c: Ctx): void {
+  const s = c.s;
+  if (hasMutator(s.houseRules, 'underdog-boost') && s.round >= 2) {
+    const actives = s.players.filter((player) => !player.bankrupt);
+    if (actives.length > 0) {
+      const lowest = Math.min(...actives.map((player) => netWorth(s, player.id)));
+      for (const player of actives) {
+        if (netWorth(s, player.id) === lowest) {
+          transfer(c, 'BANK', player.id, MUTATOR_AMOUNTS.underdogBoost, 'UNDERDOG');
+        }
+      }
+    }
+  }
+  if (hasMutator(s.houseRules, 'hot-property')) {
+    const picked = pickHotPropertyTile(s, chaosOf(s).rngState);
+    s.hotPropertyTileId = picked.tileId;
+    s.chaos = { ...chaosOf(s), rngState: picked.rngState };
   }
 }
 
@@ -640,10 +678,10 @@ function resolveLanding(c: Ctx, p: Player, rule?: NearestRentRule): void {
       const diceTotal = dice ? dice[0] + dice[1] : 0;
       let rent: number;
       if (tile.type === 'RAILWAY' && rule === 'DOUBLE_RAILWAY_RENT') {
-        rent = applyChaosRent(c.s, tile.id, calcBaseRent(c.s, tile.id, diceTotal) * 2);
+        rent = applyAllRentMultipliers(c.s, tile.id, calcBaseRent(c.s, tile.id, diceTotal) * 2);
       } else if (tile.type === 'UTILITY' && rule === 'TEN_TIMES_DICE') {
         const d = rollDice(c, p.id, 'UTILITY_RENT');
-        rent = applyChaosRent(c.s, tile.id, UTILITY_MULTIPLIERS[1] * (d[0] + d[1]));
+        rent = applyAllRentMultipliers(c.s, tile.id, UTILITY_MULTIPLIERS[1] * (d[0] + d[1]));
       } else {
         rent = calcRent(c.s, tile.id, diceTotal);
       }
@@ -662,8 +700,18 @@ function resolveLanding(c: Ctx, p: Player, rule?: NearestRentRule): void {
     case 'GO_TO_JAIL':
       sendToJail(c, p);
       return;
+    case 'FREE_PARKING': {
+      if (jackpotActive(c.s.houseRules)) {
+        const pot = freeParkingPotOf(c.s);
+        if (pot > 0) {
+          c.s.freeParkingPot = 0;
+          transfer(c, 'BANK', p.id, pot, 'JACKPOT');
+        }
+      }
+      return;
+    }
     default:
-      return; // GO, JAIL (just visiting), FREE_PARKING
+      return; // GO, JAIL (just visiting)
   }
 }
 

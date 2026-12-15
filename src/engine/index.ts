@@ -25,4 +25,18 @@ export {
   planChaosInstant,
 } from './chaos.ts';
 export type { ChaosEventDef, ChaosRentScope } from './chaos.ts';
+export {
+  MUTATOR_LIST,
+  MUTATORS,
+  freeParkingPotOf,
+  hasMutator,
+  hotPropertyTileIdOf,
+  isHotProperty,
+  jackpotActive,
+  mutatorById,
+  mutatorRentMultiplier,
+  mutatorRentNotes,
+} from './mutators.ts';
+export type { MutatorDef } from './mutators.ts';
+export { applyAllRentMultipliers, totalRentMultiplier } from './rent.ts';
 export { createRng, shuffle, scriptedRng, diceScript } from './rng.ts';

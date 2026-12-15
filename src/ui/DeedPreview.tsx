@@ -1,6 +1,8 @@
 import { COLOR_GROUPS, RAILWAY_RENT, UTILITY_MULTIPLIERS, formatMoney, getTile, isOwnable, unmortgageCost } from '../data/boardData.ts';
 import type { BoardTile, OwnableTile, PropertyTile } from '../data/boardData.ts';
-import { applyChaosRent, chaosRentMultiplier, chaosRentNote } from '../engine/chaos.ts';
+import { chaosRentNote } from '../engine/chaos.ts';
+import { mutatorRentNotes } from '../engine/mutators.ts';
+import { applyAllRentMultipliers, totalRentMultiplier } from '../engine/rent.ts';
 import type { GameState } from '../engine/types.ts';
 import { groupColors, tokens } from '../theme/tokens.ts';
 
@@ -17,6 +19,7 @@ export function DeedPreview({ tileId, state, onClose }: { tileId: number; state:
   const ps = state.props[tileId];
   const owner = ps.ownerId ? state.players.find((p) => p.id === ps.ownerId) : null;
   const rentNote = chaosRentNote(state, tileId, tile.type === 'PROPERTY' ? 1 : undefined);
+  const extraNotes = mutatorRentNotes(state, tileId);
 
   return (
     <div className="panel w-full max-w-xs overflow-hidden text-sm">
@@ -44,7 +47,7 @@ export function DeedPreview({ tileId, state, onClose }: { tileId: number; state:
             {RENT_LABELS.map((label, i) => (
               <div key={label} className="flex justify-between gap-2 border-b border-white/5 pb-0.5">
                 <span className="text-white/60">{label}</span>
-                <span className="font-semibold">{money(applyChaosRent(state, tileId, (tile as PropertyTile).rent[i], i))}</span>
+                <span className="font-semibold">{money(applyAllRentMultipliers(state, tileId, (tile as PropertyTile).rent[i], i))}</span>
               </div>
             ))}
             <div className="flex justify-between pt-1 text-white/60">
@@ -56,9 +59,12 @@ export function DeedPreview({ tileId, state, onClose }: { tileId: number; state:
             </div>
           </>
         )}
-        {tile.type === 'RAILWAY' && <div className="text-white/60">Rent: {RAILWAY_RENT.map((r) => money(applyChaosRent(state, tileId, r))).join(' / ')} for 1–4 stations.</div>}
-        {tile.type === 'UTILITY' && <div className="text-white/60">Rent: {UTILITY_MULTIPLIERS.map((m) => `${m * chaosRentMultiplier(state, tileId)}× dice`).join(' (one owned) / ')} (both).</div>}
+        {tile.type === 'RAILWAY' && <div className="text-white/60">Rent: {RAILWAY_RENT.map((r) => money(applyAllRentMultipliers(state, tileId, r))).join(' / ')} for 1–4 stations.</div>}
+        {tile.type === 'UTILITY' && <div className="text-white/60">Rent: {UTILITY_MULTIPLIERS.map((m) => `${Math.round(m * totalRentMultiplier(state, tileId) * 100) / 100}× dice`).join(' (one owned) / ')} (both).</div>}
         {rentNote && <div className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{rentNote}</div>}
+        {extraNotes.map((note) => (
+          <div key={note} className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{note}</div>
+        ))}
 
         <div className="mt-1 flex justify-between border-t border-white/10 pt-1">
           <span className="text-white/60">Price</span>

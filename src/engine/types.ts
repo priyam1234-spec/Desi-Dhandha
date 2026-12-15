@@ -17,6 +17,38 @@ export function isChaosLevel(value: unknown): value is ChaosLevel {
   return typeof value === 'string' && (CHAOS_LEVELS as readonly string[]).includes(value);
 }
 
+export type MutatorId =
+  | 'free-parking-jackpot'
+  | 'random-starting-deals'
+  | 'rent-rush'
+  | 'hot-property'
+  | 'underdog-boost';
+
+export const MUTATOR_IDS: readonly MutatorId[] = [
+  'free-parking-jackpot',
+  'random-starting-deals',
+  'rent-rush',
+  'hot-property',
+  'underdog-boost',
+];
+
+export const MAX_MUTATORS = 5;
+
+export function isMutatorId(value: unknown): value is MutatorId {
+  return typeof value === 'string' && (MUTATOR_IDS as readonly string[]).includes(value);
+}
+
+/** Tolerant cleanup for saved/lobby data: keep known ids, dedupe, cap at MAX_MUTATORS. */
+export function sanitizeMutators(raw: unknown): MutatorId[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MutatorId[] = [];
+  for (const value of raw) {
+    if (isMutatorId(value) && !out.includes(value)) out.push(value);
+    if (out.length >= MAX_MUTATORS) break;
+  }
+  return out;
+}
+
 export interface HouseRules {
   /** Classic runs until one player remains; Quick ends at roundLimit. */
   gameMode: GameMode;
@@ -30,7 +62,7 @@ export interface HouseRules {
   evenBuilding: boolean;
   /** Percent of houseCost returned when selling a building. */
   sellRefundPct: number;
-  /** NOT IMPLEMENTED YET — reserved. */
+  /** Reserved legacy flag: true migrates to the 'free-parking-jackpot' mutator (see migrateHouseRules). */
   freeParkingJackpot: boolean;
   /** false = a trade may only be proposed by the player whose turn it is. */
   tradingAnytime: boolean;
@@ -40,6 +72,8 @@ export interface HouseRules {
   auctionTimerSec: number;
   /** Chaos events schedule; see src/engine/chaos.ts. Legacy `chaosEvents` boolean migrates to mild/off. */
   chaosLevel: ChaosLevel;
+  /** Optional lobby toggles applied to the whole game; see src/engine/mutators.ts. */
+  mutators: MutatorId[];
 }
 
 export const DEFAULT_HOUSE_RULES: HouseRules = {
@@ -54,6 +88,7 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   turnTimerSec: 0,
   auctionTimerSec: 15,
   chaosLevel: 'medium',
+  mutators: [],
 };
 
 type HouseRuleKey = keyof HouseRules;
@@ -70,6 +105,7 @@ const HOUSE_RULE_KEYS: ReadonlySet<string> = new Set<HouseRuleKey>([
   'turnTimerSec',
   'auctionTimerSec',
   'chaosLevel',
+  'mutators',
 ]);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -105,6 +141,11 @@ function parseHouseRuleValue(key: HouseRuleKey, value: unknown): { ok: true; val
       return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? { ok: true, value } : { ok: false };
     case 'chaosLevel':
       return isChaosLevel(value) ? { ok: true, value } : { ok: false };
+    case 'mutators': {
+      if (!Array.isArray(value) || value.length > MAX_MUTATORS) return { ok: false };
+      if (!value.every((entry) => isMutatorId(entry))) return { ok: false };
+      return { ok: true, value: [...new Set(value)] as MutatorId[] };
+    }
   }
 }
 
@@ -143,6 +184,9 @@ function assignHouseRule(target: Partial<HouseRules>, key: HouseRuleKey, value: 
     case 'chaosLevel':
       target.chaosLevel = value as ChaosLevel;
       break;
+    case 'mutators':
+      target.mutators = value as MutatorId[];
+      break;
   }
 }
 
@@ -161,10 +205,22 @@ export function migrateHouseRules(raw: unknown): HouseRules {
   else if (raw.chaosEvents === false) patch.chaosLevel = 'off';
   for (const [key, value] of Object.entries(raw)) {
     if (key === 'oneBuildPerTurn' || key === 'chaosEvents' || !HOUSE_RULE_KEYS.has(key)) continue;
+    // Mutators migrate tolerantly (filter/dedupe/cap) instead of strict-parse,
+    // so one unknown id in old saved data doesn't drop the whole list.
+    if (key === 'mutators') {
+      patch.mutators = sanitizeMutators(value);
+      continue;
+    }
     const parsed = parseHouseRuleValue(key as HouseRuleKey, value);
     if (parsed.ok) assignHouseRule(patch, key as HouseRuleKey, parsed.value);
   }
   const migrated = { ...result, ...patch };
+  migrated.mutators = sanitizeMutators(migrated.mutators);
+  // Legacy reserved flag: an old `freeParkingJackpot: true` turns the mutator on.
+  if (raw.freeParkingJackpot === true && !migrated.mutators.includes('free-parking-jackpot')) {
+    migrated.mutators = [...migrated.mutators, 'free-parking-jackpot'];
+  }
+  migrated.freeParkingJackpot = migrated.mutators.includes('free-parking-jackpot');
   if (migrated.gameMode === 'quick') {
     migrated.requireFullSetForBuilding = false;
     migrated.evenBuilding = false;
@@ -195,6 +251,10 @@ export function validateHouseRulesPatch(raw: unknown): HouseRulesPatchResult {
     const parsed = parseHouseRuleValue(key as HouseRuleKey, value);
     if (!parsed.ok) return { ok: false, error: `Invalid value for house rule "${key}"` };
     assignHouseRule(patch, key as HouseRuleKey, parsed.value);
+  }
+  // Keep the legacy boolean in sync when a patch sets the mutator list explicitly.
+  if (patch.mutators !== undefined && patch.freeParkingJackpot === undefined) {
+    patch.freeParkingJackpot = patch.mutators.includes('free-parking-jackpot');
   }
   return { ok: true, value: patch };
 }
@@ -420,6 +480,10 @@ export interface GameState {
   /** Bookkeeping only; never read by rules, bots or legal-action checks. */
   stats: GameStats;
   chaos: ChaosState;
+  /** Free Parking Jackpot mutator: taxes/fines/bail banked here instead of vanishing. Not part of net worth. */
+  freeParkingPot: number;
+  /** Hot Property mutator: tile whose rent is doubled this round; null when none/inactive. */
+  hotPropertyTileId: number | null;
 }
 
 type A<T extends string, X extends object = object> = { type: T; playerId: PlayerId } & X;
@@ -456,7 +520,9 @@ export type PaymentReason =
   | 'BANKRUPTCY'
   | 'CARD_COLLECT'
   | 'CHAOS'
-  | 'TRADE';
+  | 'TRADE'
+  | 'JACKPOT'
+  | 'UNDERDOG';
 
 export type GameEvent =
   | { type: 'OPENING_ROLLS'; rolls: Array<{ playerId: PlayerId; total: number }> }

@@ -7,7 +7,8 @@ import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import { GAME_MODE_PRESETS, ROUND_LIMIT_OPTIONS } from '../engine/gameModes.ts';
 import type { GameMode, RoundLimit } from '../engine/gameModes.ts';
 import { CHAOS_LEVELS, DEFAULT_HOUSE_RULES } from '../engine/types.ts';
-import type { ChaosLevel } from '../engine/types.ts';
+import type { ChaosLevel, MutatorId } from '../engine/types.ts';
+import { MutatorPicker } from './MutatorPicker.tsx';
 import { SeatRow } from './SeatRow.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
 import type { LocalConfig, Seat } from './types.ts';
@@ -281,6 +282,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
   const [sellRefundPct, setSellRefundPct] = useState(DEFAULT_HOUSE_RULES.sellRefundPct);
   const [tradingAnytime, setTradingAnytime] = useState(DEFAULT_HOUSE_RULES.tradingAnytime);
   const [chaosLevel, setChaosLevel] = useState<ChaosLevel>(DEFAULT_HOUSE_RULES.chaosLevel);
+  const [mutators, setMutators] = useState<MutatorId[]>(DEFAULT_HOUSE_RULES.mutators);
 
   const selectMode = (mode: GameMode) => {
     const preset = GAME_MODE_PRESETS[mode];
@@ -337,6 +339,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
     sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
     tradingAnytime !== DEFAULT_HOUSE_RULES.tradingAnytime,
     chaosLevel !== DEFAULT_HOUSE_RULES.chaosLevel,
+    mutators.length > 0,
   ].filter(Boolean).length;
   const rulesSummary =
     changedRules === 0 ? 'Standard table rules' : `${changedRules} custom rule${changedRules === 1 ? '' : 's'}`;
@@ -352,9 +355,10 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
         maxBuildsPerTurn,
         evenBuilding,
         sellRefundPct,
-        freeParkingJackpot: DEFAULT_HOUSE_RULES.freeParkingJackpot,
+        freeParkingJackpot: mutators.includes('free-parking-jackpot'),
         tradingAnytime,
         chaosLevel,
+        mutators,
       },
     });
   };
@@ -558,6 +562,9 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
                     </option>
                   ))}
                 </RuleSelect>
+              </div>
+              <div className="mt-4">
+                <MutatorPicker value={mutators} onChange={setMutators} />
               </div>
             </div>
           )}

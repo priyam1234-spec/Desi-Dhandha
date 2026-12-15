@@ -6,7 +6,9 @@ import {
   getTile,
   isOwnable,
 } from '../data/boardData.ts';
-import { applyChaosRent, chaosRentMultiplier, chaosRentNote } from '../engine/chaos.ts';
+import { chaosRentNote } from '../engine/chaos.ts';
+import { mutatorRentNotes } from '../engine/mutators.ts';
+import { applyAllRentMultipliers, totalRentMultiplier } from '../engine/rent.ts';
 import type { GameState, PlayerId } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
 import { tokens } from '../theme/tokens.ts';
@@ -48,22 +50,23 @@ export function BuyDeedCard({ tileId, state, viewerId, forceVisible = false, hid
 
   if (tile.type === 'PROPERTY') {
     tile.rent.forEach((rent, i) =>
-      rows.push({ label: RENT_LABELS[i], value: formatMoney(applyChaosRent(state, tileId, rent, i)) }),
+      rows.push({ label: RENT_LABELS[i], value: formatMoney(applyAllRentMultipliers(state, tileId, rent, i)) }),
     );
     const info = COLOR_GROUPS[tile.colorGroup];
     const owned = info.tileIds.filter((id) => state.props[id].ownerId === viewerId).length;
     if (owned > 0) setLine = `You own ${owned} of ${info.tileIds.length} in this set`;
   } else if (tile.type === 'RAILWAY') {
     RAILWAY_RENT.forEach((rent, i) =>
-      rows.push({ label: STATION_LABELS[i], value: formatMoney(applyChaosRent(state, tileId, rent)) }),
+      rows.push({ label: STATION_LABELS[i], value: formatMoney(applyAllRentMultipliers(state, tileId, rent)) }),
     );
   } else {
-    const chaosMult = chaosRentMultiplier(state, tileId);
-    UTILITY_MULTIPLIERS.forEach((mult, i) =>
-      rows.push({ label: i === 0 ? '1 owned' : 'Both owned', value: `${mult * chaosMult}× dice` }),
+    const mult = totalRentMultiplier(state, tileId);
+    UTILITY_MULTIPLIERS.forEach((m, i) =>
+      rows.push({ label: i === 0 ? '1 owned' : 'Both owned', value: `${Math.round(m * mult * 100) / 100}× dice` }),
     );
   }
   const rentNote = chaosRentNote(state, tileId, tile.type === 'PROPERTY' ? 1 : undefined);
+  const extraNotes = mutatorRentNotes(state, tileId);
 
   return (
     <div
@@ -115,6 +118,9 @@ export function BuyDeedCard({ tileId, state, viewerId, forceVisible = false, hid
           </div>
         )}
         {rentNote && <div className="mt-0.5 font-semibold text-gold">{rentNote}</div>}
+        {extraNotes.map((note) => (
+          <div key={note} className="mt-0.5 font-semibold text-gold">{note}</div>
+        ))}
         {setLine && <div className="mt-0.5 font-semibold text-gold">{setLine}</div>}
         {!hideCashAfter && (
           <div
