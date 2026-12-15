@@ -54,8 +54,6 @@ export function createGameOverFixture(): { config: LocalConfig; state: GameState
   fixture.props[16] = { ownerId: guest.id, mortgaged: false, buildings: 1 };
   fixture.props[12] = { ownerId: bot.id, mortgaged: false, buildings: 3 };
   fixture.props[6] = { ownerId: bot.id, mortgaged: false, buildings: 1 };
-  fixture.props[1] = { ownerId: shark.id, mortgaged: true, buildings: 0 };
-  fixture.props[3] = { ownerId: shark.id, mortgaged: true, buildings: 0 };
   fixture.houseSupply = 12;
   fixture.hotelSupply = 2;
 

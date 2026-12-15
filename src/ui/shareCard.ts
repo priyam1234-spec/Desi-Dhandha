@@ -73,7 +73,7 @@ export function paintShareCard(ctx: CanvasRenderingContext2D, state: GameState, 
 
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
   ctx.font = '600 24px sans-serif';
-  ctx.fillText('CHAOS EDITION · FINAL RESULT', CARD_W / 2, 148);
+  ctx.fillText('FINAL RESULT', CARD_W / 2, 148);
 
   ctx.font = '96px "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
   ctx.fillText('🏆', CARD_W / 2, 316);
@@ -86,6 +86,12 @@ export function paintShareCard(ctx: CanvasRenderingContext2D, state: GameState, 
   ctx.fillStyle = 'rgba(255,255,255,0.68)';
   ctx.font = '500 31px sans-serif';
   ctx.fillText(gameOverReasonText(result.reason), CARD_W / 2, 482);
+
+  const { gameMode, roundLimit } = state.houseRules;
+  const modeText = gameMode === 'quick' ? (roundLimit ? `Quick · ${roundLimit} rounds` : 'Quick') : 'Classic';
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.font = '600 25px sans-serif';
+  ctx.fillText(modeText, CARD_W / 2, 526);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(242, 193, 78, 0.95)';
@@ -128,11 +134,15 @@ export function paintShareCard(ctx: CanvasRenderingContext2D, state: GameState, 
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#7ee7a8';
-    ctx.font = '900 38px sans-serif';
-    ctx.fillText(formatMoney(standing.netWorth), 954, y + 50);
+    const netText = formatMoney(standing.netWorth);
+    const netSize = fitText(ctx, netText, 320, 38, '900');
+    ctx.font = `900 ${netSize}px sans-serif`;
+    ctx.fillText(netText, 954, y + 50);
+    const cashText = `${formatMoney(standing.cash)} cash`;
+    const cashSize = fitText(ctx, cashText, 320, 22, '500');
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.font = '500 22px sans-serif';
-    ctx.fillText(`${formatMoney(standing.cash)} cash`, 954, y + 86);
+    ctx.font = `500 ${cashSize}px sans-serif`;
+    ctx.fillText(cashText, 954, y + 86);
   });
 
   const footerY = rows.length >= 3 ? 1154 : Math.min(940, 610 + rows.length * 142 + 90);
@@ -146,7 +156,8 @@ export function paintShareCard(ctx: CanvasRenderingContext2D, state: GameState, 
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(255,255,255,0.72)';
   ctx.font = '600 26px sans-serif';
-  ctx.fillText(GAME_LINK, CARD_W / 2, footerY + 54);
+  const displayLink = GAME_LINK.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  ctx.fillText(`Play free: ${displayLink}`, CARD_W / 2, footerY + 54);
   ctx.fillStyle = 'rgba(242,193,78,0.82)';
   ctx.font = '600 22px sans-serif';
   ctx.fillText(`Made by ${AUTHOR_NAME}`, CARD_W / 2, footerY + 94);

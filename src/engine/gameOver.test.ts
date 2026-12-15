@@ -78,6 +78,37 @@ describe('round counting', () => {
   });
 });
 
+describe('eliminated players hold no assets', () => {
+  it('returns a bankrupt-to-bank player’s properties to the bank, unowned', () => {
+    const s = makeGame(3);
+    own(s, 1, P(0));
+    own(s, 3, P(0), 0, true);
+    setCash(s, P(0), 0);
+    s.phase = { kind: 'DEBT' };
+    s.debtQueue = [{ debtorId: P(0), payments: [{ to: 'BANK', amount: 500 }], reason: 'TAX' }];
+    const after = act(s, { type: 'DECLARE_BANKRUPTCY', playerId: P(0) }).state;
+    expect(after.players[0].bankrupt).toBe(true);
+    expect(after.props[1].ownerId).toBeNull();
+    expect(after.props[3].ownerId).toBeNull();
+    const row = computeStandings(after).find((standing) => standing.playerId === P(0));
+    expect(row).toMatchObject({ eliminated: true, propertyCount: 0, buildingCount: 0, cash: 0, netWorth: 0 });
+  });
+
+  it('transfers a bankrupt-to-player debtor’s properties to the creditor', () => {
+    const s = makeGame(3);
+    own(s, 1, P(0));
+    own(s, 5, P(0));
+    setCash(s, P(0), 0);
+    s.phase = { kind: 'DEBT' };
+    s.debtQueue = [{ debtorId: P(0), payments: [{ to: P(1), amount: 500 }], reason: 'RENT' }];
+    const after = act(s, { type: 'DECLARE_BANKRUPTCY', playerId: P(0) }).state;
+    expect(after.props[1].ownerId).toBe(P(1));
+    expect(after.props[5].ownerId).toBe(P(1));
+    const row = computeStandings(after).find((standing) => standing.playerId === P(0));
+    expect(row).toMatchObject({ eliminated: true, propertyCount: 0, buildingCount: 0, cash: 0, netWorth: 0 });
+  });
+});
+
 describe('round limit', () => {
   it('ends the game before start-of-turn debt/interest when the final round wraps', () => {
     const s = makeGame(2, { houseRules: { gameMode: 'quick', roundLimit: 8 } });

@@ -1,6 +1,6 @@
 import { formatMoney } from '../data/boardData.ts';
 import { netWorth } from '../engine/rent.ts';
-import type { GameState, PlayerId, Standing } from '../engine/types.ts';
+import type { GameOverResult, GameState, PlayerId, Standing } from '../engine/types.ts';
 
 export interface ResultAward {
   id: 'richest' | 'rent' | 'properties';
@@ -21,9 +21,21 @@ export function gameOverReasonText(reason: 'LAST_PLAYER' | 'ROUND_LIMIT'): strin
 }
 
 export function gameOverReasonDetail(reason: 'LAST_PLAYER' | 'ROUND_LIMIT'): string {
-  return reason === 'ROUND_LIMIT'
-    ? 'Round limit reached — highest net worth wins.'
-    : 'Last solvent player standing. Paisa hi paisa!';
+  return reason === 'ROUND_LIMIT' ? 'Highest net worth wins.' : '';
+}
+
+export function winnerTitle(state: GameState, result: GameOverResult, viewerId: PlayerId): string {
+  const winners = result.winnerIds
+    .map((id) => state.players.find((player) => player.id === id))
+    .filter((player): player is NonNullable<typeof player> => Boolean(player));
+  if (winners.length === 0) return 'Game over';
+  const nameFor = (player: (typeof winners)[number]) =>
+    player.id === viewerId && !player.isBot ? 'you' : player.name;
+  if (winners.length === 1) {
+    return winners[0].id === viewerId && !winners[0].isBot ? 'You win!' : `${winners[0].name} wins!`;
+  }
+  const names = winners.map(nameFor);
+  return `It's a tie between ${names.slice(0, -1).join(', ')}${names.length > 2 ? ',' : ''} and ${names[names.length - 1]}`;
 }
 
 export function displayName(state: GameState, id: PlayerId, viewerId: PlayerId): string {

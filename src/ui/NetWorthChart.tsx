@@ -1,4 +1,4 @@
-import { DESI_TOKENS, formatMoney } from '../data/boardData.ts';
+import { CURRENCY_SYMBOL, DESI_TOKENS, formatMoney } from '../data/boardData.ts';
 import type { GameState, PlayerId } from '../engine/types.ts';
 import { netWorthSeries } from './results.ts';
 
@@ -9,7 +9,7 @@ export function NetWorthChart({ state, viewerId }: { state: GameState; viewerId:
   const finalValues = points.at(-1)?.values ?? {};
   const width = 640;
   const height = 260;
-  const pad = { left: 48, right: 28, top: 18, bottom: 34 };
+  const pad = { left: 48, right: 28, top: 18, bottom: 42 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   let max = 1;
@@ -48,7 +48,7 @@ export function NetWorthChart({ state, viewerId }: { state: GameState; viewerId:
                 strokeWidth="1"
               />
               <text x={pad.left - 6} y={y(value) + 3} textAnchor="end" fontSize="10" fill="rgba(255,255,255,0.45)">
-                {value >= 1000 ? `${Math.round(value / 100) / 10}k` : value}
+                {value >= 1000 ? `${CURRENCY_SYMBOL}${Math.round(value / 100) / 10}k` : `${CURRENCY_SYMBOL}${value}`}
               </text>
             </g>
           ))}
@@ -58,7 +58,7 @@ export function NetWorthChart({ state, viewerId }: { state: GameState; viewerId:
               <text
                 key={`label-${point.label}-${index}`}
                 x={x(index)}
-                y={height - 10}
+                y={height - 14}
                 textAnchor="middle"
                 fontSize="10"
                 fill={point.final ? '#f2c14e' : 'rgba(255,255,255,0.5)'}
