@@ -13,6 +13,7 @@ import { ERR_DUPLICATE_NAME_ACTIVE, ERR_RECLAIMABLE, ROOM_NOT_FOUND_ERROR } from
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
 import { SeatRow } from './SeatRow.tsx';
 import { MutatorPicker } from './MutatorPicker.tsx';
+import { RuleSwitch } from './Switch.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
 import { CheckIcon, CopyIcon, InviteButton } from './InviteButton.tsx';
 import { normalizeRoomCode, ROOM_CODE_LENGTH, roomCodeFromLocation } from '../utils/roomCode.ts';
@@ -140,50 +141,6 @@ function ErrorNotice({
         ) : null}
       </div>
     </div>
-  );
-}
-
-function RuleSwitch({
-  label,
-  description,
-  checked,
-  onChange,
-  disabled = false,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <label className="flex min-h-11 cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/10 bg-black/20 p-3 transition hover:bg-white/[0.04] focus-within:ring-2 focus-within:ring-gold focus-within:ring-offset-2 focus-within:ring-offset-feltdark">
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold text-ink">{label}</span>
-        <span className="mt-0.5 block text-xs leading-5 text-ink/65">{description}</span>
-      </span>
-      <span className="relative mt-1 h-6 w-11 shrink-0">
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={(event) => onChange(event.target.checked)}
-          disabled={disabled}
-          className="sr-only"
-        />
-        <span
-          aria-hidden="true"
-          className={`absolute inset-0 rounded-full border transition ${
-            checked ? 'border-gold/60 bg-gold/25' : 'border-white/15 bg-black/30'
-          }`}
-        />
-        <span
-          aria-hidden="true"
-          className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full transition-transform ${
-            checked ? 'translate-x-5 bg-gold' : 'bg-ink/50'
-          }`}
-        />
-      </span>
-    </label>
   );
 }
 
@@ -1167,8 +1124,34 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
               ) : (
                 <div>
                   <p className="mb-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs leading-5 text-ink/70">
-                    Only the host can change rules.
+                    Host controls this — house rules are read-only for you.
                   </p>
+                  <div className="mb-3 grid gap-2 sm:grid-cols-2">
+                    <RuleSwitch
+                      label="Require full color set"
+                      description="On: only build after completing a set. Off: build on any owned city."
+                      checked={lobby.houseRules.requireFullSetForBuilding}
+                      onChange={() => undefined}
+                      disabled
+                      hint="Host controls this"
+                    />
+                    <RuleSwitch
+                      label="Even building"
+                      description="On: build evenly across the set before upgrading."
+                      checked={lobby.houseRules.evenBuilding}
+                      onChange={() => undefined}
+                      disabled
+                      hint="Host controls this"
+                    />
+                    <RuleSwitch
+                      label="Trading any time"
+                      description="On: any player can propose a trade on any turn."
+                      checked={lobby.houseRules.tradingAnytime}
+                      onChange={() => undefined}
+                      disabled
+                      hint="Host controls this"
+                    />
+                  </div>
                   <dl className="grid gap-2 sm:grid-cols-2">
                     {[
                       { label: 'Game mode', value: lobby.houseRules.gameMode === 'quick' ? 'Quick' : 'Classic' },
@@ -1176,16 +1159,10 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                         ? [{ label: 'Round limit', value: `${lobby.houseRules.roundLimit ?? 0} rounds` }]
                         : []),
                       {
-                        label: 'Require full color set',
-                        value: lobby.houseRules.requireFullSetForBuilding ? 'On' : 'Off',
-                      },
-                      {
                         label: 'Buildings per turn',
                         value: lobby.houseRules.maxBuildsPerTurn === null ? 'Unlimited' : `${lobby.houseRules.maxBuildsPerTurn} per turn`,
                       },
-                      { label: 'Even building', value: lobby.houseRules.evenBuilding ? 'On' : 'Off' },
                       { label: 'Sell refund', value: `${lobby.houseRules.sellRefundPct}%` },
-                      { label: 'Trading any time', value: lobby.houseRules.tradingAnytime ? 'On' : 'Off' },
                       {
                         label: 'Chaos level',
                         value:

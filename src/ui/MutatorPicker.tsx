@@ -1,11 +1,13 @@
 import { MAX_MUTATORS } from '../engine/types.ts';
 import type { MutatorId } from '../engine/types.ts';
 import { MUTATOR_LIST } from '../engine/mutators.ts';
+import { RuleSwitch } from './Switch.tsx';
 
 /**
- * "Mutators (optional)" lobby section: one checkbox + one-line description
+ * "Mutators (optional)" lobby section: one switch + one-line description
  * per mutator. Shared by the local and online lobbies; online games send the
- * selection through the host-only `lobby:rules` gate.
+ * selection through the host-only `lobby:rules` gate. Non-hosts see the real
+ * state dimmed with a "Host controls this" hint (`disabled`).
  */
 export function MutatorPicker({
   value,
@@ -38,40 +40,20 @@ export function MutatorPicker({
           const checked = value.includes(def.id);
           const capped = !checked && value.length >= MAX_MUTATORS;
           return (
-            <label
+            <RuleSwitch
               key={def.id}
-              className="flex min-h-11 cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/10 bg-black/20 p-3 transition hover:bg-white/[0.04] focus-within:ring-2 focus-within:ring-gold focus-within:ring-offset-2 focus-within:ring-offset-feltdark"
-            >
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-ink">
+              label={
+                <>
                   <span aria-hidden="true">{def.emoji} </span>
                   {def.name}
-                </span>
-                <span className="mt-0.5 block text-xs leading-5 text-ink/65">{def.description}</span>
-              </span>
-              <span className="relative mt-1 h-6 w-11 shrink-0">
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={disabled || capped}
-                  onChange={(event) => toggle(def.id, event.target.checked)}
-                  aria-label={def.name}
-                  className="sr-only"
-                />
-                <span
-                  aria-hidden="true"
-                  className={`absolute inset-0 rounded-full border transition ${
-                    checked ? 'border-gold/60 bg-gold/25' : 'border-white/15 bg-black/30'
-                  }`}
-                />
-                <span
-                  aria-hidden="true"
-                  className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full transition-transform ${
-                    checked ? 'translate-x-5 bg-gold' : 'bg-ink/50'
-                  }`}
-                />
-              </span>
-            </label>
+                </>
+              }
+              description={def.description}
+              checked={checked}
+              onChange={(next) => toggle(def.id, next)}
+              disabled={disabled || capped}
+              hint={disabled ? 'Host controls this' : undefined}
+            />
           );
         })}
       </div>

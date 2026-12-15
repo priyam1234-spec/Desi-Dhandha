@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getMotionPreference, setMotionPreference } from './motion.ts';
 import type { MotionPreference } from './motion.ts';
 import { Modal } from './Modal.tsx';
+import { Switch } from './Switch.tsx';
 
 const MOTION_OPTIONS: { value: MotionPreference; label: string; hint: string }[] = [
   { value: 'system', label: 'Follow system', hint: 'Match this device’s motion setting.' },
@@ -58,28 +59,7 @@ export function SettingsModal({
             </h3>
             <p className="mt-1 text-sm leading-6 text-ink/70">Clicks, dice and card cues.</p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={!muted}
-            aria-labelledby="settings-sound-label"
-            onClick={() => onMutedChange(!muted)}
-            className="flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-bold text-ink/80 transition hover:bg-white/10"
-          >
-            <span>{muted ? 'Off' : 'On'}</span>
-            <span
-              aria-hidden="true"
-              className={`relative h-6 w-11 rounded-full border transition ${
-                muted ? 'border-white/15 bg-black/30' : 'border-gold/50 bg-gold/25'
-              }`}
-            >
-              <span
-                className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full shadow transition-transform ${
-                  muted ? 'bg-ink/50' : 'translate-x-5 bg-gold'
-                }`}
-              />
-            </span>
-          </button>
+          <Switch checked={!muted} onChange={(checked) => onMutedChange(!checked)} labelledBy="settings-sound-label" />
         </section>
 
         <fieldset>

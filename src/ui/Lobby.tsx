@@ -9,6 +9,7 @@ import type { GameMode, RoundLimit } from '../engine/gameModes.ts';
 import { CHAOS_LEVELS, DEFAULT_HOUSE_RULES } from '../engine/types.ts';
 import type { ChaosLevel, MutatorId } from '../engine/types.ts';
 import { MutatorPicker } from './MutatorPicker.tsx';
+import { RuleSwitch } from './Switch.tsx';
 import { SeatRow } from './SeatRow.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
 import type { LocalConfig, Seat } from './types.ts';
@@ -57,44 +58,6 @@ function botLabel(level: BotLevel): string {
 function colorLabel(hex: string): string {
   const name = colorName(hex);
   return name.charAt(0).toUpperCase() + name.slice(1);
-}
-
-function RuleSwitch({
-  label,
-  description,
-  checked,
-  onChange,
-  disabled = false,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <label className="flex min-h-11 cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/10 bg-black/20 p-3 transition hover:bg-white/[0.04] focus-within:ring-2 focus-within:ring-gold focus-within:ring-offset-2 focus-within:ring-offset-feltdark">
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold text-ink">{label}</span>
-        <span className="mt-0.5 block text-xs leading-5 text-ink/65">{description}</span>
-      </span>
-      <span className="relative mt-1 h-6 w-11 shrink-0">
-        <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} disabled={disabled} className="sr-only" />
-        <span
-          aria-hidden="true"
-          className={`absolute inset-0 rounded-full border transition ${
-            checked ? 'border-gold/60 bg-gold/25' : 'border-white/15 bg-black/30'
-          }`}
-        />
-        <span
-          aria-hidden="true"
-          className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full transition-transform ${
-            checked ? 'translate-x-5 bg-gold' : 'bg-ink/50'
-          }`}
-        />
-      </span>
-    </label>
-  );
 }
 
 function RuleSelect({
