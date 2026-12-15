@@ -42,8 +42,32 @@ function saveView3DPreference(enabled: boolean): void {
   try {
     localStorage.setItem(VIEW3D_KEY, enabled ? '3d' : '2d');
   } catch {
-    // storage unavailable (private mode etc.) — toggle just won't persist
+    // storage unavailable — toggle just won't persist
   }
+}
+
+let board3DPreloaded = false;
+
+/** Don't preload the 3D chunk on Save-Data or slow (2g/3g) connections. */
+function shouldPreloadBoard3D(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const conn = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  if (conn?.saveData) return false;
+  const et = conn?.effectiveType;
+  return et !== '2g' && et !== '3g' && et !== 'slow-2g';
+}
+
+/** Warm the lazy 3D chunk so toggling to 3D feels instant (no-op if skipped/already warm). */
+function preloadBoard3D(): void {
+  if (board3DPreloaded || !shouldPreloadBoard3D()) return;
+  board3DPreloaded = true;
+  void import('../render3d/Board3D.tsx').catch(() => {
+    board3DPreloaded = false;
+  });
 }
 
 const GROUP_LABELS_KEY = 'desi-group-labels';
@@ -261,6 +285,26 @@ export function GameScreen({
     setViewNotice('3D view stopped (graphics context lost) — switched back to 2D.');
     trackEvent('view_mode_changed', { mode: '2d' });
   }, []);
+
+  // Warm the lazy 3D chunk on idle so toggling to 3D feels instant; skipped on
+  // Save-Data / slow connections and when 3D is unavailable or already on.
+  useEffect(() => {
+    if (view3D || webglUnavailable) return;
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    if (ric) {
+      const id = ric(() => preloadBoard3D(), { timeout: 2000 });
+      return () => {
+        const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+        cic?.(id);
+      };
+    }
+    const timer = window.setTimeout(() => preloadBoard3D(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [view3D, webglUnavailable]);
   const [muted, setMutedState] = useState(isMuted());
   const [afkToastDismissed, setAfkToastDismissed] = useState(false);
   const prevBotCoverRef = useRef(false);
@@ -686,6 +730,8 @@ export function GameScreen({
             aria-label={use3D ? 'Switch to 2D board' : 'Switch to 3D board'}
             title={use3D ? 'Switch to 2D board' : 'Switch to 3D board'}
             onClick={() => toggleView3D(!view3D)}
+            onMouseEnter={() => preloadBoard3D()}
+            onFocus={() => preloadBoard3D()}
           >
             {use3D ? '🧊 3D' : '▦ 2D'}
           </button>

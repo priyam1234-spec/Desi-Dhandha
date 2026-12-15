@@ -9,8 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
-import * as THREE from 'three';
+import { BoxGeometry, Camera, CanvasTexture, CircleGeometry, CylinderGeometry, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Plane, Raycaster, SphereGeometry, SRGBColorSpace, Vector2, Vector3 } from 'three';
 import { BOARD_TILES, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { BoardTile, TileIcon } from '../data/boardData.ts';
 import type { GameEvent, GameState, Player } from '../engine/types.ts';
@@ -18,18 +17,22 @@ import { prefersReducedMotion } from '../ui/motion.ts';
 import { BOARD_UNITS, TOKEN_FOOTPRINT_RADIUS, rotatedSideTextLayout, sideFor, tileIdAtPoint, tileIndexToPosition, tileTextZoneRectWithStrips, tokenRadiusForCount, tokenSlotPosition } from './layout.ts';
 import { BOARD_CAMERA_FOV_DEG, cameraPositionForAspect } from './camera.ts';
 import {
+  AZIMUTH_PER_PX,
   DEFAULT_CAMERA_VIEW,
+  FOLLOW_PAUSE_MS,
   TAP_MOVE_PX,
   cameraPositionForView,
   clampCameraView,
   focusCameraViewForTile,
+  followTargetPoint,
   initialDprCap,
   interpolateCameraView,
+  isFollowPaused,
   isTap,
   maxZoomForViewport,
   moveTargetBy,
-  parseCameraSettings,
   recenterCameraView,
+  rotateCameraView,
   screenDragTargetDelta,
   shouldSnapCamera,
   shouldStepDownDpr,
@@ -148,7 +151,7 @@ function createBoardTexture(
   size: number,
   showGroupLabels = false,
   smallScreen = false,
-): THREE.CanvasTexture {
+): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -518,14 +521,14 @@ function createBoardTexture(
   ctx.lineWidth = Math.max(1.5, scale * 0.03);
   ctx.strokeRect(frameInset, frameInset, size - frameInset * 2, size - frameInset * 2);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
   // Steep 65° camera: anisotropy 8 covers the grazing bottom edge texels;
   // mipmaps (explicit here) keep minification shimmer-free at fit view.
   texture.anisotropy = smallScreen ? 2 : 4;
   texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
   texture.needsUpdate = true;
   return texture;
 }
@@ -623,21 +626,21 @@ function tokenRenderPosition(
 }
 
 /** Builds one player token (pawn-like stacked primitive + fake shadow disc). Kept behind a factory so a GLB model can replace the primitive later. */
-export function createTokenMesh(player: Pick<Player, 'color'>): THREE.Group {
-  const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ color: player.color, roughness: 0.35, metalness: 0.05 });
+export function createTokenMesh(player: Pick<Player, 'color'>): Group {
+  const group = new Group();
+  const material = new MeshStandardMaterial({ color: player.color, roughness: 0.35, metalness: 0.05 });
 
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, TOKEN_RADIUS, 0.15, 24), material);
+  const base = new Mesh(new CylinderGeometry(0.14, TOKEN_RADIUS, 0.15, 24), material);
   base.position.y = -0.075;
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.115, 0.17, 20), material);
+  const stem = new Mesh(new CylinderGeometry(0.09, 0.115, 0.17, 20), material);
   stem.position.y = 0.065;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 16), material);
+  const head = new Mesh(new SphereGeometry(0.125, 20, 16), material);
   head.position.y = 0.2;
   head.scale.y = 0.85;
 
-  const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.22, 24),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }),
+  const shadow = new Mesh(
+    new CircleGeometry(0.22, 24),
+    new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }),
   );
   shadow.name = 'token-shadow';
   shadow.rotation.x = -Math.PI / 2;
@@ -650,9 +653,9 @@ export function createTokenMesh(player: Pick<Player, 'color'>): THREE.Group {
   return group;
 }
 
-function disposeTokenMesh(mesh: THREE.Group): void {
+function disposeTokenMesh(mesh: Group): void {
   mesh.traverse((child) => {
-    if (child instanceof THREE.Mesh) {
+    if (child instanceof Mesh) {
       child.geometry.dispose();
       const material = child.material;
       if (Array.isArray(material)) material.forEach((m) => m.dispose());
@@ -662,7 +665,7 @@ function disposeTokenMesh(mesh: THREE.Group): void {
 }
 
 function applyTokenPositions(
-  meshes: ReadonlyMap<string, THREE.Group>,
+  meshes: ReadonlyMap<string, Group>,
   tracker: TokenTracker,
   players: readonly Player[],
   currentId: string | undefined,
@@ -681,7 +684,7 @@ function applyTokenPositions(
     mesh.scale.setScalar(pawnScale);
     // The active player's pawn glows faintly gold so it stays easy to find
     // at the smaller token size.
-    const material = mesh.userData.material as THREE.MeshStandardMaterial | undefined;
+    const material = mesh.userData.material as MeshStandardMaterial | undefined;
     if (material) {
       if (player.id === currentId) {
         material.emissive.set(tokens.colors.gold);
@@ -690,7 +693,7 @@ function applyTokenPositions(
         material.emissiveIntensity = 0;
       }
     }
-    const shadow = mesh.userData.shadow as THREE.Mesh | undefined;
+    const shadow = mesh.userData.shadow as Mesh | undefined;
     if (shadow) {
       shadow.position.y = (SHADOW_Y - y) / pawnScale;
       const lift = Math.max(0, y - TOKEN_BASE_Y);
@@ -776,10 +779,10 @@ function Tokens({
   const processedBatchRef = useRef(eventBatchId);
   const latestPlayersRef = useRef(state.players);
   latestPlayersRef.current = state.players;
-  const meshCacheRef = useRef(new Map<string, THREE.Group>());
+  const meshCacheRef = useRef(new Map<string, Group>());
 
   const visiblePlayers = state.players.filter((p) => !p.bankrupt);
-  const meshes = new Map<string, THREE.Group>();
+  const meshes = new Map<string, Group>();
   for (const player of visiblePlayers) {
     const key = `${player.id}:${player.color}`;
     let mesh = meshCacheRef.current.get(key);
@@ -872,7 +875,7 @@ function CameraRig({
   viewRef,
   invalidateRef,
 }: {
-  cameraRef: { current: THREE.Camera | null };
+  cameraRef: { current: Camera | null };
   viewRef: { current: CameraViewState };
   invalidateRef: { current: () => void };
 }) {
@@ -882,7 +885,7 @@ function CameraRig({
   useEffect(() => {
     cameraRef.current = camera;
     invalidateRef.current = invalidate;
-    const perspective = camera as THREE.PerspectiveCamera;
+    const perspective = camera as PerspectiveCamera;
     perspective.fov = BOARD_CAMERA_FOV_DEG;
     perspective.updateProjectionMatrix();
   }, [camera, invalidate, cameraRef, invalidateRef]);
@@ -892,7 +895,7 @@ function CameraRig({
     invalidate();
   }, [size, invalidate, viewRef]);
   useFrame(() => {
-    const perspective = camera as THREE.PerspectiveCamera;
+    const perspective = camera as PerspectiveCamera;
     const viewport: CameraViewport = { widthPx: Math.max(1, size.width), heightPx: Math.max(1, size.height) };
     const view = viewRef.current;
     perspective.position.set(...cameraPositionForView(view, viewport));
@@ -1010,15 +1013,15 @@ export default function Board3D({
   // material per tile type, so ~40 tiles cost ~40 draw calls and no extra programs.
   const tileBoxes = useMemo(() => {
     const GAP = 0.05;
-    const geoWide = new THREE.BoxGeometry(1.5 - GAP, TILE_BOX_HEIGHT, 1 - GAP);
-    const geoTall = new THREE.BoxGeometry(1 - GAP, TILE_BOX_HEIGHT, 1.5 - GAP);
-    const geoCorner = new THREE.BoxGeometry(1.5 - GAP, TILE_BOX_HEIGHT, 1.5 - GAP);
-    const materials = new Map<string, THREE.MeshStandardMaterial>();
+    const geoWide = new BoxGeometry(1.5 - GAP, TILE_BOX_HEIGHT, 1 - GAP);
+    const geoTall = new BoxGeometry(1 - GAP, TILE_BOX_HEIGHT, 1.5 - GAP);
+    const geoCorner = new BoxGeometry(1.5 - GAP, TILE_BOX_HEIGHT, 1.5 - GAP);
+    const materials = new Map<string, MeshStandardMaterial>();
     for (const type of Object.keys(tokens.texture.byType)) {
       // Slightly lighter than the printed face so box sides/edges catch the key light.
-      materials.set(type, new THREE.MeshStandardMaterial({ color: '#23232c', roughness: 0.55, metalness: 0 }));
+      materials.set(type, new MeshStandardMaterial({ color: '#23232c', roughness: 0.55, metalness: 0 }));
     }
-    const fallback = new THREE.MeshStandardMaterial({ color: tokens.texture.slab, roughness: 0.85, metalness: 0 });
+    const fallback = new MeshStandardMaterial({ color: tokens.texture.slab, roughness: 0.85, metalness: 0 });
     return { geoWide, geoTall, geoCorner, materials, fallback };
   }, []);
 
@@ -1034,8 +1037,11 @@ export default function Board3D({
 
   // Ignore context-lost/teardown events fired while unmounting (e.g. after the
   // user deliberately toggles back to 2D), so no spurious error banner appears.
+  // Reset on mount: StrictMode double-mounts in dev, and without the reset the
+  // guard would stay latched and a real context loss would never fall back.
   const disposedRef = useRef(false);
   useEffect(() => {
+    disposedRef.current = false;
     return () => {
       disposedRef.current = true;
     };
@@ -1050,9 +1056,9 @@ export default function Board3D({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const pickRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
-  const cameraRef = useRef<THREE.Camera | null>(null);
-  const raycasterRef = useRef(new THREE.Raycaster());
-  const boardPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP_Y));
+  const cameraRef = useRef<Camera | null>(null);
+  const raycasterRef = useRef(new Raycaster());
+  const boardPlaneRef = useRef(new Plane(new Vector3(0, 1, 0), -BOARD_TOP_Y));
   // ── Camera control (Phase 5): the view lives in a ref; gestures and
   // animations mutate it and invalidate the demand-frameloop canvas.
   // `zoomed` mirrors "zoom > 1" into React state only to switch the pick
@@ -1111,12 +1117,12 @@ export default function Board3D({
     if (!wrap || !camera) return null;
     const rect = wrap.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    const ndc = new THREE.Vector2(
+    const ndc = new Vector2(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -(((clientY - rect.top) / rect.height) * 2 - 1),
     );
     raycasterRef.current.setFromCamera(ndc, camera);
-    const point = new THREE.Vector3();
+    const point = new Vector3();
     if (!raycasterRef.current.ray.intersectPlane(boardPlaneRef.current, point)) return null;
     return { x: point.x, z: point.z };
   };
@@ -1155,7 +1161,7 @@ export default function Board3D({
     cancelViewAnimation();
     const viewport = getCameraViewport();
     const target = clampCameraView(to, viewport);
-    if (prefersReducedMotion() || durationMs <= 0 || document.hidden) {
+    if (shouldSnapCamera(prefersReducedMotion(), document.hidden) || durationMs <= 0) {
       applyView(target);
       return;
     }
@@ -1204,16 +1210,15 @@ export default function Board3D({
   // pause following for 4 seconds, then it resumes without turning off.
   const followPauseRef = useRef(0);
   const pauseFollow = () => {
-    followPauseRef.current = performance.now() + 4000;
+    followPauseRef.current = performance.now() + FOLLOW_PAUSE_MS;
   };
   useEffect(() => {
     if (!followMode) return;
-    if (performance.now() < followPauseRef.current) return;
-    const player = state.players[state.currentIdx];
-    if (!player || player.bankrupt) return;
-    const pos = tileIndexToPosition(player.position);
+    if (isFollowPaused(followPauseRef.current, performance.now())) return;
+    const point = followTargetPoint(state.players, state.currentIdx);
+    if (!point) return;
     const viewport = getCameraViewport();
-    const target = recenterCameraView(viewRef.current, { x: pos.x, z: pos.z }, viewport);
+    const target = recenterCameraView(viewRef.current, point, viewport);
     const current = viewRef.current;
     if (
       Math.abs(target.targetX - current.targetX) < 0.01 &&
@@ -1338,8 +1343,6 @@ export default function Board3D({
   // the tile (step 3 also focuses it); anything else is a camera gesture
   // and must never select. dataset flags on the pick layer tell Dice3D's
   // tap-to-skip listener about tile taps and camera gestures.
-  const TAP_MOVE_PX = 6;
-  const TAP_TIME_MS = 300;
   const DOUBLE_TAP_MS = 320;
   const DOUBLE_TAP_PX = 48;
 
@@ -1432,9 +1435,15 @@ export default function Board3D({
       const dy = e.clientY - lastPanRef.current.y;
       if (dx !== 0 || dy !== 0) {
         const viewport = getCameraViewport();
-        applyView(
-          moveTargetBy(viewRef.current, screenDragTargetDelta(dx, dy, viewRef.current, viewport), viewport),
-        );
+        const view = viewRef.current;
+        if (view.zoom <= 1.001) {
+          // Fit view: pan is pinned to centre, so a horizontal drag rotates
+          // azimuth instead (clamped ±35°); vertical swipes are left to the
+          // page scroll (touch-action: pan-y) and never reach here as pans.
+          if (dx !== 0) applyView(rotateCameraView(view, dx * AZIMUTH_PER_PX, viewport));
+        } else {
+          applyView(moveTargetBy(view, screenDragTargetDelta(dx, dy, view, viewport), viewport));
+        }
       }
     }
     lastPanRef.current = { x: e.clientX, y: e.clientY };
@@ -1462,7 +1471,7 @@ export default function Board3D({
     clearGestureFlagsSoon();
     if (!down || wasDragging || down.diceBusy) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-    if (moved > TAP_MOVE_PX || performance.now() - down.time > TAP_TIME_MS) return;
+    if (!isTap(moved, performance.now() - down.time)) return;
     const now = performance.now();
     const lastTap = lastTapRef.current;
     if (
@@ -1541,16 +1550,19 @@ export default function Board3D({
       if (isTyping() || !isFocusedWithin()) return;
       const viewport = getCameraViewport();
       const view = viewRef.current;
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         pauseFollow();
-        const step = 0.15;
-        const rotated = {
+        const step = 0.09;
+        applyView(rotateCameraView(view, e.key === 'ArrowRight' ? step : -step, viewport));
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        pauseFollow();
+        const step = 0.4;
+        applyView({
           ...view,
-          targetX: view.targetX + (e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0),
-          targetZ: view.targetZ + (e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0),
-        };
-        applyView(rotated);
+          targetZ: view.targetZ + (e.key === 'ArrowDown' ? step : -step),
+        });
       } else if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         pauseFollow();
@@ -1625,15 +1637,6 @@ export default function Board3D({
           <CameraRig cameraRef={cameraRef} viewRef={viewRef} invalidateRef={invalidateRef} />
           <AdaptiveDpr dprCap={dprCap} onStepDown={(next) => setDprCap(next)} />
           <DemandRefresh state={state} />
-          <OrbitControls
-            makeDefault
-            enablePan={false}
-            dampingFactor={prefersReducedMotion() ? 0 : 0.15}
-            minPolarAngle={0.35}
-            maxPolarAngle={1.15}
-            minAzimuthAngle={-0.61}
-            maxAzimuthAngle={0.61}
-          />
           <group>
             <mesh position={[0, 0, 0]}>
               <boxGeometry args={[BOARD_UNITS + 0.5, 0.35, BOARD_UNITS + 0.5]} />

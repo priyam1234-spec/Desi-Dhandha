@@ -38,6 +38,8 @@ export interface CameraViewState {
   targetZ: number;
   /** 1 = whole board fitted; >1 zoomed in. Distance = fit distance / zoom. */
   zoom: number;
+  /** Azimuth rotation around the target, radians (0 = due south). Clamped to ±35°. */
+  azimuthRad?: number;
 }
 
 export interface CameraViewport {
@@ -50,8 +52,18 @@ export interface CameraLimits {
   maxZoom: number;
 }
 
-/** The resting view: whole board fitted, centred. */
-export const DEFAULT_CAMERA_VIEW: CameraViewState = { targetX: 0, targetZ: 0, zoom: 1 };
+/** The resting view: whole board fitted, centred, due south. */
+export const DEFAULT_CAMERA_VIEW: CameraViewState = { targetX: 0, targetZ: 0, zoom: 1, azimuthRad: 0 };
+
+/** Azimuth limit (radians): rotation is clamped to ±35° from due south. */
+export const AZIMUTH_LIMIT_RAD = (35 * Math.PI) / 180;
+/** Drag distance → azimuth: radians per horizontal pixel at fit view. */
+export const AZIMUTH_PER_PX = 0.005;
+
+/** Azimuth of a view in radians (absent ⇒ 0, due south). */
+export function azimuthOf(view: CameraViewState): number {
+  return view.azimuthRad ?? 0;
+}
 
 /**
  * Smallest side-tile name font, in board units. The rotated side-text
@@ -95,6 +107,7 @@ function assertView(view: CameraViewState): void {
   assertFinite('targetZ', view.targetZ);
   assertFinite('zoom', view.zoom);
   if (view.zoom <= 0) throw new RangeError(`Invalid zoom: ${view.zoom}`);
+  if (view.azimuthRad !== undefined) assertFinite('azimuthRad', view.azimuthRad);
 }
 
 function tanHalfFov(): number {
@@ -112,17 +125,19 @@ export function cameraDistanceForView(view: CameraViewState, viewport: CameraVie
   return fitCameraDistance(viewport.widthPx / viewport.heightPx) / view.zoom;
 }
 
-/** World position of the camera for a view (target + fixed-elevation offset). */
+/** World position of the camera for a view (target + fixed-elevation offset, rotated by azimuth). */
 export function cameraPositionForView(
   view: CameraViewState,
   viewport: CameraViewport,
 ): [number, number, number] {
   const distance = cameraDistanceForView(view, viewport);
   const elevation = elevationRad();
+  const az = azimuthOf(view);
+  const cosEl = Math.cos(elevation);
   return [
-    view.targetX,
+    view.targetX + distance * Math.sin(az) * cosEl,
     distance * Math.sin(elevation),
-    view.targetZ + distance * Math.cos(elevation),
+    view.targetZ + distance * Math.cos(az) * cosEl,
   ];
 }
 
@@ -208,14 +223,20 @@ export function clampCameraView(
   assertFinite('maxZoom', maxZoom);
   if (maxZoom < 1) throw new RangeError(`Invalid maxZoom: ${maxZoom}`);
   const zoom = clamp(view.zoom, 1, maxZoom);
-  const { halfWidthX, halfFarZ, halfNearZ } = visibleHalfExtents({ ...view, zoom }, viewport);
-  const boundX = Math.max(0, BOARD_FIT_HALF_EXTENT - halfWidthX);
-  const boundFarZ = Math.max(0, BOARD_FIT_HALF_EXTENT - halfFarZ);
-  const boundNearZ = Math.max(0, BOARD_FIT_HALF_EXTENT - halfNearZ);
+  const azimuthRad = clamp(azimuthOf(view), -AZIMUTH_LIMIT_RAD, AZIMUTH_LIMIT_RAD);
+  const { halfWidthX, halfFarZ, halfNearZ } = visibleHalfExtents({ ...view, zoom, azimuthRad }, viewport);
+  // Rotating the camera swings the visible rect; inflate the extents
+  // conservatively (by |sin az|) so the clamped target still keeps the
+  // whole visible rect inside the slab at any legal azimuth.
+  const inflate = 1 + Math.abs(Math.sin(azimuthRad));
+  const boundX = Math.max(0, BOARD_FIT_HALF_EXTENT - halfWidthX * inflate);
+  const boundFarZ = Math.max(0, BOARD_FIT_HALF_EXTENT - halfFarZ * inflate);
+  const boundNearZ = Math.max(0, BOARD_FIT_HALF_EXTENT - halfNearZ * inflate);
   return {
     targetX: clamp(view.targetX, -boundX, boundX),
     targetZ: clamp(view.targetZ, -boundFarZ, boundNearZ),
     zoom,
+    azimuthRad,
   };
 }
 
@@ -256,7 +277,11 @@ export function zoomAboutBoardPoint(
   const newDepth = newDistance / (1 + ratioZ * cosE);
   const newTargetX = anchor.x - ratioX * newDepth;
   const newTargetZ = anchor.z - ratioZ * newDepth;
-  return clampCameraView({ targetX: newTargetX, targetZ: newTargetZ, zoom }, viewport, limits);
+  return clampCameraView(
+    { targetX: newTargetX, targetZ: newTargetZ, zoom, azimuthRad: view.azimuthRad },
+    viewport,
+    limits,
+  );
 }
 
 /** Move the target by a world delta (board units), clamped. */
@@ -270,7 +295,7 @@ export function moveTargetBy(
   assertFinite('delta.x', delta.x);
   assertFinite('delta.z', delta.z);
   return clampCameraView(
-    { targetX: view.targetX + delta.x, targetZ: view.targetZ + delta.z, zoom: view.zoom },
+    { targetX: view.targetX + delta.x, targetZ: view.targetZ + delta.z, zoom: view.zoom, azimuthRad: view.azimuthRad },
     viewport,
     limits,
   );
@@ -320,7 +345,11 @@ export function recenterCameraView(
   assertView(view);
   assertFinite('point.x', point.x);
   assertFinite('point.z', point.z);
-  return clampCameraView({ targetX: point.x, targetZ: point.z, zoom: view.zoom }, viewport, limits);
+  return clampCameraView(
+    { targetX: point.x, targetZ: point.z, zoom: view.zoom, azimuthRad: view.azimuthRad },
+    viewport,
+    limits,
+  );
 }
 
 /**
@@ -336,7 +365,8 @@ export function focusCameraViewForTile(
 ): CameraViewState {
   const pos = tileIndexToPosition(tileId);
   const maxZoom = limits?.maxZoom ?? maxZoomForViewport(viewport);
-  return clampCameraView({ targetX: pos.x, targetZ: pos.z, zoom: maxZoom }, viewport, limits);
+  // Azimuth 0 (due south) keeps the printed tile text upright/readable.
+  return clampCameraView({ targetX: pos.x, targetZ: pos.z, zoom: maxZoom, azimuthRad: 0 }, viewport, limits);
 }
 
 /** Standard cubic ease-in-out on t clamped to [0, 1]. */
@@ -360,17 +390,45 @@ export function interpolateCameraView(
   assertView(from);
   assertView(to);
   const e = easeInOutCubic(t);
-  return {
+  const result: CameraViewState = {
     targetX: from.targetX + (to.targetX - from.targetX) * e,
     targetZ: from.targetZ + (to.targetZ - from.targetZ) * e,
     zoom: from.zoom * Math.pow(to.zoom / from.zoom, e),
   };
+  // Include azimuth only when an endpoint carries it, preserving the exact
+  // shape of azimuth-less views (endpoint equality).
+  if (from.azimuthRad !== undefined || to.azimuthRad !== undefined) {
+    const fromAz = azimuthOf(from);
+    result.azimuthRad = fromAz + (azimuthOf(to) - fromAz) * e;
+  }
+  return result;
+}
+
+/** Rotate the view by `deltaRad` of azimuth (clamped to ±35°), target/zoom kept. */
+export function rotateCameraView(
+  view: CameraViewState,
+  deltaRad: number,
+  viewport: CameraViewport,
+  limits?: CameraLimits,
+): CameraViewState {
+  assertView(view);
+  assertFinite('deltaRad', deltaRad);
+  return clampCameraView(
+    { targetX: view.targetX, targetZ: view.targetZ, zoom: view.zoom, azimuthRad: azimuthOf(view) + deltaRad },
+    viewport,
+    limits,
+  );
 }
 
 /** True when the view is the resting whole-board fit (within epsilon). */
 export function isFitView(view: CameraViewState): boolean {
   assertView(view);
-  return Math.abs(view.zoom - 1) < 1e-9 && Math.abs(view.targetX) < 1e-9 && Math.abs(view.targetZ) < 1e-9;
+  return (
+    Math.abs(view.zoom - 1) < 1e-9 &&
+    Math.abs(view.targetX) < 1e-9 &&
+    Math.abs(view.targetZ) < 1e-9 &&
+    Math.abs(azimuthOf(view)) < 1e-9
+  );
 }
 
 /** Tap-vs-drag thresholds (Step 2): a tap is ≤6px movement in <300ms. */
@@ -444,4 +502,33 @@ export function parseCameraSettings(raw: string | null): CameraSettings {
   } catch {
     return { follow: false, preset: null };
   }
+}
+
+/** How long a manual camera gesture pauses Follow before it resumes. */
+export const FOLLOW_PAUSE_MS = 4000;
+
+/** Minimal player shape needed to pick the follow target. */
+export interface FollowPlayerLike {
+  position: number;
+  bankrupt: boolean;
+}
+
+/**
+ * Board point Follow centres on: the current player's token tile, or `null`
+ * when there is no current player / they are bankrupt (nothing to follow).
+ */
+export function followTargetPoint(
+  players: ReadonlyArray<FollowPlayerLike>,
+  currentIdx: number,
+): BoardPoint | null {
+  if (!Number.isInteger(currentIdx) || currentIdx < 0 || currentIdx >= players.length) return null;
+  const player = players[currentIdx];
+  if (!player || player.bankrupt) return null;
+  const pos = tileIndexToPosition(player.position);
+  return { x: pos.x, z: pos.z };
+}
+
+/** True while Follow is paused (manual gesture within the pause window). */
+export function isFollowPaused(pausedUntilMs: number, nowMs: number): boolean {
+  return nowMs < pausedUntilMs;
 }
