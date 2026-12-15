@@ -48,22 +48,179 @@ function winnerText(state: GameState, result: GameOverResult): string {
   return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]} tie!`;
 }
 
-export function paintShareCard(ctx: CanvasRenderingContext2D, state: GameState, result: GameOverResult): void {
-  const background = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
-  background.addColorStop(0, '#0b120d');
-  background.addColorStop(0.55, '#172718');
-  background.addColorStop(1, '#30210f');
-  ctx.fillStyle = background;
+function mulberry32(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** One skyline block sitting on the baseline; optional dome + finial like the in-game backdrop. */
+function skylineBlock(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  width: number,
+  height: number,
+  baseline: number,
+  dome = false,
+): void {
+  ctx.fillRect(x, baseline - height, width, height);
+  if (dome) {
+    ctx.beginPath();
+    ctx.arc(x + width / 2, baseline - height, width * 0.32, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(x + width / 2 - 2, baseline - height - width * 0.32 - 12, 4, 14);
+  }
+}
+
+function fireworkBurst(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rng: () => number,
+  colors: string[],
+): void {
+  const rays = 14;
+  for (let i = 0; i < rays; i++) {
+    const angle = (i / rays) * Math.PI * 2 + rng() * 0.3;
+    const len = 55 + rng() * 45;
+    const x = cx + Math.cos(angle) * len;
+    const y = cy + Math.sin(angle) * len;
+    ctx.strokeStyle = colors[i % colors.length];
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(angle) * 14, cy + Math.sin(angle) * 14);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/**
+ * Festival-night city backdrop painted on the card, echoing the in-game
+ * Backdrop scene: starry navy sky, faint gold mandala, fireworks, fairy
+ * lights, and far/near skyline silhouettes with lit windows along the bottom.
+ * Deterministic (fixed seed) so every share renders the same scene.
+ */
+function paintBackdrop(ctx: CanvasRenderingContext2D): void {
+  const rng = mulberry32(20261215);
+
+  const base = ctx.createRadialGradient(CARD_W / 2, 160, 80, CARD_W / 2, 160, 1500);
+  base.addColorStop(0, '#23232e');
+  base.addColorStop(0.55, '#101016');
+  base.addColorStop(1, '#000000');
+  ctx.fillStyle = base;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
 
-  ctx.fillStyle = 'rgba(242, 193, 78, 0.08)';
+  const glow = ctx.createLinearGradient(0, 980, 0, CARD_H);
+  glow.addColorStop(0, 'rgba(242,193,78,0)');
+  glow.addColorStop(1, 'rgba(242,193,78,0.14)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 980, CARD_W, CARD_H - 980);
+
+  // Stars
+  for (let i = 0; i < 110; i++) {
+    const x = rng() * CARD_W;
+    const y = rng() * 1080;
+    const r = 1 + rng() * 2.2;
+    ctx.fillStyle = rng() > 0.75 ? `rgba(242,193,78,${0.25 + rng() * 0.4})` : `rgba(245,241,230,${0.15 + rng() * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Faint mandala behind the trophy, like the backdrop's centre medallion.
+  const mx = CARD_W / 2;
+  const my = 292;
+  ctx.strokeStyle = 'rgba(242,193,78,0.10)';
+  ctx.lineWidth = 2;
+  for (const r of [250, 194, 126, 54]) {
+    ctx.beginPath();
+    ctx.arc(mx, my, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(242,193,78,0.06)';
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(mx + Math.cos(a) * 54, my + Math.sin(a) * 54);
+    ctx.lineTo(mx + Math.cos(a) * 250, my + Math.sin(a) * 250);
+    ctx.stroke();
+  }
+
+  // Fireworks
+  fireworkBurst(ctx, 205, 225, rng, ['rgba(242,193,78,0.85)', 'rgba(74,222,128,0.8)']);
+  fireworkBurst(ctx, 880, 185, rng, ['rgba(244,114,182,0.85)', 'rgba(242,193,78,0.8)']);
+
+  // Fairy-light string sagging across the top.
+  const p0 = { x: -20, y: 150 };
+  const p1 = { x: CARD_W / 2, y: 275 };
+  const p2 = { x: CARD_W + 20, y: 130 };
+  ctx.strokeStyle = 'rgba(242,193,78,0.28)';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(940, 140, 300, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(74, 222, 128, 0.06)';
+  ctx.moveTo(p0.x, p0.y);
+  ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+  ctx.stroke();
+  for (let i = 1; i < 24; i++) {
+    const t = i / 24;
+    const x = (1 - t) * (1 - t) * p0.x + 2 * (1 - t) * t * p1.x + t * t * p2.x;
+    const y = (1 - t) * (1 - t) * p0.y + 2 * (1 - t) * t * p1.y + t * t * p2.y;
+    ctx.fillStyle = 'rgba(242,193,78,0.75)';
+    ctx.beginPath();
+    ctx.arc(x, y + 7, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Skyline silhouettes along the bottom (far layer softer, near layer solid).
+  const baseline = CARD_H;
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  const far: Array<[number, number, number, boolean]> = [
+    [36, 47, 57, false], [108, 34, 39, false], [189, 36, 51, true], [270, 47, 69, true],
+    [360, 40, 45, false], [450, 43, 63, true], [540, 36, 33, false], [621, 47, 57, false],
+    [720, 41, 48, false], [810, 49, 72, true], [909, 47, 39, false], [999, 36, 60, false],
+  ];
+  for (const [x, w, h, dome] of far) skylineBlock(ctx, x, w, h, baseline, dome);
+
+  ctx.fillStyle = '#000000';
+  const near: Array<[number, number, number, boolean]> = [
+    [18, 36, 88, false], [207, 32, 110, false], [414, 32, 77, false], [612, 36, 99, false],
+    [936, 41, 121, false], [999, 45, 77, false],
+    [90, 81, 176, true], [279, 90, 154, true], [468, 108, 143, true],
+  ];
+  for (const [x, w, h, dome] of near) skylineBlock(ctx, x, w, h, baseline, dome);
+  // Twin minaret-like towers flanking the middle near block.
+  ctx.fillRect(272, baseline - 235, 10, 235);
+  ctx.fillRect(361, baseline - 235, 10, 235);
   ctx.beginPath();
-  ctx.arc(80, 1200, 360, 0, Math.PI * 2);
+  ctx.arc(277, baseline - 240, 8, 0, Math.PI * 2);
   ctx.fill();
+  ctx.beginPath();
+  ctx.arc(366, baseline - 240, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Lit windows in the near skyline.
+  ctx.fillStyle = 'rgba(242,193,78,0.8)';
+  for (const [x, w, h] of near) {
+    for (let i = 0; i < 9; i++) {
+      const wx = x + 6 + rng() * Math.max(1, w - 14);
+      const wy = baseline - h + 10 + rng() * Math.max(1, h - 24);
+      ctx.globalAlpha = 0.35 + rng() * 0.5;
+      ctx.fillRect(wx, wy, 5, 7);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+export function paintShareCard(ctx: CanvasRenderingContext2D, state: GameState, result: GameOverResult): void {
+  paintBackdrop(ctx);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f2c14e';

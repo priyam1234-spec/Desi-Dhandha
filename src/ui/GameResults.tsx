@@ -77,7 +77,7 @@ export function GameResults({
       role="dialog"
       aria-modal="true"
       aria-label="Final results"
-      className="fixed inset-0 flex flex-col bg-feltdark"
+      className="fixed inset-0 flex flex-col bg-[#05050a]/45"
       style={{ zIndex: Z_INDEX.modal }}
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -193,7 +193,7 @@ export function GameResults({
         </div>
       </div>
 
-      <footer className="shrink-0 border-t border-white/10 bg-feltdark px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-4">
+      <footer className="shrink-0 border-t border-white/10 bg-[#05050a]/60 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-md sm:px-4">
         <div className="mx-auto w-full max-w-3xl space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <button
