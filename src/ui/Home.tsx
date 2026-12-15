@@ -4,12 +4,17 @@ import { CreditFooter } from './CreditFooter.tsx';
 import { HowToPlayModal } from './HowToPlayModal.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
 import { isMuted, setMuted } from '../utils/soundEffects.ts';
+import { browserSessionStorage, clearStoredSession, loadStoredSession } from '../net/sessionStore.ts';
+import type { StoredSession } from '../net/sessionStore.ts';
 
 export function Home({ onLocal, onOnline }: { onLocal: () => void; onOnline: () => void }) {
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [muted, setMutedState] = useState(isMuted);
+  const [savedSession, setSavedSession] = useState<StoredSession | null>(() =>
+    loadStoredSession(browserSessionStorage(), Date.now()),
+  );
 
   const toggleMuted = () => {
     const next = !muted;
@@ -46,6 +51,36 @@ export function Home({ onLocal, onOnline }: { onLocal: () => void; onOnline: () 
           Indian cities, Hinglish cards and chai-fuelled chaos. Buy sets, build havelis, dodge Income Tax and bankrupt
           your friends.
         </p>
+
+        {savedSession ? (
+          <div className="mt-6 w-full max-w-sm rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-left" role="status">
+            <p className="text-sm leading-6 text-ink">
+              Return to your game in room <span className="font-bold tracking-widest">{savedSession.code}</span>
+              {savedSession.name ? (
+                <>
+                  {' '}
+                  as <span className="font-semibold">{savedSession.name}</span>
+                </>
+              ) : null}
+              ?
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button type="button" className="btn-primary min-h-11 flex-1" onClick={onOnline}>
+                Rejoin
+              </button>
+              <button
+                type="button"
+                className="btn-ghost min-h-11"
+                onClick={() => {
+                  clearStoredSession(browserSessionStorage());
+                  setSavedSession(null);
+                }}
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         <div className="mt-7 flex w-full max-w-sm flex-col gap-3">
           <button type="button" className="btn-primary min-h-12 px-6 py-3 text-base" onClick={onLocal}>

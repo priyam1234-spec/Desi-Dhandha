@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { Action, GameEvent, GameState, HouseRules } from '../engine/types.ts';
 import { migrateGameState } from '../engine/standings.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
@@ -9,12 +9,24 @@ import { canSendReaction, playSoundCue } from '../utils/soundEffects.ts';
 import { trackEvent } from '../utils/analytics.ts';
 import { DESI_TOKENS } from '../data/boardData.ts';
 import type { Ack, ChatMessage, LobbySnapshot, RoomSnapshot } from './protocol.ts';
-import { ROOM_NOT_FOUND_ERROR } from './protocol.ts';
+import { ERR_NOT_FOUND, ERR_RATE_LIMITED, ERR_RECLAIMABLE, ROOM_NOT_FOUND_ERROR } from './protocol.ts';
 import { socket } from './socket.ts';
+import {
+  browserSessionStorage,
+  clearStoredSession,
+  decideOnWake,
+  heartbeatExpired,
+  loadStoredSession,
+  retryDelayMs,
+  saveStoredSession,
+  shouldClearSessionForError,
+  shouldStopRetrying,
+} from './sessionStore.ts';
+import type { StoredSession } from './sessionStore.ts';
+import { initialReclaimState, reclaimReducer } from './reclaim.ts';
 
 const MAX_FEED = 80;
 const MAX_CHAT = 50;
-const SESSION_KEY = 'dd-session';
 const MUTED_KEY = 'dd-muted';
 
 function loadMutedSenders(): Set<string> {
@@ -36,45 +48,14 @@ function mergeChat(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage
   return [...byId.values()].sort((a, b) => a.at - b.at).slice(-MAX_CHAT);
 }
 
-export interface SavedSession {
-  code: string;
-  name: string;
-  role: 'player' | 'spectator';
-  tokenId: string;
-  playerId?: string;
-  token?: string;
-  color?: string;
-}
+/** Saved online session (v2 shape incl. savedAt). Exported for compat; see sessionStore.ts. */
+export type SavedSession = StoredSession;
+type SessionData = Omit<StoredSession, 'savedAt'>;
 
-const saveSession = (s: SavedSession | null): void => {
-  try {
-    if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
-    else sessionStorage.removeItem(SESSION_KEY);
-  } catch { /* storage unavailable (privacy mode) — ref still tracks it */ }
-};
+export const readSession = (): StoredSession | null =>
+  loadStoredSession(browserSessionStorage(), Date.now());
 
-export const readSession = (): SavedSession | null => {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedSession;
-    return parsed.code && parsed.role ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-export const loadSession = (): boolean => {
-  if (readSession()) return true;
-  try {
-    const raw = localStorage.getItem('DESI_CHAOS_SESSION');
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as { code?: string; playerId?: string; token?: string };
-    return Boolean(parsed.code && parsed.playerId && parsed.token);
-  } catch {
-    return false;
-  }
-};
+export const loadSession = (): boolean => readSession() !== null;
 
 export interface Reaction {
   id: number;
@@ -82,11 +63,24 @@ export interface Reaction {
   emoji: string;
 }
 
-function emitAck<T>(event: string, payload: T): Promise<Ack> {
+function emitAck<T>(event: string, payload: T, timeoutMs = 0): Promise<Ack> {
   return new Promise((resolve) => {
-    (socket as unknown as { emit: (e: string, p: T, cb: (res: Ack) => void) => void }).emit(event, payload, resolve);
+    let settled = false;
+    let timer: number | undefined;
+    const done = (res: Ack) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      resolve(res);
+    };
+    if (timeoutMs > 0) {
+      timer = window.setTimeout(() => done({ ok: false, error: 'Request timed out' }), timeoutMs);
+    }
+    (socket as unknown as { emit: (e: string, p: T, cb: (res: Ack) => void) => void }).emit(event, payload, done);
   });
 }
+
+const REJOIN_TIMEOUT_MS = 10_000;
 
 export function useOnlineGame() {
   const [connected, setConnected] = useState(socket.connected);
@@ -109,7 +103,19 @@ export function useOnlineGame() {
   const eventBatchIdRef = useRef(0);
   const versionRef = useRef(-1);
   const feedIdRef = useRef(0);
-  const sessionRef = useRef<SavedSession | null>(readSession());
+  const sessionRef = useRef<StoredSession | null>(readSession());
+  const [savedSession, setSavedSession] = useState<StoredSession | null>(sessionRef.current);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [backNotice, setBackNotice] = useState<string | null>(null);
+  const [reclaimState, dispatchReclaim] = useReducer(reclaimReducer, initialReclaimState);
+  const retryTimerRef = useRef<number | null>(null);
+  const retryAttemptRef = useRef(0);
+  const retryStartedAtRef = useRef(0);
+  const rejoinGenRef = useRef(0);
+  const rejoinInFlightRef = useRef(false);
+  const hadDisconnectRef = useRef(false);
+  const lastMessageAtRef = useRef(Date.now());
+  const suppressSoundsRef = useRef(sessionRef.current !== null);
   const lobbyRef = useRef<LobbySnapshot | null>(null);
   const chatVisibleRef = useRef(false);
   const selfChatIdRef = useRef<string | null>(null);
@@ -146,10 +152,156 @@ export function useOnlineGame() {
     chatVisibleRef.current = false;
   }, []);
 
-  const persist = useCallback((s: SavedSession) => {
-    sessionRef.current = s;
-    saveSession(s);
+  const persist = useCallback((s: SessionData) => {
+    const stamped = saveStoredSession(browserSessionStorage(), { ...s, savedAt: 0 }, Date.now());
+    sessionRef.current = stamped;
+    setSavedSession(stamped);
   }, []);
+
+  const clearPersisted = useCallback(() => {
+    sessionRef.current = null;
+    clearStoredSession(browserSessionStorage());
+    setSavedSession(null);
+  }, []);
+
+  const cancelRetries = useCallback(() => {
+    rejoinGenRef.current += 1;
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  // Re-attach to the room after a (re)connect: new socket ids are in no rooms,
+  // so we must re-send join (with the seat token) or spectate. The session is
+  // cleared ONLY on definitive answers (BAD_TOKEN / NOT_FOUND / KICKED); any
+  // transient failure retries with backoff and keeps the session saved.
+  const startRejoin = useCallback(
+    (sess: StoredSession) => {
+      if (rejoinInFlightRef.current) return;
+      cancelRetries();
+      if (!retryStartedAtRef.current || shouldStopRetrying(retryStartedAtRef.current, Date.now())) {
+        retryStartedAtRef.current = Date.now();
+        retryAttemptRef.current = 0;
+      }
+      const gen = ++rejoinGenRef.current;
+      const alive = () => rejoinGenRef.current === gen;
+
+      const attempt = async (): Promise<'ok' | 'clear' | 'transient'> => {
+        let res: Ack;
+        if (sess.role === 'player' && sess.playerId && sess.token) {
+          res = await emitAck('room:rejoin', { code: sess.code, playerId: sess.playerId, token: sess.token }, REJOIN_TIMEOUT_MS);
+          if (res.ok) {
+            setPlayerId(res.playerId ?? sess.playerId);
+            setRole('player');
+            setRestoring(false);
+            persist({
+              ...sess,
+              tokenId: res.tokenId ?? sess.tokenId,
+              playerId: res.playerId ?? sess.playerId,
+              token: res.token ?? sess.token,
+            });
+            if (hadDisconnectRef.current) {
+              hadDisconnectRef.current = false;
+              setBackNotice('Back in the game.');
+            }
+            return 'ok';
+          }
+        } else if (sess.role === 'spectator') {
+          res = await emitAck('room:spectate', { code: sess.code, name: sess.name }, REJOIN_TIMEOUT_MS);
+          if (res.ok) {
+            setRole('spectator');
+            setRestoring(false);
+            if (hadDisconnectRef.current) {
+              hadDisconnectRef.current = false;
+              setBackNotice('Back in the game.');
+            }
+            return 'ok';
+          }
+        } else {
+          return 'transient';
+        }
+        const notFound = res.code === ERR_NOT_FOUND || res.error === ROOM_NOT_FOUND_ERROR;
+        if (shouldClearSessionForError(res.code) || notFound) {
+          clearPersisted();
+          if (notFound) {
+            // The server restarted or the room was cleaned up: never leave a stale
+            // board on screen with no way back. Clear it and offer a fresh start.
+            lobbyRef.current = null;
+            setLobby(null);
+            setState(null);
+            setRole(null);
+            setPlayerId(null);
+            resetFeed();
+            setRoomUnavailable(true);
+          }
+          return 'clear';
+        }
+        return 'transient';
+      };
+
+      const run = async (): Promise<void> => {
+        rejoinInFlightRef.current = true;
+        try {
+          const outcome = await attempt();
+          if (!alive()) return;
+          if (outcome === 'ok') {
+            setReconnecting(false);
+            return;
+          }
+          if (outcome === 'clear') {
+            setReconnecting(false);
+            setRestoring(false);
+            return;
+          }
+          hadDisconnectRef.current = true;
+          setRestoring(true);
+          setReconnecting(true);
+          if (shouldStopRetrying(retryStartedAtRef.current, Date.now())) {
+            setReconnecting(false);
+            setRestoring(false);
+          } else {
+            const delay = retryDelayMs(retryAttemptRef.current);
+            retryAttemptRef.current += 1;
+            retryTimerRef.current = window.setTimeout(() => {
+              if (alive()) void run();
+            }, delay);
+          }
+        } finally {
+          rejoinInFlightRef.current = false;
+        }
+      };
+      void run();
+    },
+    [cancelRetries, clearPersisted, persist, resetFeed],
+  );
+
+  const retryNow = useCallback(() => {
+    const sess = sessionRef.current ?? readSession();
+    if (!sess) return;
+    sessionRef.current = sess;
+    setSavedSession(sess);
+    if (!socket.connected) {
+      socket.connect();
+      return;
+    }
+    retryAttemptRef.current = 0;
+    startRejoin(sess);
+  }, [startRejoin]);
+
+  const resumeSavedSession = useCallback(() => {
+    setRoomUnavailable(false);
+    setError(null);
+    retryNow();
+  }, [retryNow]);
+
+  const forgetSavedSession = useCallback(() => {
+    cancelRetries();
+    clearPersisted();
+    setRestoring(false);
+    setReconnecting(false);
+    setBackNotice(null);
+  }, [cancelRetries, clearPersisted]);
 
   const noteTokenSwap = useCallback((res: Ack) => {
     if (res.tokenSwapped && res.tokenId) {
@@ -160,65 +312,23 @@ export function useOnlineGame() {
     }
   }, []);
 
-  // Re-attach to the room after a (re)connect: new socket ids are in no rooms,
-  // so we must re-send join (with the seat token) or spectate.
-  const rejoin = useCallback(
-    async (sess: SavedSession) => {
-      let roomGone = false;
-      if (sess.role === 'player' && sess.playerId && sess.token) {
-        const res = await emitAck('room:rejoin', { code: sess.code, playerId: sess.playerId, token: sess.token });
-        if (res.ok) {
-          setPlayerId(res.playerId ?? sess.playerId);
-          setRole('player');
-          setRestoring(false);
-          persist({
-            ...sess,
-            tokenId: res.tokenId ?? sess.tokenId,
-            playerId: res.playerId ?? sess.playerId,
-            token: res.token ?? sess.token,
-          });
-          return;
-        }
-        roomGone = res.error === ROOM_NOT_FOUND_ERROR;
-      } else if (sess.role === 'spectator') {
-        const res = await emitAck('room:spectate', { code: sess.code, name: sess.name });
-        if (res.ok) {
-          setRole('spectator');
-          setRestoring(false);
-          return;
-        }
-        roomGone = res.error === ROOM_NOT_FOUND_ERROR;
-      }
-      // Session is stale (room gone / seat taken) — drop it and show the form.
-      sessionRef.current = null;
-      saveSession(null);
-      setRestoring(false);
-      if (roomGone) {
-        // The server restarted or the room was cleaned up: never leave a stale
-        // board on screen with no way back. Clear it and offer a fresh start.
-        lobbyRef.current = null;
-        setLobby(null);
-        setState(null);
-        setRole(null);
-        setPlayerId(null);
-        resetFeed();
-        setRoomUnavailable(true);
-      }
-    },
-    [persist, resetFeed],
-  );
-
   useEffect(() => {
     const onConnect = () => {
       setConnected(true);
+      lastMessageAtRef.current = Date.now();
       const sess = sessionRef.current ?? readSession();
       if (!sess) return;
       sessionRef.current = sess;
+      setSavedSession(sess);
       setRestoring(true);
-      void rejoin(sess);
+      startRejoin(sess);
     };
-    const onDisconnect = () => setConnected(false);
+    const onDisconnect = () => {
+      setConnected(false);
+      hadDisconnectRef.current = true;
+    };
     const onSnapshot = (snap: RoomSnapshot) => {
+      lastMessageAtRef.current = Date.now();
       setTurnTimerView(
         snap.turnDeadline
           ? {
@@ -244,11 +354,14 @@ export function useOnlineGame() {
         }
       } else if (snap.version !== versionRef.current) {
         versionRef.current = snap.version;
+        // First snapshot after a restore must not replay stale sound cues.
+        const allowCue = !suppressSoundsRef.current;
+        suppressSoundsRef.current = false;
         const entries: FeedEntry[] = [];
         for (const event of snap.events as GameEvent[]) {
           const entry = describeEvent(event, nextState, feedIdRef.current++);
           if (entry) entries.push(entry);
-          if (event.type === 'CARD_DRAWN' && event.soundCue) playSoundCue(event.soundCue);
+          if (allowCue && event.type === 'CARD_DRAWN' && event.soundCue) playSoundCue(event.soundCue);
         }
         if (snap.lastAutoPlayerId) {
           if (entries.length > 0) {
@@ -267,10 +380,14 @@ export function useOnlineGame() {
         setEventBatch({ events: snap.events as GameEvent[], batchId: ++eventBatchIdRef.current });
       }
     };
-    const onError = (msg: string) => setError(msg);
+    const onError = (msg: string) => {
+      lastMessageAtRef.current = Date.now();
+      setError(msg);
+    };
     const onChatMessage = (message: ChatMessage) => {
+      lastMessageAtRef.current = Date.now();
       setChat((old) => mergeChat(old, [message]));
-      if (message.senderId !== selfChatIdRef.current && !chatVisibleRef.current) {
+      if (message.role !== 'system' && message.senderId !== selfChatIdRef.current && !chatVisibleRef.current) {
         setUnreadChat((n) => n + 1);
       }
     };
@@ -280,9 +397,12 @@ export function useOnlineGame() {
       window.setTimeout(() => setReactions((old) => old.filter((r) => r.id !== id)), 1500);
     };
     const onKicked = (payload: { clearSession: boolean }) => {
+      lastMessageAtRef.current = Date.now();
       if (!payload.clearSession) return;
-      sessionRef.current = null;
-      saveSession(null);
+      cancelRetries();
+      clearPersisted();
+      setRestoring(false);
+      setReconnecting(false);
     };
 
     socket.on('connect', onConnect);
@@ -304,7 +424,47 @@ export function useOnlineGame() {
       socket.off('reaction', onReaction);
       socket.off('room:kicked', onKicked);
     };
-  }, [rejoin]);
+  }, [startRejoin, cancelRetries, clearPersisted]);
+
+  // Force reconnect when the page returns (mobile browsers freeze timers and
+  // sockets while backgrounded, so socket.io may never notice the drop), plus
+  // a heartbeat: a visible page silent for 30s+ assumes a dead socket.
+  useEffect(() => {
+    const wake = () => {
+      const sess = sessionRef.current;
+      const decision = decideOnWake({ connected: socket.connected, hasSession: !!sess });
+      if (decision === 'connect') {
+        socket.connect();
+      } else if (decision === 'resync' && sess) {
+        startRejoin(sess);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') wake();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', wake);
+    window.addEventListener('pageshow', wake);
+    const heartbeat = window.setInterval(() => {
+      const silent = heartbeatExpired({
+        now: Date.now(),
+        lastMessageAt: lastMessageAtRef.current,
+        visible: document.visibilityState === 'visible',
+      });
+      if (silent && (sessionRef.current || lobbyRef.current)) {
+        socket.disconnect();
+        socket.connect();
+      }
+    }, 5000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', wake);
+      window.clearInterval(heartbeat);
+    };
+  }, [startRejoin]);
+
+  useEffect(() => () => cancelRetries(), [cancelRetries]);
 
   const createRoom = useCallback(async (name: string, tokenId: string, color: string) => {
     setRoomUnavailable(false);
@@ -349,7 +509,10 @@ export function useOnlineGame() {
       trackEvent('online_room_joined', { via });
     }
     if (!res.ok) {
-      if (res.error === ROOM_NOT_FOUND_ERROR) {
+      if (res.code === ERR_RECLAIMABLE && res.reclaim) {
+        dispatchReclaim({ type: 'OFFER', code, info: res.reclaim });
+        setError(null);
+      } else if (res.code === ERR_NOT_FOUND || res.error === ROOM_NOT_FOUND_ERROR) {
         setError(null);
         setRoomUnavailable(true);
       } else {
@@ -358,6 +521,38 @@ export function useOnlineGame() {
     }
     return res;
   }, [noteTokenSwap, persist, resetFeed]);
+
+  /** Take back a disconnected seat by name (server rotates the seat token). */
+  const takeBackSeat = useCallback(async () => {
+    if (reclaimState.kind !== 'offered' && reclaimState.kind !== 'failed') return;
+    const { code, info } = reclaimState;
+    dispatchReclaim({ type: 'TAKE' });
+    const res = await emitAck('room:reclaim', { code, name: info.name }, REJOIN_TIMEOUT_MS);
+    if (res.ok && res.playerId) {
+      dispatchReclaim({ type: 'SUCCESS' });
+      setPlayerId(res.playerId);
+      setRole('player');
+      setRestoring(false);
+      suppressSoundsRef.current = true;
+      persist({
+        code: res.code ?? code,
+        name: info.name,
+        role: 'player',
+        tokenId: res.tokenId ?? info.tokenId,
+        playerId: res.playerId,
+        token: res.token,
+      });
+      resetFeed();
+      setBackNotice('Back in the game.');
+    } else {
+      dispatchReclaim({
+        type: 'FAIL',
+        message: res.code === ERR_RATE_LIMITED ? 'Too many attempts. Wait a minute and try again.' : (res.error ?? 'Could not take back that seat. Please try again.'),
+      });
+    }
+  }, [persist, reclaimState, resetFeed]);
+
+  const dismissReclaim = useCallback(() => dispatchReclaim({ type: 'DISMISS' }), []);
 
   const addBot = useCallback(async (level: BotLevel) => {
     const res = await emitAck('lobby:addBot', { level });
@@ -412,8 +607,8 @@ export function useOnlineGame() {
   /** Reclaim a seat the server converted to AFK bot cover (same flow as rejoin). */
   const reclaimSeat = useCallback(() => {
     const sess = sessionRef.current ?? readSession();
-    if (sess?.role === 'player') void rejoin(sess);
-  }, [rejoin]);
+    if (sess?.role === 'player') startRejoin(sess);
+  }, [startRejoin]);
 
   const react = useCallback((emoji: string) => {
     if (!canSendReaction()) return;
@@ -456,9 +651,12 @@ export function useOnlineGame() {
 
   const leave = useCallback(() => {
     socket.emit('room:leave');
-    sessionRef.current = null;
+    cancelRetries();
+    clearPersisted();
+    dispatchReclaim({ type: 'DISMISS' });
+    setReconnecting(false);
+    setBackNotice(null);
     lobbyRef.current = null;
-    saveSession(null);
     setLobby(null);
     setState(null);
     setPlayerId(null);
@@ -475,12 +673,12 @@ export function useOnlineGame() {
       chatRateTimer.current = null;
     }
     versionRef.current = -1;
-  }, [resetChat]);
+  }, [resetChat, cancelRetries, clearPersisted]);
 
   const spectate = async (code: string, name?: string) => {
     const res = await emitAck('room:spectate', { code, name });
     if (!res.ok) {
-      if (res.error === ROOM_NOT_FOUND_ERROR) {
+      if (res.code === ERR_NOT_FOUND || res.error === ROOM_NOT_FOUND_ERROR) {
         setRoomUnavailable(true);
         return;
       }
@@ -492,8 +690,10 @@ export function useOnlineGame() {
   };
 
   const cancelRestore = () => {
-    sessionRef.current = null;
-    saveSession(null);
+    // Explicit user exit from the restore screen: same as Leave for the session.
+    cancelRetries();
+    clearPersisted();
+    setReconnecting(false);
     setPlayerId(null);
     setRole(null);
     setRestoring(false);
@@ -541,6 +741,16 @@ export function useOnlineGame() {
     cancelRestore,
     turnTimerView,
     reclaimSeat,
+    savedSession,
+    reconnecting,
+    retryNow,
+    resumeSavedSession,
+    forgetSavedSession,
+    backNotice,
+    clearBackNotice: () => setBackNotice(null),
+    reclaimState,
+    takeBackSeat,
+    dismissReclaim,
     spectator: role === 'spectator',
     restoring,
     roomUnavailable,

@@ -91,6 +91,13 @@ export function ChatPanel({
       >
         {messages.length === 0 && <div className="text-white/30">No messages yet. Say hi!</div>}
         {messages.map((message) => {
+          if (message.role === 'system') {
+            return (
+              <div key={message.id} className="py-0.5 text-center">
+                <span className="text-[11px] italic text-white/45">{message.text}</span>
+              </div>
+            );
+          }
           const own = message.senderId === selfId;
           const displayName = own ? 'You' : message.name;
           const muted = !own && mutedSenders.has(message.senderId);

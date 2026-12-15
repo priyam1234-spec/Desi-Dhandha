@@ -9,7 +9,7 @@ import type { GameMode, RoundLimit } from '../engine/gameModes.ts';
 import { CHAOS_LEVELS, DEFAULT_HOUSE_RULES } from '../engine/types.ts';
 import type { ChaosLevel } from '../engine/types.ts';
 import type { LobbyPlayer } from '../net/protocol.ts';
-import { ROOM_NOT_FOUND_ERROR } from '../net/protocol.ts';
+import { ERR_DUPLICATE_NAME_ACTIVE, ERR_RECLAIMABLE, ROOM_NOT_FOUND_ERROR } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
 import { SeatRow } from './SeatRow.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
@@ -303,7 +303,9 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
   const [rulesOpen, setRulesOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
   const copiedTimer = useRef<number | null>(null);
+  const [linkPromptDismissed, setLinkPromptDismissed] = useState(false);
 
   const { lobby, playerId, connected, spectator, restoring, error, state, roomUnavailable } = online;
   const isHost = !!lobby && lobby.hostId === playerId;
@@ -365,7 +367,15 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
       const urlCode = roomCodeFromLocation();
       const via = urlCode && urlCode === joinCode ? 'link' : 'code';
       const result = await online.joinRoom(joinCode, name.trim() || 'Player', tokenId, COLORS[0], via);
-      if (!result.ok && result.error !== ROOM_NOT_FOUND_ERROR) {
+      if (!result.ok && result.code === ERR_RECLAIMABLE) {
+        // The reclaim panel (from hook state) asks "Is this you?" — no raw codes shown.
+        online.clearError();
+      } else if (!result.ok && result.code === ERR_DUPLICATE_NAME_ACTIVE) {
+        setLocalError('That name is taken in this room. Pick another name.');
+        online.clearError();
+        nameRef.current?.focus();
+        nameRef.current?.select();
+      } else if (!result.ok && result.error !== ROOM_NOT_FOUND_ERROR) {
         setCodeError(result.error ?? 'Could not join room');
         online.clearError();
         codeRef.current?.focus();
@@ -410,9 +420,21 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                 : 'Connecting to the server. This can take a minute if it was asleep.'}
             </p>
           </div>
-          <button type="button" className="btn-ghost min-h-11 w-full" onClick={online.cancelRestore}>
-            Cancel
-          </button>
+          <div className="flex flex-col gap-2">
+            <button type="button" className="btn-primary min-h-12 w-full" onClick={() => online.retryNow()}>
+              Try now
+            </button>
+            <button
+              type="button"
+              className="btn-ghost min-h-11 w-full"
+              onClick={() => {
+                online.cancelRestore();
+                onBack();
+              }}
+            >
+              Leave
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -445,6 +467,42 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
 
   if (!lobby) {
     const token = DESI_TOKENS.find((item) => item.id === tokenId);
+    const saved = online.savedSession;
+    const urlCode = roomCodeFromLocation();
+    const showLinkPrompt =
+      !!saved && urlCode.length === ROOM_CODE_LENGTH && urlCode !== saved.code && !linkPromptDismissed;
+    const rs = online.reclaimState;
+    const reclaimPanel =
+      rs.kind === 'offered' || rs.kind === 'taking' || rs.kind === 'failed' ? (
+        <div className="rounded-xl border border-amber-300/40 bg-amber-600/20 px-3 py-2" role="alert">
+          <p className="text-sm text-ink">
+            <span className="font-semibold">{rs.info.name}</span> is already in this room but disconnected. Is
+            this you?
+          </p>
+          <p className="mt-1 text-xs leading-5 text-ink/70">
+            Seat:{' '}
+            {(() => {
+              const seatToken = DESI_TOKENS.find((t) => t.id === rs.info.tokenId);
+              return seatToken ? `${seatToken.emoji} ${seatToken.name}` : 'their token';
+            })()}{' '}
+            · {rs.info.colorName} seat · Room {rs.code}
+          </p>
+          {rs.kind === 'failed' ? <p className="mt-1 text-xs leading-5 text-red-200">{rs.message}</p> : null}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn-primary min-h-11 flex-1"
+              disabled={rs.kind === 'taking'}
+              onClick={() => void online.takeBackSeat()}
+            >
+              {rs.kind === 'taking' ? 'Taking back…' : 'Take back my seat'}
+            </button>
+            <button type="button" className="btn-ghost min-h-11" onClick={online.dismissReclaim}>
+              Join with another name
+            </button>
+          </div>
+        </div>
+      ) : null;
     return (
       <div className="mx-auto flex min-h-[100dvh] w-full max-w-2xl flex-col gap-3 p-4 sm:p-6">
         <header className="panel p-4">
@@ -492,12 +550,70 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
             <TokenNotice text={online.tokenNotice} onDismiss={online.clearTokenNotice} />
           ) : null}
 
+          {saved && !online.restoring ? (
+            <div className="rounded-xl border border-gold/30 bg-gold/10 px-3 py-2" role="status">
+              <p className="text-sm leading-6 text-ink">
+                Return to your game in room <span className="font-bold tracking-widest">{saved.code}</span>
+                {saved.name ? (
+                  <>
+                    {' '}
+                    as <span className="font-semibold">{saved.name}</span>
+                  </>
+                ) : null}
+                ?
+              </p>
+              <div className="mt-2 flex gap-2">
+                <button type="button" className="btn-primary min-h-11 flex-1" onClick={() => online.resumeSavedSession()}>
+                  Rejoin
+                </button>
+                <button type="button" className="btn-ghost min-h-11" onClick={() => online.forgetSavedSession()}>
+                  Leave
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {showLinkPrompt && saved ? (
+            <div className="rounded-xl border border-amber-300/40 bg-amber-600/20 px-3 py-2" role="alert">
+              <p className="text-sm leading-6 text-ink">
+                You have a saved game in room <span className="font-bold tracking-widest">{saved.code}</span>, but
+                this link opens room <span className="font-bold tracking-widest">{urlCode}</span>. Switch rooms?
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn-primary min-h-11 flex-1"
+                  onClick={() => {
+                    online.forgetSavedSession();
+                    setCode(urlCode);
+                    setLinkPromptDismissed(true);
+                  }}
+                >
+                  Open room {urlCode}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost min-h-11"
+                  onClick={() => {
+                    setLinkPromptDismissed(true);
+                    online.resumeSavedSession();
+                  }}
+                >
+                  Stay in room {saved.code}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {reclaimPanel}
+
           <div>
             <div className="text-xs font-semibold text-ink/70">Your name and token</div>
             <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
               <label className="block min-w-0">
                 <span className="sr-only">Your name</span>
                 <input
+                  ref={nameRef}
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   maxLength={20}
@@ -743,10 +859,22 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
         {!connected ? (
           <div role="status" aria-live="polite" className="panel flex items-center gap-3 p-3">
             <Spinner className="h-5 w-5 shrink-0 text-gold" />
-            <div>
+            <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-ink">Reconnecting…</p>
               <p className="text-xs leading-5 text-ink/65">Your seat is saved. We will sync as soon as the server returns.</p>
             </div>
+            <button type="button" className="btn-ghost min-h-11 shrink-0 text-xs" onClick={() => online.retryNow()}>
+              Try now
+            </button>
+          </div>
+        ) : null}
+
+        {online.backNotice ? (
+          <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-300/40 bg-emerald-600/20 px-3 py-2 text-sm text-emerald-100">
+            <span className="flex-1">{online.backNotice}</span>
+            <button type="button" className="btn-ghost min-h-11 w-11 shrink-0 !p-0 text-emerald-100" onClick={online.clearBackNotice} aria-label="Dismiss">
+              ✕
+            </button>
           </div>
         ) : null}
 

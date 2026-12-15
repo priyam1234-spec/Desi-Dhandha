@@ -5,10 +5,12 @@ export function ConnectionBanner({
   connected,
   lobby,
   snapAt,
+  onRetry,
 }: {
   connected: boolean;
   lobby: LobbySnapshot | null;
   snapAt: number;
+  onRetry?: () => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -36,9 +38,14 @@ export function ConnectionBanner({
       {msgs.map((m) => (
         <div
           key={m}
-          className="rounded-lg border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-center text-xs font-semibold text-amber-100"
+          className="flex items-center gap-2 rounded-lg border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-center text-xs font-semibold text-amber-100"
         >
-          {m}
+          <span className="flex-1">{m}</span>
+          {!connected && onRetry ? (
+            <button type="button" className="btn-ghost min-h-8 shrink-0 !px-2 text-[11px]" onClick={onRetry}>
+              Try now
+            </button>
+          ) : null}
         </div>
       ))}
     </div>

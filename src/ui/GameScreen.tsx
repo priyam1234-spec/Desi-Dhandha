@@ -489,6 +489,7 @@ export function GameScreen({
     if (latest.id === lastChatId.current) return;
     lastChatId.current = latest.id;
     if (lowerTab === 'chat' || latest.senderId === selfChatId) return;
+    if (latest.role === 'system') return;
     if (mutedChatSenders.has(latest.senderId)) return;
     const now = Date.now();
     if (now - lastChatSoundAt.current < 3000) return;

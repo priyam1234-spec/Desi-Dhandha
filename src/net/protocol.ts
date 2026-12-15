@@ -32,7 +32,8 @@ export interface ChatMessage {
   senderId: string;
   name: string;
   color: string;
-  role: 'player' | 'spectator';
+  /** 'system' lines are server feed notices (reconnected / took back seat), rendered without a sender. */
+  role: 'player' | 'spectator' | 'system';
   text: string;
 }
 
@@ -71,6 +72,7 @@ export interface ChatSendPayload {
 export interface Ack {
   ok: boolean;
   error?: string;
+  /** Machine-readable failure kind (see the ERR_* constants); safe to branch on, never shown raw. */
   code?: string;
   playerId?: string;
   /** Secret used to reclaim your seat after a disconnect or refresh. */
@@ -80,6 +82,17 @@ export interface Ack {
   tokenId?: string;
   /** True when your requested token was already taken and the server assigned another. */
   tokenSwapped?: boolean;
+  /** Set when a same-name join found a disconnected seat that can be taken back (room:reclaim). */
+  reclaim?: ReclaimInfo;
+}
+
+/** Public seat summary for the "Is this you?" reclaim prompt. Never carries the secret seat token. */
+export interface ReclaimInfo {
+  name: string;
+  /** Board token (icon) id of the seat, e.g. 'auto' resolved id from DESI_TOKENS. */
+  tokenId: string;
+  /** Human colour name of the seat ('gold', 'sky blue', …). */
+  colorName: string;
 }
 
 export interface CreatePayload {
@@ -96,6 +109,11 @@ export interface RejoinPayload {
   code: string;
   playerId: string;
   token: string;
+}
+
+export interface ReclaimPayload {
+  code: string;
+  name: string;
 }
 
 export interface SpectatePayload {
@@ -122,6 +140,14 @@ export interface KickedPayload {
 
 /** Stable ack error when a room no longer exists (cleaned up, or server restarted). */
 export const ROOM_NOT_FOUND_ERROR = 'Room not found';
+
+/** Machine-readable ack failure kinds (Ack.code). Clients branch on these, never display them. */
+export const ERR_NOT_FOUND = 'NOT_FOUND';
+export const ERR_BAD_TOKEN = 'BAD_TOKEN';
+export const ERR_KICKED = 'KICKED';
+export const ERR_DUPLICATE_NAME_ACTIVE = 'DUPLICATE_NAME_ACTIVE';
+export const ERR_RECLAIMABLE = 'RECLAIMABLE';
+export const ERR_RATE_LIMITED = 'RATE_LIMITED';
 
 /** Structured reason an action was rejected, so clients can show *why* (not just "illegal"). */
 export interface ActionRejection {
@@ -159,6 +185,7 @@ export interface ClientToServerEvents {
   'room:create': (payload: CreatePayload, ack: (res: Ack) => void) => void;
   'room:join': (payload: JoinPayload, ack: (res: Ack) => void) => void;
   'room:rejoin': (payload: RejoinPayload, ack: (res: Ack) => void) => void;
+  'room:reclaim': (payload: ReclaimPayload, ack: (res: Ack) => void) => void;
   'room:spectate': (payload: SpectatePayload, ack: (res: Ack) => void) => void;
   'room:leave': () => void;
   'lobby:addBot': (payload: AddBotPayload, ack: (res: Ack) => void) => void;

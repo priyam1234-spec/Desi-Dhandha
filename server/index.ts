@@ -24,13 +24,24 @@ import type {
   CreatePayload,
   JoinPayload,
   LobbySnapshot,
+  ReclaimPayload,
   RejoinPayload,
   RoomSnapshot,
   ServerToClientEvents,
   SetTokenPayload,
   SpectatePayload,
 } from '../src/net/protocol.ts';
-import { actionRejection, formatActionRejection, ROOM_NOT_FOUND_ERROR } from '../src/net/protocol.ts';
+import {
+  actionRejection,
+  ERR_BAD_TOKEN,
+  ERR_DUPLICATE_NAME_ACTIVE,
+  ERR_KICKED,
+  ERR_NOT_FOUND,
+  ERR_RATE_LIMITED,
+  ERR_RECLAIMABLE,
+  formatActionRejection,
+  ROOM_NOT_FOUND_ERROR,
+} from '../src/net/protocol.ts';
 import type { ActionRejection } from '../src/net/protocol.ts';
 import { generateRoomCode } from '../src/net/roomCode.ts';
 import {
@@ -55,8 +66,6 @@ process.on('uncaughtException', (err) => console.error('Uncaught exception:', er
 process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err));
 
 const PORT = Number(process.env.PORT ?? 3001);
-/** A disconnected player keeps their seat for this long before a bot covers for them. */
-const GRACE_MS = 60_000;
 const MAX_SPECTATORS = 20;
 const MAX_CHAT = 50;
 const CHAT_WINDOW_MS = 10_000;
@@ -68,6 +77,8 @@ function envMs(name: string, fallback: number): number {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && v > 0 ? v : fallback;
 }
+/** A disconnected player keeps their seat this long before a bot covers for them (>=30s; env-tunable for tests). */
+const GRACE_MS = envMs('GRACE_MS', 60_000);
 /** No human present this long → pause the bot loop. */
 const IDLE_PAUSE_MS = envMs('IDLE_PAUSE_MS', 5 * 60_000);
 /** No human present this long → delete the room. */
@@ -109,6 +120,8 @@ interface Room {
   code: string;
   hostId: string;
   players: ServerPlayer[];
+  /** Seat tokens the host removed: rejoining with one reports KICKED (never logged). */
+  kickedTokens: Set<string>;
   /** Socket id → server-owned display identity (clients never supply this in chat). */
   spectators: Map<string, SpectatorInfo>;
   chat: ChatMessage[];
@@ -145,6 +158,8 @@ const rooms = new Map<string, Room>();
 const takeoverTimers = new Map<string, NodeJS.Timeout>();
 const createLimiter = new SlidingWindowLimiter(CREATE_RATE_LIMIT, RATE_WINDOW_MS);
 const joinLimiter = new SlidingWindowLimiter(JOIN_RATE_LIMIT, RATE_WINDOW_MS);
+/** Name-reclaim attempts: 3 per minute per socket (spec), keyed by socket id. */
+const reclaimLimiter = new SlidingWindowLimiter(3, RATE_WINDOW_MS);
 let playerSeq = 0;
 
 const newToken = (): string => randomBytes(16).toString('hex');
@@ -166,6 +181,13 @@ function newCode(): string {
 
 /** Fixed seat palette: colors are handed out in this order, never reused within a room. */
 const SEAT_COLORS = ['#f2c14e', '#4ade80', '#60a5fa', '#f472b6', '#fb923c', '#a78bfa', '#2dd4bf', '#f87171'];
+/** Display names mirroring SEAT_COLORS order (same list as src/data/colorNames.ts). */
+const SEAT_COLOR_NAMES = ['gold', 'green', 'sky blue', 'pink', 'orange', 'purple', 'teal', 'red'];
+
+function seatColorName(p: ServerPlayer): string {
+  const i = SEAT_COLORS.indexOf(p.color.toLowerCase());
+  return i >= 0 ? SEAT_COLOR_NAMES[i] : 'Custom';
+}
 
 /** First palette color not already used by a seat in this room (seat order). */
 function nextColor(room: Room): string {
@@ -267,6 +289,39 @@ function snapshot(room: Room): RoomSnapshot {
 function broadcast(room: Room): void {
   room.lastActivity = Date.now();
   io.to(room.code).emit('room:snapshot', snapshot(room));
+}
+
+/** Server feed line in the chat history (reconnect / seat-take-back notices). Never carries secrets. */
+function pushSystemChat(room: Room, text: string): void {
+  const message: ChatMessage = {
+    id: randomBytes(8).toString('hex'),
+    at: Date.now(),
+    senderId: 'server',
+    name: '',
+    color: '#9ca3af',
+    role: 'system',
+    text,
+  };
+  room.chat.push(message);
+  if (room.chat.length > MAX_CHAT) room.chat.splice(0, room.chat.length - MAX_CHAT);
+  io.to(room.code).emit('chat:message', message);
+}
+
+/** True when the seat's socket is present (connected flag alone can lag a silently dead socket). */
+function seatSocketAlive(p: ServerPlayer): boolean {
+  return p.connected && !!p.socketId && io.sockets.sockets.has(p.socketId);
+}
+
+/**
+ * If the seat believes it is connected but its socket is gone, mark it away now
+ * (starts the grace/bot-cover clock) so join/reclaim decisions see a stale seat.
+ */
+function markStaleSeatAway(room: Room, p: ServerPlayer): void {
+  if (p.connected && (!p.socketId || !io.sockets.sockets.has(p.socketId))) {
+    p.connected = false;
+    p.socketId = null;
+    if (!p.isBot) startAwayTimer(room, p);
+  }
 }
 
 function clearAway(room: Room, p: ServerPlayer): void {
@@ -625,6 +680,7 @@ function seatPlayer(room: Room, p: ServerPlayer, socketId: string): void {
       const od = old.data as SocketData;
       od.code = undefined;
       od.playerId = undefined;
+      od.spectator = false;
       void old.leave(room.code);
       old.emit('room:kicked', {
         message: 'You joined this game from another tab or device.',
@@ -670,6 +726,10 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
     origin: allowedOrigins,
     methods: ['GET', 'POST'],
   },
+  // Notice dead sockets fast (defaults were 25s/20s): a lost seat frees up in
+  // ~20s worst case instead of ~45s, and the grace clock starts promptly.
+  pingInterval: 10_000,
+  pingTimeout: 10_000,
 });
 
 io.on('connection', (socket) => {
@@ -686,11 +746,12 @@ io.on('connection', (socket) => {
   const roomOf = (): Room | undefined => (data.code ? rooms.get(data.code) : undefined);
   const meOf = (room: Room): ServerPlayer | undefined => room.players.find((p) => p.id === data.playerId);
 
-  const fail = (ack: (res: Ack) => void, error: string) => ack({ ok: false, error });
+  const fail = (ack: (res: Ack) => void, error: string, code?: string) =>
+    ack(code ? { ok: false, error, code } : { ok: false, error });
 
   socket.on('room:create', (payload: CreatePayload, ack) => {
     if (!createLimiter.check(socket.handshake.address || socket.id).allowed) {
-      return fail(ack, RATE_LIMITED_MESSAGE);
+      return fail(ack, RATE_LIMITED_MESSAGE, ERR_RATE_LIMITED);
     }
     const name = String(payload?.name ?? '').trim().slice(0, 20) || 'Player';
     const code = newCode();
@@ -698,6 +759,7 @@ io.on('connection', (socket) => {
       code,
       hostId: '',
       players: [],
+      kickedTokens: new Set(),
       spectators: new Map(),
       chat: [],
       started: false,
@@ -747,35 +809,50 @@ io.on('connection', (socket) => {
 
   socket.on('room:join', (payload: JoinPayload, ack) => {
     if (!joinLimiter.check(socket.handshake.address || socket.id).allowed) {
-      return fail(ack, RATE_LIMITED_MESSAGE);
+      return fail(ack, RATE_LIMITED_MESSAGE, ERR_RATE_LIMITED);
     }
     const code = String(payload?.code ?? '').trim().toUpperCase();
     const room = rooms.get(code);
-    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR);
+    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR, ERR_NOT_FOUND);
 
     const name = String(payload?.name ?? '').trim().slice(0, 20) || 'Player';
     const sameName = room.players.find((p) => p.human && p.name.toLowerCase() === name.toLowerCase());
+    let promotedHost = false;
 
     if (sameName) {
-      // Only a seat that a bot is covering (grace period over, or the player left) can be reclaimed by name.
-      if (!(sameName.isBot && !sameName.connected)) return fail(ack, 'That name is already taken in this room');
-      seatPlayer(room, sameName, socket.id);
-      sameName.token = newToken();
-      data.code = code;
-      data.playerId = sameName.id;
-      data.spectator = false;
-      void socket.join(code);
-      syncBotFlags(room);
-      ack({
-        ok: true,
-        code,
-        playerId: sameName.id,
-        token: sameName.token,
-        ...tokenAckInfo(payload?.tokenId, sameName.tokenId),
-      });
-      broadcast(room);
-      scheduleBots(room);
-      return;
+      markStaleSeatAway(room, sameName);
+      if (seatSocketAlive(sameName)) {
+        return fail(ack, `${sameName.name} is already playing in this room.`, ERR_DUPLICATE_NAME_ACTIVE);
+      }
+      if (room.started) {
+        // Disconnected seat in a started game: offer take-back instead of a hard reject.
+        // The secret seat token is never included; room:reclaim rotates it on success.
+        return ack({
+          ok: false,
+          code: ERR_RECLAIMABLE,
+          error: `${sameName.name} is already in this room but disconnected.`,
+          reclaim: { name: sameName.name, tokenId: sameName.tokenId, colorName: seatColorName(sameName) },
+        });
+      }
+      // Lobby before start: a same-name join replaces the stale seat outright.
+      promotedHost = room.hostId === sameName.id;
+      clearAway(room, sameName);
+      if (sameName.socketId) {
+        const old = io.sockets.sockets.get(sameName.socketId);
+        if (old) {
+          const od = old.data as SocketData;
+          od.code = undefined;
+          od.playerId = undefined;
+          od.spectator = false;
+          void old.leave(code);
+          old.emit('room:kicked', {
+            message: 'You joined this game from another tab or device.',
+            clearSession: false,
+          });
+        }
+      }
+      room.players = room.players.filter((x) => x.id !== sameName.id);
+      reassignHost(room);
     }
 
     if (room.started) return fail(ack, 'Game already started. You can watch it as a spectator.');
@@ -797,6 +874,7 @@ io.on('connection', (socket) => {
       afkStrikes: 0,
     };
     room.players.push(player);
+    if (promotedHost || room.players.length === 1) room.hostId = player.id;
     touchHuman(room);
     data.code = code;
     data.playerId = player.id;
@@ -809,10 +887,21 @@ io.on('connection', (socket) => {
   socket.on('room:rejoin', (payload: RejoinPayload, ack) => {
     const code = String(payload?.code ?? '').trim().toUpperCase();
     const room = rooms.get(code);
-    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR);
+    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR, ERR_NOT_FOUND);
     const player = room.players.find((p) => p.human && p.id === payload?.playerId);
-    if (!player || !payload?.token || player.token !== payload.token) return fail(ack, 'Seat not found');
+    if (!player) return fail(ack, 'Could not rejoin this room.', ERR_BAD_TOKEN);
+    if (!payload?.token || player.token !== payload.token) {
+      // A token the host removed from this room is reported distinctly (still no details leaked).
+      if (payload?.token && room.kickedTokens.has(payload.token)) {
+        return fail(ack, 'You were removed from this room.', ERR_KICKED);
+      }
+      return fail(ack, 'Could not rejoin this room.', ERR_BAD_TOKEN);
+    }
 
+    // Valid token: ALWAYS take over, even if the old socket still looks connected.
+    // seatPlayer detaches the old socket, so its later disconnect cannot mark the
+    // seat away (disconnect handler checks socketId). Same-socket repeats are no-ops.
+    const wasAway = !player.connected || (player.human && player.isBot);
     seatPlayer(room, player, socket.id);
     data.code = code;
     data.playerId = player.id;
@@ -820,6 +909,38 @@ io.on('connection', (socket) => {
     void socket.join(code);
     syncBotFlags(room);
     ack({ ok: true, code, playerId: player.id, token: player.token, tokenId: player.tokenId, tokenSwapped: false });
+    if (wasAway) pushSystemChat(room, `${player.name} reconnected`);
+    broadcast(room);
+    socket.emit('room:snapshot', snapshot(room));
+    scheduleBots(room);
+  });
+
+  socket.on('room:reclaim', (payload: ReclaimPayload, ack) => {
+    if (!reclaimLimiter.check(socket.id).allowed) {
+      return fail(ack, RATE_LIMITED_MESSAGE, ERR_RATE_LIMITED);
+    }
+    const code = String(payload?.code ?? '').trim().toUpperCase();
+    const room = rooms.get(code);
+    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR, ERR_NOT_FOUND);
+    const name = String(payload?.name ?? '').trim().slice(0, 20) || 'Player';
+    const seat = room.players.find((p) => p.human && p.name.toLowerCase() === name.toLowerCase());
+    if (!seat) return fail(ack, 'That seat is not available to reclaim.', ERR_NOT_FOUND);
+    markStaleSeatAway(room, seat);
+    if (seatSocketAlive(seat)) {
+      return fail(ack, `${seat.name} is already playing in this room.`, ERR_DUPLICATE_NAME_ACTIVE);
+    }
+    // Trade-off (accepted): knowing the room code + exact name lets anyone take a
+    // DISCONNECTED seat. Limited to disconnected seats, rate-limited, and the old
+    // token is rotated out. Host-approve would need a pending-request round-trip.
+    seat.token = newToken();
+    seatPlayer(room, seat, socket.id);
+    data.code = code;
+    data.playerId = seat.id;
+    data.spectator = false;
+    void socket.join(code);
+    syncBotFlags(room);
+    ack({ ok: true, code, playerId: seat.id, token: seat.token, tokenId: seat.tokenId, tokenSwapped: false });
+    pushSystemChat(room, `${seat.name} took back their seat`);
     broadcast(room);
     socket.emit('room:snapshot', snapshot(room));
     scheduleBots(room);
@@ -828,7 +949,7 @@ io.on('connection', (socket) => {
   socket.on('room:spectate', (payload: SpectatePayload, ack) => {
     const code = String(payload?.code ?? '').trim().toUpperCase();
     const room = rooms.get(code);
-    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR);
+    if (!room) return fail(ack, ROOM_NOT_FOUND_ERROR, ERR_NOT_FOUND);
     if (room.spectators.size >= MAX_SPECTATORS && !room.spectators.has(socket.id)) {
       return fail(ack, 'Too many spectators in this room');
     }
@@ -893,6 +1014,7 @@ io.on('connection', (socket) => {
     if (payload.playerId === room.hostId) return fail(ack, 'The host cannot remove themselves');
     const removed = room.players.find((p) => p.id === payload.playerId);
     if (removed) {
+      room.kickedTokens.add(removed.token);
       clearAway(room, removed);
       if (removed.socketId) {
         const s = io.sockets.sockets.get(removed.socketId);
@@ -1095,6 +1217,7 @@ const idleTimer = setInterval(() => {
   const now = Date.now();
   createLimiter.prune(now);
   joinLimiter.prune(now);
+  reclaimLimiter.prune(now);
   for (const room of [...rooms.values()]) {
     try {
       if (humanPresent(room)) {

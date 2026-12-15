@@ -68,7 +68,19 @@ function OnlineMode({ onBack }: { onBack: () => void }) {
         title={`Room ${online.lobby?.code ?? ''}`}
         spectator={online.role === 'spectator'}
         spectatorCount={online.lobby?.spectators ?? 0}
-        banner={<ConnectionBanner connected={online.connected} lobby={online.lobby} snapAt={online.snapAt} />}
+        banner={
+          <>
+            <ConnectionBanner connected={online.connected} lobby={online.lobby} snapAt={online.snapAt} onRetry={online.retryNow} />
+            {online.backNotice ? (
+              <div role="status" className="mb-2 flex items-center gap-2 rounded-lg border border-emerald-300/40 bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-100">
+                <span className="flex-1 text-center">{online.backNotice}</span>
+                <button type="button" className="btn-ghost min-h-8 w-8 shrink-0 !p-0 text-emerald-100" onClick={online.clearBackNotice} aria-label="Dismiss">
+                  ✕
+                </button>
+              </div>
+            ) : null}
+          </>
+        }
         onExit={() => {
           online.leave();
           onBack();
