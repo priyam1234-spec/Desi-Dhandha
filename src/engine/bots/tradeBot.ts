@@ -10,7 +10,7 @@ import {
   unmortgageCost,
 } from '../../data/boardData.ts';
 import type { OwnableTile, PropertyTile } from '../../data/boardData.ts';
-import { OWNABLE_TILE_IDS, calcRent, countOwned } from '../rent.ts';
+import { OWNABLE_TILE_IDS, calcRent, countOwned, netWorth } from '../rent.ts';
 import type { Action, GameEvent, GameState, PlayerId, Rng, TradeOffer, TradeProposal } from '../types.ts';
 import type { BotLevel } from './chooseAction.ts';
 
@@ -32,10 +32,12 @@ export interface BotTradeMemory {
   cooldownUntilRound: Record<string, number>;
   backoffUntilRound: Record<PlayerId, number>;
   rejectionStreak: Record<PlayerId, number>;
+  /** Last effective offer ratio per bot|target|group (fair+premium basis), for stingy re-proposal escalation. */
+  proposalRatios: Record<string, number>;
 }
 
 export function createBotTradeMemory(): BotTradeMemory {
-  return { lastProposalTurn: {}, cooldownUntilRound: {}, backoffUntilRound: {}, rejectionStreak: {} };
+  return { lastProposalTurn: {}, cooldownUntilRound: {}, backoffUntilRound: {}, rejectionStreak: {}, proposalRatios: {} };
 }
 
 export function botTradeMemoryKey(botId: PlayerId, targetId: PlayerId, groupKey: string): string {
@@ -96,6 +98,32 @@ function ownsFullGroupDef(s: GameState, playerId: PlayerId, def: GroupDef): bool
   return def.tileIds.every((id) => s.props[id]?.ownerId === playerId);
 }
 
+export interface CompletedGroupInfo {
+  key: string;
+  kind: BotTradeGroupKind;
+  label: string;
+}
+
+/** Groups `playerId` would newly own in full after the trade (didn't own any fully before). */
+export function completedGroupsFor(
+  s: GameState,
+  fromId: PlayerId,
+  toId: PlayerId,
+  giveTileIds: readonly number[],
+  getTileIds: readonly number[],
+  playerId: PlayerId,
+): CompletedGroupInfo[] {
+  const afterOwner = (tileId: number): PlayerId | null => {
+    if (giveTileIds.includes(tileId)) return toId;
+    if (getTileIds.includes(tileId)) return fromId;
+    return s.props[tileId]?.ownerId ?? null;
+  };
+  return GROUP_DEFS.filter((def) => {
+    if (ownsFullGroupDef(s, playerId, def)) return false;
+    return def.tileIds.every((id) => afterOwner(id) === playerId);
+  }).map((def) => ({ key: def.key, kind: def.kind, label: def.label }));
+}
+
 export function tradeCompletesGroupFor(
   s: GameState,
   fromId: PlayerId,
@@ -104,15 +132,67 @@ export function tradeCompletesGroupFor(
   getTileIds: readonly number[],
   playerId: PlayerId,
 ): boolean {
-  const afterOwner = (tileId: number): PlayerId | null => {
-    if (giveTileIds.includes(tileId)) return toId;
-    if (getTileIds.includes(tileId)) return fromId;
-    return s.props[tileId]?.ownerId ?? null;
-  };
-  return GROUP_DEFS.some((def) => {
-    if (ownsFullGroupDef(s, playerId, def)) return false;
-    return def.tileIds.every((id) => afterOwner(id) === playerId);
+  return completedGroupsFor(s, fromId, toId, giveTileIds, getTileIds, playerId).length > 0;
+}
+
+/**
+ * Monopoly premium for the RECEIVER of `tileIds` (existing numbers only):
+ * per newly-completed group, max(3 × sum of received prices in the group,
+ * the group's rent potential — colour: Σ hotel rents, railways: 4-line rent,
+ * utilities: top multiplier × 12, i.e. def.benefit).
+ */
+export function monopolyPremiumFor(
+  s: GameState,
+  receiverId: PlayerId,
+  tileIds: readonly number[],
+): number {
+  let premium = 0;
+  for (const def of GROUP_DEFS) {
+    const received = tileIds.filter((id) => def.tileIds.includes(id));
+    if (!received.length || ownsFullGroupDef(s, receiverId, def)) continue;
+    const completes = def.tileIds.every(
+      (id) => received.includes(id) || s.props[id]?.ownerId === receiverId,
+    );
+    if (!completes) continue;
+    const receivedPrices = received.reduce<number>(
+      (sum, id) => sum + (getTile(id) as OwnableTile).price,
+      0,
+    );
+    premium += Math.max(3 * receivedPrices, def.benefit);
+  }
+  return premium;
+}
+
+function settlementCost(s: GameState, tileIds: readonly number[], clearMortgages: boolean): number {
+  return tileIds.reduce<number>((sum, id) => {
+    if (!s.props[id]?.mortgaged) return sum;
+    const mortgageValue = (getTile(id) as OwnableTile).mortgageValue;
+    return sum + (clearMortgages ? unmortgageCost(mortgageValue) : mortgageInterest(mortgageValue));
+  }, 0);
+}
+
+/** True when the receiving side (offer.fromId) could afford 3 houses on a newly-completed colour set right after the trade. */
+export function receiverCanBuildImmediately(s: GameState, offer: TradeOffer): boolean {
+  const completed = completedGroupsFor(s, offer.fromId, offer.toId, offer.giveTileIds, offer.getTileIds, offer.fromId);
+  const colourDefs = completed
+    .map((info) => GROUP_DEFS.find((def) => def.key === info.key && def.kind === 'COLOUR'))
+    .filter((def): def is GroupDef => !!def);
+  if (colourDefs.length === 0) return false;
+  const from = s.players.find((p) => p.id === offer.fromId);
+  if (!from) return false;
+  const cashAfter =
+    from.cash - offer.giveCash + offer.getCash - settlementCost(s, offer.getTileIds, offer.clearMortgages);
+  return colourDefs.some((def) => {
+    const houseCost = (getTile(def.tileIds[0]) as PropertyTile).houseCost;
+    return cashAfter >= 3 * houseCost;
   });
+}
+
+/** True when the player leads the table on net worth or is within 20% of the leader. */
+export function isLeaderOrNearLeader(s: GameState, playerId: PlayerId): boolean {
+  const leader = Math.max(0, ...s.players.map((p) => netWorth(s, p.id)));
+  if (leader <= 0) return false;
+  return netWorth(s, playerId) >= leader * 0.8;
 }
 
 export function botTradeValue(
@@ -172,14 +252,24 @@ export interface BotTradeResponseDecision {
   accept: boolean;
   receiveValue: number;
   giveValue: number;
+  /** Monopoly premium added to giveValue when the bot would hand over a completed group. */
+  premium: number;
+  effectiveGiveValue: number;
   ratio: number;
   requiredRatio: number;
   givesMonopoly: boolean;
   receivesMonopoly: boolean;
+  /** Label of the first completed group the bot would give away (null when none). */
+  monopolyGroupLabel: string | null;
   cashAfter: number;
   reserve: number;
   rejectReason: 'value' | 'reserve' | 'monopoly' | null;
 }
+
+/** Stingy monopoly-give thresholds (× effective value = fair + premium). */
+const MONOPOLY_GIVE_RATIO: Record<BotLevel, number> = { CASUAL: 1.75, BALANCED: 2.25, SHARK: 3.0 };
+/** Lower thresholds when the same trade also completes a set for the bot. */
+const MONOPOLY_OWN_SET_RATIO: Record<BotLevel, number> = { CASUAL: 1.0, BALANCED: 1.25, SHARK: 1.5 };
 
 export function evaluateBotTradeResponse(
   s: GameState,
@@ -202,14 +292,10 @@ export function evaluateBotTradeResponse(
     offer.getCash,
     offer.getJailCardIds.length,
   );
-  const settlement = offer.giveTileIds.reduce<number>((sum, id) => {
-    if (!s.props[id]?.mortgaged) return sum;
-    const mortgageValue = (getTile(id) as OwnableTile).mortgageValue;
-    return sum + (offer.clearMortgages ? unmortgageCost(mortgageValue) : mortgageInterest(mortgageValue));
-  }, 0);
+  const settlement = settlementCost(s, offer.giveTileIds, offer.clearMortgages);
   const cashAfter = (bot?.cash ?? 0) + offer.giveCash - offer.getCash - settlement;
   const reserve = botTradeCashReserve(s, botId);
-  const givesMonopoly = tradeCompletesGroupFor(
+  const completedForProposer = completedGroupsFor(
     s,
     offer.fromId,
     offer.toId,
@@ -217,6 +303,7 @@ export function evaluateBotTradeResponse(
     offer.getTileIds,
     offer.fromId,
   );
+  const givesMonopoly = completedForProposer.length > 0;
   const receivesMonopoly = tradeCompletesGroupFor(
     s,
     offer.fromId,
@@ -225,26 +312,42 @@ export function evaluateBotTradeResponse(
     offer.getTileIds,
     botId,
   );
+  const premium = givesMonopoly ? monopolyPremiumFor(s, offer.fromId, offer.getTileIds) : 0;
+  const effectiveGiveValue = giveValue + premium;
   const baseRequired = level === 'CASUAL' ? 0.9 : level === 'BALANCED' ? 1.0 : 1.1;
-  const requiredRatio = givesMonopoly && !receivesMonopoly ? Math.max(baseRequired, 1.5) : baseRequired;
-  const ratio = giveValue === 0 ? (receiveValue > 0 ? Infinity : 0) : receiveValue / giveValue;
+  let requiredRatio = baseRequired;
+  if (givesMonopoly) {
+    if (level === 'SHARK' && isLeaderOrNearLeader(s, offer.fromId)) {
+      // A Shark never feeds a leader (or anyone within 20% of the leader) a monopoly.
+      requiredRatio = Number.POSITIVE_INFINITY;
+    } else {
+      requiredRatio = receivesMonopoly ? MONOPOLY_OWN_SET_RATIO[level] : MONOPOLY_GIVE_RATIO[level];
+      // Receiver could build on the set immediately at the base stingy price: demand 300%.
+      // Evaluated at that hypothetical price (not the offered cash) so paying more can
+      // never switch the floor off and paradoxically lower the required ratio.
+      const nonCashReceive = receiveValue - offer.giveCash;
+      const hypotheticalGiveCash = Math.max(0, Math.ceil(effectiveGiveValue * requiredRatio) - nonCashReceive);
+      if (receiverCanBuildImmediately(s, { ...offer, giveCash: hypotheticalGiveCash })) {
+        requiredRatio = Math.max(requiredRatio, 3.0);
+      }
+    }
+  }
+  const ratio =
+    effectiveGiveValue === 0 ? (receiveValue > 0 ? Infinity : 0) : receiveValue / effectiveGiveValue;
   const reserveOk = cashAfter >= reserve;
   const accept = reserveOk && ratio >= requiredRatio;
-  const rejectReason = accept
-    ? null
-    : !reserveOk
-      ? 'reserve'
-      : givesMonopoly && !receivesMonopoly && ratio < 1.5
-        ? 'monopoly'
-        : 'value';
+  const rejectReason = accept ? null : !reserveOk ? 'reserve' : givesMonopoly ? 'monopoly' : 'value';
   return {
     accept,
     receiveValue,
     giveValue,
+    premium,
+    effectiveGiveValue,
     ratio,
     requiredRatio,
     givesMonopoly,
     receivesMonopoly,
+    monopolyGroupLabel: completedForProposer[0]?.label ?? null,
     cashAfter,
     reserve,
     rejectReason,
@@ -291,11 +394,20 @@ export function findBotTradeCandidates(s: GameState, botId: PlayerId): BotTradeC
   );
 }
 
-const FAIRNESS_RANGES: Record<BotLevel, readonly [number, number]> = {
-  CASUAL: [1.1, 1.3],
-  BALANCED: [0.95, 1.1],
-  SHARK: [0.75, 0.95],
+/** Opening offer ranges for monopoly-seeking proposals (× fair value including premium). */
+const MONOPOLY_OPEN_RANGES: Record<BotLevel, readonly [number, number]> = {
+  CASUAL: [1.0, 1.15],
+  BALANCED: [0.9, 1.05],
+  SHARK: [0.7, 0.9],
 };
+
+/** Never offer above these ratios (× fair value including premium), even after rejections. */
+const PROPOSAL_CAPS: Record<BotLevel, number> = { CASUAL: 1.3, BALANCED: 1.2, SHARK: 1.05 };
+
+/** Effective-ratio cap for a difficulty (exported for tests/UI copy). */
+export function botTradeProposalCap(level: BotLevel): number {
+  return PROPOSAL_CAPS[level];
+}
 
 const PROPOSAL_CHANCE: Record<BotLevel, number> = {
   CASUAL: 25,
@@ -328,6 +440,7 @@ export function buildBotTradeProposal(
   level: BotLevel,
   candidate: BotTradeCandidate,
   rng: Rng,
+  memory?: BotTradeMemory,
 ): TradeProposal | null {
   const bot = s.players.find((p) => p.id === botId);
   const target = s.players.find((p) => p.id === candidate.targetId);
@@ -339,11 +452,25 @@ export function buildBotTradeProposal(
   if (candidate.requestedTileIds.some((id) => s.props[id]?.ownerId !== target.id)) return null;
   if (def.tileIds.some((id) => s.props[id]?.mortgaged || s.props[id]?.buildings > 0)) return null;
 
-  const [low, high] = FAIRNESS_RANGES[level];
-  const ratio = low + (rng.int(101) / 100) * (high - low);
-  const askedValue = botTradeValue(s, botId, candidate.requestedTileIds, 0, 0);
-  if (askedValue <= 0) return null;
-  const desired = askedValue * ratio;
+  // Asked value includes the monopoly premium: the bot is buying a completed set.
+  const askedFair = botTradeValue(s, botId, candidate.requestedTileIds, 0, 0);
+  const asked = askedFair + monopolyPremiumFor(s, botId, candidate.requestedTileIds);
+  if (asked <= 0) return null;
+
+  const [low, high] = MONOPOLY_OPEN_RANGES[level];
+  const cap = PROPOSAL_CAPS[level];
+  const key = botTradeMemoryKey(botId, target.id, candidate.groupKey);
+  const previousRatio = memory?.proposalRatios[key];
+  let ratio: number;
+  if (previousRatio !== undefined) {
+    // Re-proposal after a rejection: raise 10-20% (rng-drawn), never above the cap.
+    // A previous offer already at the cap means the bot stops asking for this set.
+    if (previousRatio >= cap - 1e-9) return null;
+    ratio = Math.min(cap, previousRatio * (1 + (10 + rng.int(11)) / 100));
+  } else {
+    ratio = low + (rng.int(101) / 100) * (high - low);
+  }
+  const desired = asked * ratio;
 
   const reserve = botTradeCashReserve(s, botId);
   const giveCash = Math.min(Math.max(0, bot.cash - reserve), Math.floor(desired));
@@ -354,7 +481,7 @@ export function buildBotTradeProposal(
     giveTileIds.push(tileId);
     giveValue += botTradeValue(s, botId, [tileId], 0, 0);
   }
-  if (giveValue < askedValue * low) return null;
+  if (giveValue < asked * low) return null;
   if (
     tradeCompletesGroupFor(
       s,
@@ -411,8 +538,14 @@ export function findNextBotTradeProposal(
   for (const candidate of findBotTradeCandidates(s, current.id)) {
     const key = botTradeMemoryKey(current.id, candidate.targetId, candidate.groupKey);
     if (s.round <= (memory.cooldownUntilRound[key] ?? 0)) continue;
-    const offer = buildBotTradeProposal(s, current.id, level, candidate, rng);
+    const offer = buildBotTradeProposal(s, current.id, level, candidate, rng, memory);
     if (!offer) continue;
+    // Remember the actual effective ratio so a rejection re-proposes 10-20% higher.
+    const asked =
+      botTradeValue(s, current.id, candidate.requestedTileIds, 0, 0) +
+      monopolyPremiumFor(s, current.id, candidate.requestedTileIds);
+    const given = botTradeValue(s, current.id, offer.giveTileIds, offer.giveCash, offer.giveJailCardIds.length);
+    if (asked > 0) memory.proposalRatios[key] = given / asked;
     return { type: 'PROPOSE_TRADE', playerId: current.id, offer };
   }
   return null;
@@ -458,6 +591,7 @@ export function noteBotTradeResolution(
     } else if (event.type === 'TRADE_EXECUTED' && event.fromId === offer.fromId) {
       const key = botTradeMemoryKey(offer.fromId, offer.toId, botTradeGroupKey(offer));
       delete memory.cooldownUntilRound[key];
+      delete memory.proposalRatios[key];
       memory.rejectionStreak[offer.fromId] = 0;
     }
   }

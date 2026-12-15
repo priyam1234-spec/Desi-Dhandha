@@ -1,4 +1,4 @@
-import { COLOR_GROUPS, formatMoney, getTile } from '../data/boardData.ts';
+import { COLOR_GROUPS, COLOR_GROUP_ORDER, RAILWAY_TILE_IDS, UTILITY_TILE_IDS, formatMoney, getTile } from '../data/boardData.ts';
 import { chaosEventById, goSalaryFor } from '../engine/chaos.ts';
 import type { DeckName, GameEvent, GameState, PaymentReason } from '../engine/types.ts';
 import type { SoundName } from '../utils/soundEffects.ts';
@@ -23,6 +23,29 @@ function amountZeroLabel(eventId: string, name: string): string {
 }
 
 const nameOf = (s: GameState, id: string): string => s.players.find((p) => p.id === id)?.name ?? id;
+
+/**
+ * When a bot declines a trade that would have handed the proposer a completed
+ * group, name that group in plain words ("the Red set" / "all four Railways" /
+ * "both Utilities"). The decline event carries no offer terms, so this infers
+ * the unique group split between the two players; anything ambiguous or
+ * non-monopoly falls back to the generic line.
+ */
+export function monopolyDeclineGroupLabel(s: GameState, proposerId: string, declinerId: string): string | null {
+  const groups: Array<{ tileIds: readonly number[]; label: string }> = [
+    ...COLOR_GROUP_ORDER.map((g) => ({ tileIds: COLOR_GROUPS[g].tileIds, label: `the ${COLOR_GROUPS[g].label} set` })),
+    { tileIds: RAILWAY_TILE_IDS, label: 'all four Railways' },
+    { tileIds: UTILITY_TILE_IDS, label: 'both Utilities' },
+  ];
+  const matches = groups.filter(({ tileIds }) => {
+    const owners = tileIds.map((id) => s.props[id]?.ownerId ?? null);
+    if (owners.every((o) => o === proposerId)) return false; // already complete before the trade
+    const declinerHolds = owners.includes(declinerId);
+    const splitOnly = owners.every((o) => o === proposerId || o === declinerId);
+    return declinerHolds && splitOnly;
+  });
+  return matches.length === 1 ? matches[0].label : null;
+}
 
 const PAYMENT_LABELS: Record<PaymentReason, string> = {
   RENT: 'rent',
@@ -161,13 +184,26 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
         tone: 'good',
         sound: 'trade',
       };
-    case 'TRADE_DECLINED':
+    case 'TRADE_DECLINED': {
+      const declinerId = event.by === 'RECIPIENT' ? event.toId : event.fromId;
+      if (event.by === 'RECIPIENT' && s.players.find((p) => p.id === declinerId)?.isBot) {
+        const groupLabel = monopolyDeclineGroupLabel(s, event.fromId, declinerId);
+        if (groupLabel) {
+          return {
+            id: index,
+            text: `${nameOf(s, declinerId)} declined: that would give ${nameOf(s, event.fromId)} ${groupLabel}`,
+            tone: 'bad',
+            sound: 'decline',
+          };
+        }
+      }
       return {
         id: index,
-        text: `${nameOf(s, event.by === 'RECIPIENT' ? event.toId : event.fromId)} declined the trade.`,
+        text: `${nameOf(s, declinerId)} declined the trade.`,
         tone: 'bad',
         sound: 'decline',
       };
+    }
     case 'CHAOS_STARTED': {
       const def = chaosEventById(event.eventId);
       const group = event.eventId === 'festival-rush' && event.groupId ? ` (${COLOR_GROUPS[event.groupId].label})` : '';

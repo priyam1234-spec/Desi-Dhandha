@@ -8,6 +8,7 @@ import type { BotLevel } from './chooseAction.ts';
 import {
   botTradeCashReserve,
   botTradeMemoryKey,
+  botTradeProposalCap,
   botTradeValue,
   buildBotTradeProposal,
   canBotProposeTrade,
@@ -15,9 +16,13 @@ import {
   evaluateBotTradeResponse,
   findBotTradeCandidates,
   findNextBotTradeProposal,
+  isLeaderOrNearLeader,
+  monopolyPremiumFor,
   noteBotTradeResolution,
+  receiverCanBuildImmediately,
   recordBotTradeProposal,
   recordBotTradeRejection,
+  tradeCompletesGroupFor,
 } from './tradeBot.ts';
 
 const LEVELS: Record<string, BotLevel> = { p1: 'BALANCED', p2: 'BALANCED', p3: 'BALANCED' };
@@ -95,11 +100,11 @@ describe('bot trade candidates', () => {
 });
 
 describe('bot trade offers', () => {
-  it('builds legal offers inside each difficulty fairness range', () => {
+  it('builds legal offers inside each difficulty opening range (fair value including premium)', () => {
     const cases: Array<[BotLevel, number, number]> = [
-      ['CASUAL', 1.1, 1.3],
-      ['BALANCED', 0.95, 1.1],
-      ['SHARK', 0.75, 0.95],
+      ['CASUAL', 1.0, 1.15],
+      ['BALANCED', 0.9, 1.05],
+      ['SHARK', 0.7, 0.9],
     ];
     for (const [level, low, high] of cases) {
       const s = botGame();
@@ -108,11 +113,17 @@ describe('bot trade offers', () => {
       const candidate = findBotTradeCandidates(s, P(0))[0];
       const proposal = buildBotTradeProposal(s, P(0), level, candidate, scriptedRng([50]));
       expect(proposal, level).not.toBeNull();
-      const asked = botTradeValue(s, P(0), candidate.requestedTileIds, 0, 0);
+      const asked =
+        botTradeValue(s, P(0), candidate.requestedTileIds, 0, 0) +
+        monopolyPremiumFor(s, P(0), candidate.requestedTileIds);
       const given = botTradeValue(s, P(0), proposal!.giveTileIds, proposal!.giveCash, 0);
       expect(given / asked).toBeGreaterThanOrEqual(low - 0.01);
       expect(given / asked).toBeLessThanOrEqual(high + 0.01);
       expect(s.players[0].cash - proposal!.giveCash).toBeGreaterThanOrEqual(botTradeCashReserve(s, P(0)));
+      // The bot itself completes BROWN here; the payment must never complete/advance the target's set.
+      expect(
+        tradeCompletesGroupFor(s, P(0), candidate.targetId, proposal!.giveTileIds, candidate.requestedTileIds, candidate.targetId),
+      ).toBe(false);
 
       const result = act(s, { type: 'PROPOSE_TRADE', playerId: P(0), offer: proposal! });
       expect(result.state.tradeOffer?.toId).toBe(P(1));
@@ -141,6 +152,63 @@ describe('bot trade offers', () => {
     const proposal = buildBotTradeProposal(s, P(0), 'CASUAL', candidate, scriptedRng([50]));
     expect(proposal).not.toBeNull();
     expect(proposal!.giveTileIds).not.toContain(6);
+  });
+
+  it('escalates 10-20% after a rejection, clamps at the cap, and stops at the cap', () => {
+    // Asked (fair + premium) for tile 3: fair 124 + premium 700 = 824.
+    const setup = (botCash: number) => {
+      const s = botGame();
+      own(s, 1, P(0));
+      own(s, 3, P(1));
+      setCash(s, P(0), botCash);
+      const candidate = findBotTradeCandidates(s, P(0)).find((c) => c.groupKey === 'BROWN')!;
+      return { s, candidate };
+    };
+    const key = botTradeMemoryKey(P(0), P(1), 'BROWN');
+
+    // +15% (scripted rng step 5) on a previous effective ratio of 1.0.
+    {
+      const { s, candidate } = setup(5000);
+      const memory = createBotTradeMemory();
+      memory.proposalRatios[key] = 1.0;
+      const proposal = buildBotTradeProposal(s, P(0), 'CASUAL', candidate, scriptedRng([5]), memory);
+      expect(proposal).not.toBeNull();
+      const ratio = proposal!.giveCash / 824;
+      expect(ratio).toBeGreaterThanOrEqual(1.1);
+      expect(ratio).toBeLessThanOrEqual(1.2);
+      expect(s.players[0].cash - proposal!.giveCash).toBeGreaterThanOrEqual(botTradeCashReserve(s, P(0)));
+    }
+
+    // +20% on 1.25 would be 1.5, clamped to the Casual cap of 1.3.
+    {
+      const { s, candidate } = setup(5000);
+      const memory = createBotTradeMemory();
+      memory.proposalRatios[key] = 1.25;
+      const proposal = buildBotTradeProposal(s, P(0), 'CASUAL', candidate, scriptedRng([10]), memory);
+      expect(proposal).not.toBeNull();
+      expect(proposal!.giveCash / 824).toBeLessThanOrEqual(1.3);
+      expect(proposal!.giveCash / 824).toBeGreaterThanOrEqual(1.29);
+    }
+
+    // Previous offer already at the cap: bot stops asking for this set.
+    {
+      const { s, candidate } = setup(5000);
+      const memory = createBotTradeMemory();
+      memory.proposalRatios[key] = botTradeProposalCap('CASUAL');
+      expect(buildBotTradeProposal(s, P(0), 'CASUAL', candidate, scriptedRng([0]), memory)).toBeNull();
+    }
+
+    // Escalation never dips into the cash reserve.
+    {
+      const { s, candidate } = setup(200);
+      const memory = createBotTradeMemory();
+      memory.proposalRatios[key] = 1.0;
+      expect(buildBotTradeProposal(s, P(0), 'CASUAL', candidate, scriptedRng([5]), memory)).toBeNull();
+    }
+
+    expect(botTradeProposalCap('CASUAL')).toBe(1.3);
+    expect(botTradeProposalCap('BALANCED')).toBe(1.2);
+    expect(botTradeProposalCap('SHARK')).toBe(1.05);
   });
 });
 
@@ -233,35 +301,125 @@ describe('bot trade responses', () => {
     }
   });
 
-  it('requires 150% to hand the proposer a completed set without receiving one', () => {
-    for (const level of ['CASUAL', 'BALANCED', 'SHARK'] as BotLevel[]) {
+  it('stingy monopoly premium: colour rent potential dominates, railway 3x-price floor dominates', () => {
+    // BROWN: received price 60 -> 3x = 180, but group hotel-rent potential = 250 + 450 = 700.
+    const brown = botGame();
+    own(brown, 1, P(0));
+    own(brown, 3, P(1));
+    expect(monopolyPremiumFor(brown, P(1), [1])).toBe(700);
+
+    // Railways: received price 200 -> 3x = 600 beats the 4-line rent potential of 200.
+    const rail = botGame();
+    own(rail, 5, P(0));
+    own(rail, 15, P(1));
+    own(rail, 25, P(1));
+    own(rail, 35, P(1));
+    expect(monopolyPremiumFor(rail, P(1), [5])).toBe(600);
+  });
+
+  it('requires 175%/225% of fair+premium to hand over a completed set (Casual/Balanced)', () => {
+    // Effective give value: fair 60 (tile 1) + premium 700 = 760.
+    const cases: Array<[BotLevel, number, number]> = [
+      ['CASUAL', 1.75, 1400], // proposer cash: pays 1330, keeps 70 (< 3 houses = 150, no build floor)
+      ['BALANCED', 2.25, 1750], // pays 1710, keeps 40
+    ];
+    for (const [level, ratio, proposerCash] of cases) {
       const s = botGame();
       own(s, 1, P(0));
       own(s, 3, P(1));
-      const below = evaluateBotTradeResponse(s, offer({ getTileIds: [1], giveCash: 89 }), level);
-      const at = evaluateBotTradeResponse(s, offer({ getTileIds: [1], giveCash: 90 }), level);
-      expect(below.givesMonopoly).toBe(true);
+      setCash(s, P(1), proposerCash);
+      const needed = Math.ceil(760 * ratio);
+      const below = evaluateBotTradeResponse(s, offer({ getTileIds: [1], giveCash: needed - 1 }), level);
+      const at = evaluateBotTradeResponse(s, offer({ getTileIds: [1], giveCash: needed }), level);
+      expect(below.givesMonopoly, level).toBe(true);
+      expect(below.premium, level).toBe(700);
+      expect(below.effectiveGiveValue, level).toBe(760);
+      expect(below.monopolyGroupLabel, level).toBe('Brown');
       expect(below.accept, `${level} below`).toBe(false);
-      expect(below.rejectReason).toBe('monopoly');
+      expect(below.rejectReason, level).toBe('monopoly');
       expect(at.accept, `${level} at`).toBe(true);
     }
   });
 
-  it('accepts a monopoly swap when the bot also completes a set at its normal threshold', () => {
+  it('raises the price to 300% when the receiver could build on the set immediately', () => {
     const s = botGame();
     own(s, 1, P(0));
-    own(s, 6, P(0));
     own(s, 3, P(1));
-    own(s, 8, P(1));
-    own(s, 9, P(1));
-    const decision = evaluateBotTradeResponse(
-      s,
-      offer({ giveTileIds: [3], getTileIds: [6], giveCash: 0 }),
-      'BALANCED',
-    );
-    expect(decision.givesMonopoly).toBe(true);
-    expect(decision.receivesMonopoly).toBe(true);
-    expect(decision.accept).toBe(true);
+    setCash(s, P(1), 2300); // after paying 2280 keeps 20; after 175% (1330) would keep 970 >= 3 houses (150)
+    const richOffer = offer({ getTileIds: [1], giveCash: 1330 });
+    expect(receiverCanBuildImmediately(s, richOffer)).toBe(true);
+
+    const below = evaluateBotTradeResponse(s, offer({ getTileIds: [1], giveCash: 2279 }), 'CASUAL');
+    const at = evaluateBotTradeResponse(s, offer({ getTileIds: [1], giveCash: 2280 }), 'CASUAL');
+    expect(below.requiredRatio).toBe(3.0);
+    expect(below.accept).toBe(false);
+    expect(at.accept).toBe(true);
+
+    // Same offer from a cash-poor proposer: no immediate-build floor, plain 175% applies.
+    const poor = botGame();
+    own(poor, 1, P(0));
+    own(poor, 3, P(1));
+    setCash(poor, P(1), 1400);
+    expect(receiverCanBuildImmediately(poor, richOffer)).toBe(false);
+    expect(evaluateBotTradeResponse(poor, richOffer, 'CASUAL').accept).toBe(true);
+  });
+
+  it('Shark never feeds the leader or near-leader, but trades with a trailing player at 300%', () => {
+    const leader = botGame();
+    own(leader, 1, P(0));
+    own(leader, 3, P(1));
+    setCash(leader, P(1), 5000); // clear net-worth leader
+    expect(isLeaderOrNearLeader(leader, P(1))).toBe(true);
+    const fed = evaluateBotTradeResponse(leader, offer({ getTileIds: [1], giveCash: 99999 }), 'SHARK');
+    expect(fed.accept).toBe(false);
+    expect(fed.rejectReason).toBe('monopoly');
+
+    const trailing = botGame();
+    own(trailing, 1, P(0));
+    own(trailing, 3, P(1));
+    setCash(trailing, P(2), 3000); // leader with 3000
+    setCash(trailing, P(1), 2300); // net worth 2360 < 80% of 3000 = 2400 -> trailing, and can pay 2280
+    expect(isLeaderOrNearLeader(trailing, P(1))).toBe(false);
+    const below = evaluateBotTradeResponse(trailing, offer({ getTileIds: [1], giveCash: 2279 }), 'SHARK');
+    const at = evaluateBotTradeResponse(trailing, offer({ getTileIds: [1], giveCash: 2280 }), 'SHARK');
+    expect(below.accept).toBe(false);
+    expect(at.accept).toBe(true);
+  });
+
+  it('accepts a monopoly swap at the own-set ratio when the bot also completes a set', () => {
+    const cases: Array<[BotLevel, number]> = [
+      ['CASUAL', 1.0],
+      ['BALANCED', 1.25],
+    ];
+    for (const [level, ownRatio] of cases) {
+      const s = botGame();
+      own(s, 1, P(0));
+      own(s, 6, P(0));
+      own(s, 3, P(1));
+      own(s, 8, P(1));
+      own(s, 9, P(1));
+      // receiveValue at 0 cash = 124 (tile 3: 60 + rent bump 4 + completion bonus 60).
+      // effective give = fair 100 (tile 6) + premium 1700 (Light Blue hotel rents) = 1800.
+      const neededCash = Math.ceil(1800 * ownRatio) - botTradeValue(s, P(0), [3], 0, 0);
+      // Proposer keeps only 74 after paying: below 3 Light Blue houses (150), so no build floor.
+      setCash(s, P(1), neededCash + 74);
+      const below = evaluateBotTradeResponse(
+        s,
+        offer({ giveTileIds: [3], getTileIds: [6], giveCash: neededCash - 1 }),
+        level,
+      );
+      const at = evaluateBotTradeResponse(
+        s,
+        offer({ giveTileIds: [3], getTileIds: [6], giveCash: neededCash }),
+        level,
+      );
+      expect(at.givesMonopoly, level).toBe(true);
+      expect(at.receivesMonopoly, level).toBe(true);
+      expect(at.premium, level).toBe(1700);
+      expect(at.effectiveGiveValue, level).toBe(1800);
+      expect(below.accept, `${level} below own-set ratio`).toBe(false);
+      expect(at.accept, `${level} at own-set ratio`).toBe(true);
+    }
   });
 
   it('rejects when accepting would drop the bot under its cash reserve', () => {
