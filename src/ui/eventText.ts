@@ -157,7 +157,7 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
     case 'TRADE_EXECUTED':
       return {
         id: index,
-        text: `Trade completed between ${nameOf(s, event.fromId)} and ${nameOf(s, event.toId)}.`,
+        text: `${nameOf(s, event.toId)} accepted ${nameOf(s, event.fromId)}'s trade.`,
         tone: 'good',
         sound: 'trade',
       };

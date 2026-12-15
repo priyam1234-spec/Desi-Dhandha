@@ -3,6 +3,12 @@ import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { nextBotAction } from '../src/engine/bots/chooseAction.ts';
 import type { BotLevel } from '../src/engine/bots/chooseAction.ts';
+import {
+  createBotTradeMemory,
+  noteBotTradeResolution,
+  recordBotTradeProposal,
+} from '../src/engine/bots/tradeBot.ts';
+import type { BotTradeMemory } from '../src/engine/bots/tradeBot.ts';
 import { reduce } from '../src/engine/reduce.ts';
 import { createRng } from '../src/engine/rng.ts';
 import { createGame } from '../src/engine/setup.ts';
@@ -118,6 +124,9 @@ interface Room {
   /** Bot loop halted because no human has been present for IDLE_PAUSE_MS. */
   paused: boolean;
   botTimer: NodeJS.Timeout | null;
+  botTradeMemory: BotTradeMemory;
+  botOfferSeenId: number | null;
+  botOfferSeenAt: number;
   auctionTimer: NodeJS.Timeout | null;
   /** AFK turn-timer state for the current pending decision (null decision = not timing). */
   turnTimer: TurnTimerTracker;
@@ -411,8 +420,13 @@ function applyAction(room: Room, action: Action, opts?: { autoPlayerId?: string 
   if (!room.state || room.paused || !rooms.has(room.code)) {
     return actionRejection(action.type, 'Game is not ready right now');
   }
-  const result = reduce(room.state, action, room.rng);
+  const previousState = room.state;
+  const result = reduce(previousState, action, room.rng);
   if (result.error) return actionRejection(action.type, result.error);
+  noteBotTradeResolution(room.botTradeMemory, previousState, result.events);
+  if (action.type === 'PROPOSE_TRADE') {
+    recordBotTradeProposal(room.botTradeMemory, result.state, action.playerId);
+  }
   room.state = result.state;
   room.events = result.events;
   room.version += 1;
@@ -451,7 +465,38 @@ function scheduleBots(room: Room): void {
   if (!room.state || !room.started || room.paused || !rooms.has(room.code)) return;
   const botIds = new Set(room.players.filter((p) => p.isBot).map((p) => p.id));
   const levelOf = (id: PlayerId): BotLevel => room.players.find((p) => p.id === id)?.level ?? 'BALANCED';
-  const action = nextBotAction(room.state, botIds, levelOf, room.rng);
+
+  const openOffer = room.state.tradeOffer;
+  if (!openOffer) {
+    room.botOfferSeenId = null;
+    room.botOfferSeenAt = 0;
+  } else if (
+    botIds.has(openOffer.fromId) &&
+    !botIds.has(openOffer.toId) &&
+    room.state.players[room.state.currentIdx]?.id === openOffer.fromId &&
+    (room.state.phase.kind === 'AWAIT_ROLL' ||
+      room.state.phase.kind === 'AWAIT_BUY' ||
+      room.state.phase.kind === 'AWAIT_END')
+  ) {
+    if (room.botOfferSeenId !== openOffer.id) {
+      room.botOfferSeenId = openOffer.id;
+      room.botOfferSeenAt = Date.now();
+    }
+    const remaining = Math.max(0, 60_000 - (Date.now() - room.botOfferSeenAt));
+    room.botTimer = setTimeout(() => {
+      try {
+        if (room.paused || !rooms.has(room.code)) return;
+        if (room.state?.tradeOffer?.id === openOffer.id) {
+          applyAction(room, { type: 'CANCEL_TRADE', playerId: openOffer.fromId });
+        }
+      } catch (err) {
+        console.error(`[room ${room.code}] bot trade expiry error:`, err);
+      }
+    }, remaining);
+    return;
+  }
+
+  const action = nextBotAction(room.state, botIds, levelOf, room.rng, room.botTradeMemory);
   if (!action) return;
   room.botTimer = setTimeout(() => {
     try {
@@ -474,6 +519,9 @@ function resetRoomToLobby(room: Room): string | null {
     room.auctionTimer = null;
   }
   room.turnTimer.clear();
+  room.botTradeMemory = createBotTradeMemory();
+  room.botOfferSeenId = null;
+  room.botOfferSeenAt = 0;
   for (const p of room.players) {
     clearAway(room, p);
     p.afkStrikes = 0;
@@ -513,6 +561,9 @@ function startGame(room: Room): string | null {
     },
     room.rng,
   );
+  room.botTradeMemory = createBotTradeMemory();
+  room.botOfferSeenId = null;
+  room.botOfferSeenAt = 0;
   room.state = state;
   room.events = events;
   room.version += 1;
@@ -659,6 +710,9 @@ io.on('connection', (socket) => {
       lastHumanSeenAt: Date.now(),
       paused: false,
       botTimer: null,
+      botTradeMemory: createBotTradeMemory(),
+      botOfferSeenId: null,
+      botOfferSeenAt: 0,
       auctionTimer: null,
       turnTimer: null as unknown as TurnTimerTracker, // replaced immediately below
       lastAutoPlayerId: null,

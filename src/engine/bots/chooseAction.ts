@@ -8,6 +8,8 @@ import {
 } from '../../data/boardData.ts';
 import type { ColorGroup, OwnableTile, PropertyTile } from '../../data/boardData.ts';
 import { getLegalActions } from '../legal.ts';
+import { createBotTradeMemory, evaluateBotTradeResponse, findNextBotTradeProposal } from './tradeBot.ts';
+import type { BotTradeMemory } from './tradeBot.ts';
 import type { Action, GameState, PlayerId, Rng, TradeOffer } from '../types.ts';
 
 export type BotLevel = 'CASUAL' | 'BALANCED' | 'SHARK';
@@ -32,25 +34,8 @@ function tilePrice(tileId: number): number {
   return (getTile(tileId) as OwnableTile).price;
 }
 
-function tradeValue(s: GameState, playerId: PlayerId, tileIds: number[], cash: number, jailCards: number): number {
-  let value = cash + jailCards * 50;
-  for (const id of tileIds) {
-    const tile = getTile(id);
-    const ps = s.props[id];
-    let v = tilePrice(id);
-    if (ps?.mortgaged) v -= (tile as OwnableTile).mortgageValue;
-    if (tile.type === 'PROPERTY' && wouldCompleteSet(s, playerId, id)) v += tile.price;
-    value += v;
-  }
-  return value;
-}
-
 function evaluateTrade(s: GameState, offer: TradeOffer, level: BotLevel): boolean {
-  const botId = offer.toId;
-  const receive = tradeValue(s, botId, offer.giveTileIds, offer.giveCash, offer.giveJailCardIds.length);
-  const give = tradeValue(s, botId, offer.getTileIds, offer.getCash, offer.getJailCardIds.length);
-  const factor = level === 'CASUAL' ? 1.1 : level === 'BALANCED' ? 1.0 : 0.9;
-  return receive >= give * factor;
+  return evaluateBotTradeResponse(s, offer, level).accept;
 }
 
 function groupProgress(s: GameState, playerId: PlayerId, group: ColorGroup): number {
@@ -208,6 +193,7 @@ export function nextBotAction(
   botIds: ReadonlySet<PlayerId>,
   levelOf: (id: PlayerId) => BotLevel,
   rng: Rng,
+  memory: BotTradeMemory = createBotTradeMemory(),
 ): Action | null {
   if (s.phase.kind === 'GAME_OVER') return null;
 
@@ -233,6 +219,19 @@ export function nextBotAction(
 
   const cur = s.players[s.currentIdx];
   if (!botIds.has(cur.id)) return null;
+
+  if (
+    s.tradeOffer &&
+    botIds.has(s.tradeOffer.fromId) &&
+    !botIds.has(s.tradeOffer.toId) &&
+    (s.phase.kind === 'AWAIT_ROLL' || s.phase.kind === 'AWAIT_BUY' || s.phase.kind === 'AWAIT_END')
+  ) {
+    return null;
+  }
+
+  const proposal = findNextBotTradeProposal(s, botIds, levelOf, rng, memory);
+  if (proposal) return proposal;
+
   return chooseBotAction(s, cur.id, levelOf(cur.id), rng);
 }
 
