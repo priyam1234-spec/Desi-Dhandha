@@ -42,6 +42,17 @@ export function checkInvariants(s: GameState): string[] {
   }
 
   if (s.phase.kind === 'DEBT' && s.debtQueue.length === 0) errs.push('DEBT phase with an empty debt queue');
+  if (s.tradeOffer) {
+    const counterCount = s.tradeOffer.counterCount ?? 0;
+    if (!Number.isInteger(counterCount) || counterCount < 0 || counterCount > 1)
+      errs.push(`Trade offer counterCount ${counterCount} out of range (max 1)`);
+    if (s.tradeOffer.fromId === s.tradeOffer.toId) errs.push('Trade offer is with yourself');
+    for (const partyId of [s.tradeOffer.fromId, s.tradeOffer.toId]) {
+      const party = s.players.find((p) => p.id === partyId);
+      if (!party) errs.push(`Trade offer party ${partyId} missing`);
+      else if (party.bankrupt) errs.push(`Trade offer party ${party.name} is bankrupt`);
+    }
+  }
   if (s.phase.kind === 'AUCTION' && !s.auction) errs.push('AUCTION phase without an auction');
   if (s.phase.kind === 'AWAIT_BUY' && s.props[s.phase.tileId].ownerId) errs.push('AWAIT_BUY on an owned tile');
   return errs;

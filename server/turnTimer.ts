@@ -1,9 +1,12 @@
 import { chooseBotAction } from '../src/engine/bots/chooseAction.ts';
+import { TRADE_OFFER_EXPIRY_MS } from '../src/data/boardData.ts';
 import { getLegalActions } from '../src/engine/legal.ts';
 import type { Action, GameState, PlayerId, Rng } from '../src/engine/types.ts';
 
 /** Consecutive auto-plays before a human seat is converted to Casual bot cover. */
 export const AFK_MAX_STRIKES = 2;
+
+export { TRADE_OFFER_EXPIRY_MS };
 
 /** Strike count after one timer auto-play; `convert` says the seat should become bot cover now. */
 export function registerAutoPlayStrikes(current: number): { strikes: number; convert: boolean } {
@@ -87,6 +90,25 @@ export function pendingTurnDecision(
   return current ? decide(current.id, kind) : null;
 }
 
+/**
+ * The open-offer expiry decision: the recipient of an open trade offer, timed
+ * by the dedicated trade tracker (fixed TRADE_OFFER_EXPIRY_MS, independent of
+ * the turn-timer setting). The key carries the offer id (not the room version)
+ * so unrelated actions don't restart the 60s clock, but a counter-offer (new
+ * id) does. Bot-covered recipients answer via the bot loop instead.
+ */
+export function pendingTradeExpiry(
+  state: GameState,
+  isTimerSeat: (playerId: PlayerId) => boolean,
+): PendingDecision | null {
+  const offer = state.tradeOffer;
+  if (!offer) return null;
+  const kind = state.phase.kind;
+  if (kind !== 'AWAIT_ROLL' && kind !== 'AWAIT_BUY' && kind !== 'AWAIT_END') return null;
+  if (!isTimerSeat(offer.toId)) return null;
+  return { playerId: offer.toId, phase: 'TRADE_RESPONSE', key: `${offer.toId}|TRADE_RESPONSE|${offer.id}` };
+}
+
 /** Action types the AFK auto-player may ever take (never BUY/BUILD/BID/PROPOSE…). */
 const AUTO_PLAY_SAFE_TYPES: ReadonlySet<Action['type']> = new Set([
   'ROLL_DICE',
@@ -111,7 +133,9 @@ export function autoPlayAction(state: GameState, playerId: PlayerId, rng: Rng): 
   // An open offer owed a response is always declined, whatever the phase.
   if (state.tradeOffer?.toId === playerId) {
     const decline = of('DECLINE_TRADE');
-    if (decline) return decline;
+    if (decline) {
+      return { ...(decline as Extract<Action, { type: 'DECLINE_TRADE' }>), reasonCode: 'EXPIRED', reasonText: 'No response before the timer ran out' };
+    }
   }
 
   const bot = chooseBotAction(state, playerId, 'CASUAL', rng);

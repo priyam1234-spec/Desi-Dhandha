@@ -6,8 +6,10 @@ import { createGame } from '../engine/setup.ts';
 import type { Action } from '../engine/types.ts';
 import { tokens } from '../theme/tokens.ts';
 import { AuctionPanel } from './ActionBar.tsx';
+import { describeEvent } from './eventText.ts';
 import { PlayerPanel } from './PlayerPanel.tsx';
 import { TradeBuilder } from './TradeBuilder.tsx';
+import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 
 function twoPlayerState() {
   const players = [
@@ -74,5 +76,114 @@ describe('TradeBuilder', () => {
     );
     expect(html).toContain('Send offer');
     expect(html).toContain('disabled=""');
+    expect(html).toContain('Choose at least one property');
+  });
+
+  it('in COUNTER mode pre-fills the mirrored terms and labels the submit button', () => {
+    const state = twoPlayerState();
+    state.props[1] = { ownerId: 'you', mortgaged: false, buildings: 0 };
+    state.props[3] = { ownerId: 'guest', mortgaged: false, buildings: 0 };
+    const html = renderToStaticMarkup(
+      <TradeBuilder
+        state={state}
+        viewerId="guest"
+        partnerId="you"
+        dispatch={noop}
+        onClose={() => {}}
+        mode="COUNTER"
+        initialOffer={{
+          toId: 'you',
+          giveTileIds: [3],
+          getTileIds: [1],
+          giveCash: 25,
+          getCash: 0,
+          giveJailCardIds: [],
+          getJailCardIds: [],
+          clearMortgages: false,
+        }}
+      />,
+    );
+    expect(html).toContain('Send counter-offer');
+    expect(html).toContain('checked=""');
+    expect(html).not.toContain('disabled=""');
+  });
+});
+
+describe('TradeOfferPanel', () => {
+  function offerState(counterCount?: number) {
+    const state = twoPlayerState();
+    state.props[1] = { ownerId: 'you', mortgaged: false, buildings: 0 }; // Brown
+    state.props[3] = { ownerId: 'guest', mortgaged: false, buildings: 0 }; // Brown
+    state.tradeOffer = {
+      id: 1,
+      fromId: 'you',
+      toId: 'guest',
+      giveTileIds: [],
+      getTileIds: [3],
+      giveCash: 100,
+      getCash: 0,
+      giveJailCardIds: [],
+      getJailCardIds: [],
+      clearMortgages: false,
+      ...(counterCount !== undefined ? { counterCount } : {}),
+    };
+    return state;
+  }
+
+  it('shows completes-set hints for both sides and a Counter-offer button to the recipient', () => {
+    const html = renderToStaticMarkup(
+      <TradeOfferPanel state={offerState()} viewerId="guest" allowAll={false} dispatch={noop} />,
+    );
+    expect(html).toContain('✅ You completes: Brown set');
+    expect(html).toContain('🏠 Building unblocked: Brown set');
+    expect(html).toContain('Counter-offer</button>');
+  });
+
+  it('hides the counter button once a counter-offer has been used', () => {
+    const html = renderToStaticMarkup(
+      <TradeOfferPanel state={offerState(1)} viewerId="guest" allowAll={false} dispatch={noop} />,
+    );
+    expect(html).toContain('Counter-offer already used');
+    expect(html).not.toContain('Counter-offer</button>');
+    expect(html).toContain('(counter-offer)');
+  });
+
+  it('shows the proposer only Cancel offer (no counter button)', () => {
+    const html = renderToStaticMarkup(
+      <TradeOfferPanel state={offerState()} viewerId="you" allowAll={false} dispatch={noop} />,
+    );
+    expect(html).toContain('Cancel offer');
+    expect(html).not.toContain('Counter-offer</button>');
+  });
+});
+
+describe('trade feed reason lines', () => {
+  it('explains expiry, counter, bankruptcy and bot declines in plain words', () => {
+    const state = twoPlayerState();
+    const at = (i: number) => i;
+    expect(
+      describeEvent({ type: 'TRADE_DECLINED', fromId: 'you', toId: 'guest', by: 'RECIPIENT', reason: 'EXPIRED' }, state, at(0))?.text,
+    ).toContain('expired');
+    expect(
+      describeEvent({ type: 'TRADE_DECLINED', fromId: 'you', toId: 'guest', by: 'RECIPIENT', reason: 'COUNTERED' }, state, at(1)),
+    ).toBeNull();
+    expect(
+      describeEvent({ type: 'TRADE_COUNTERED', fromId: 'guest', toId: 'you' }, state, at(2))?.text,
+    ).toContain('countered');
+    expect(
+      describeEvent({ type: 'TRADE_DECLINED', fromId: 'you', toId: 'guest', by: 'RECIPIENT', reason: 'ASSET_NO_LONGER_VALID' }, state, at(3))?.text,
+    ).toContain('no longer valid');
+    expect(
+      describeEvent({ type: 'TRADE_DECLINED', fromId: 'you', toId: 'guest', by: 'PROPOSER', reason: 'PROPOSER_TURN_ENDED' }, state, at(4))?.text,
+    ).toContain('ended their turn');
+    const botState = twoPlayerState();
+    botState.players[1].isBot = true;
+    expect(
+      describeEvent(
+        { type: 'TRADE_DECLINED', fromId: 'you', toId: 'guest', by: 'RECIPIENT', reason: 'BOT_DECLINED', reasonText: 'Not worth it' },
+        botState,
+        at(5),
+      )?.text,
+    ).toContain('declined: Not worth it');
   });
 });

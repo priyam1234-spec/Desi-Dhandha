@@ -14,6 +14,7 @@ import type { Action, GameEvent, GameState } from '../engine/types.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import { describeEvent } from './eventText.ts';
 import type { FeedEntry } from './eventText.ts';
+import { TRADE_OFFER_EXPIRY_MS } from '../data/boardData.ts';
 import { DICE_SETTLE_MS, diceKeyFor, prefersReducedMotion } from './motion.ts';
 import type { LocalConfig } from './types.ts';
 import { playSoundCue } from '../utils/soundEffects.ts';
@@ -132,12 +133,11 @@ export function useLocalGame(config: LocalConfig, onExit: () => void, initialSta
         botOfferSeenRef.current = { id: openOffer.id, fromId: openOffer.fromId };
       }
       const offerId = openOffer.id;
-      const fromId = openOffer.fromId;
       const expiryTimer = window.setTimeout(() => {
         if (stateRef.current.tradeOffer?.id === offerId) {
-          dispatch({ type: 'CANCEL_TRADE', playerId: fromId });
+          dispatch({ type: 'EXPIRE_TRADE', playerId: 'SERVER', offerId });
         }
-      }, 30_000);
+      }, TRADE_OFFER_EXPIRY_MS);
       setThinking(false);
       return () => window.clearTimeout(expiryTimer);
     }

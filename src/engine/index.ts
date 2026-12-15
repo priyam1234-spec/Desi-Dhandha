@@ -43,4 +43,6 @@ export {
 } from './mutators.ts';
 export type { MutatorDef } from './mutators.ts';
 export { applyAllRentMultipliers, totalRentMultiplier } from './rent.ts';
+export { tradeCompletesSet, tradeSetImpacts } from './tradeSets.ts';
+export type { CompletedSetInfo, HypotheticalTrade, TradeSetImpact, TradeSetKind } from './tradeSets.ts';
 export { createRng, shuffle, scriptedRng, diceScript } from './rng.ts';

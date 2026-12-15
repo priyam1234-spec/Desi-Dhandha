@@ -54,6 +54,9 @@ export function minimumNextBid(highBid: number, highBidderId: string | null): nu
   return highBidderId ? highBid + AUCTION_MIN_INCREMENT : AUCTION_START_BID;
 }
 
+/** Server-side lifetime of an open trade offer before it expires (ms). Enforced by the server clock, never the engine. */
+export const TRADE_OFFER_EXPIRY_MS = 60_000;
+
 /** Allowed AFK turn-timer values in seconds (0 = off). Shared by engine validation, server and lobby UI. */
 export const TURN_TIMER_VALUES_SEC = [0, 30, 60, 90, 120] as const;
 export type TurnTimerSec = (typeof TURN_TIMER_VALUES_SEC)[number];

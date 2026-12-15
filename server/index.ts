@@ -14,7 +14,7 @@ import { createRng } from '../src/engine/rng.ts';
 import { createGame } from '../src/engine/setup.ts';
 import type { Action, GameEvent, GameState, HouseRules, PlayerId, Rng } from '../src/engine/types.ts';
 import { DEFAULT_HOUSE_RULES, validateHouseRulesPatch } from '../src/engine/types.ts';
-import { DESI_TOKENS } from '../src/data/boardData.ts';
+import { DESI_TOKENS, TRADE_OFFER_EXPIRY_MS } from '../src/data/boardData.ts';
 import type {
   Ack,
   AddBotPayload,
@@ -55,6 +55,7 @@ import {
   AFK_MAX_STRIKES,
   TurnTimerTracker,
   autoPlayAction,
+  pendingTradeExpiry,
   pendingTurnDecision,
   registerAutoPlayStrikes,
   registerManualActionStrikes,
@@ -143,6 +144,8 @@ interface Room {
   auctionTimer: NodeJS.Timeout | null;
   /** AFK turn-timer state for the current pending decision (null decision = not timing). */
   turnTimer: TurnTimerTracker;
+  /** Fixed 60s open-trade-offer expiry (independent of the turn-timer setting). */
+  tradeTimer: TurnTimerTracker;
   /** Player the turn timer auto-played for the latest applied action (null = manual/bot action). */
   lastAutoPlayerId: string | null;
   version: number;
@@ -281,6 +284,8 @@ function snapshot(room: Room): RoomSnapshot {
     version: room.version,
     turnDeadline: room.turnTimer.current(),
     turnTimerPaused: room.turnTimer.isPaused(),
+    tradeDeadline: room.tradeTimer.current(),
+    tradeTimerPaused: room.tradeTimer.isPaused(),
     serverNow: Date.now(),
     lastAutoPlayerId: room.lastAutoPlayerId,
   };
@@ -338,6 +343,7 @@ function cleanupRoom(room: Room): void {
   if (room.botTimer) clearTimeout(room.botTimer);
   if (room.auctionTimer) clearTimeout(room.auctionTimer);
   room.turnTimer.clear();
+  room.tradeTimer.clear();
   for (const p of room.players) clearAway(room, p);
   room.chat = [];
   room.spectators.clear();
@@ -432,6 +438,7 @@ function isTimerSeat(room: Room, playerId: string): boolean {
 function syncTurnTimer(room: Room): void {
   if (!room.state || !room.started) {
     room.turnTimer.sync(null, false);
+    syncTradeTimer(room);
     return;
   }
   const decision = pendingTurnDecision(room.state, room.version, (id) => isTimerSeat(room, id));
@@ -441,6 +448,55 @@ function syncTurnTimer(room: Room): void {
     if (sp && !sp.connected) paused = true; // disconnected actor: grace/bot-cover flow owns this seat
   }
   room.turnTimer.sync(decision, paused);
+  syncTradeTimer(room);
+}
+
+/** Builds a room's trade-offer expiry tracker (fixed 60s, injectable clock/scheduler like the turn timer). */
+function makeTradeTimer(room: Room): TurnTimerTracker {
+  return new TurnTimerTracker(
+    {
+      clock: { now: () => Date.now() },
+      scheduler: {
+        setTimeout: (fn, ms) => setTimeout(fn, ms),
+        clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout),
+      },
+      onExpire: (decision) => {
+        try {
+          handleTradeTimerExpire(room.code, decision);
+        } catch (err) {
+          console.error(`[room ${room.code}] trade timer error:`, err);
+        }
+      },
+    },
+    () => TRADE_OFFER_EXPIRY_MS,
+  );
+}
+
+/** Recompute the 60s trade expiry from current state (folded into syncTurnTimer's call sites). */
+function syncTradeTimer(room: Room): void {
+  if (!room.state || !room.started) {
+    room.tradeTimer.sync(null, false);
+    return;
+  }
+  const decision = pendingTradeExpiry(room.state, (id) => isTimerSeat(room, id));
+  let paused = room.paused || !humanPresent(room);
+  if (decision) {
+    const sp = room.players.find((p) => p.id === decision.playerId);
+    if (sp && !sp.connected) paused = true;
+  }
+  room.tradeTimer.sync(decision, paused);
+}
+
+/** Trade expiry: the offer id in the decision key must still be the open offer (stale timers are no-ops). */
+function handleTradeTimerExpire(code: string, decision: PendingDecision): void {
+  const room = rooms.get(code);
+  if (!room || !room.state || room.paused) return;
+  const current = pendingTradeExpiry(room.state, (id) => isTimerSeat(room, id));
+  if (!current || current.key !== decision.key) return;
+  const offerId = Number(decision.key.split('|').pop());
+  if (!Number.isInteger(offerId)) return;
+  const rejection = applyAction(room, { type: 'EXPIRE_TRADE', playerId: 'SERVER', offerId });
+  if (rejection) console.error(`[room ${code}] trade expiry rejected:`, rejection);
 }
 
 /** Timer expiry: auto-play one safe Casual action for the AFK player, strike them, maybe convert. */
@@ -533,21 +589,12 @@ function scheduleBots(room: Room): void {
       room.state.phase.kind === 'AWAIT_BUY' ||
       room.state.phase.kind === 'AWAIT_END')
   ) {
+    // Bot proposer waits for the human recipient; the trade timer expires the
+    // offer after TRADE_OFFER_EXPIRY_MS (no separate cancel timer here).
     if (room.botOfferSeenId !== openOffer.id) {
       room.botOfferSeenId = openOffer.id;
       room.botOfferSeenAt = Date.now();
     }
-    const remaining = Math.max(0, 60_000 - (Date.now() - room.botOfferSeenAt));
-    room.botTimer = setTimeout(() => {
-      try {
-        if (room.paused || !rooms.has(room.code)) return;
-        if (room.state?.tradeOffer?.id === openOffer.id) {
-          applyAction(room, { type: 'CANCEL_TRADE', playerId: openOffer.fromId });
-        }
-      } catch (err) {
-        console.error(`[room ${room.code}] bot trade expiry error:`, err);
-      }
-    }, remaining);
     return;
   }
 
@@ -574,6 +621,7 @@ function resetRoomToLobby(room: Room): string | null {
     room.auctionTimer = null;
   }
   room.turnTimer.clear();
+  room.tradeTimer.clear();
   room.botTradeMemory = createBotTradeMemory();
   room.botOfferSeenId = null;
   room.botOfferSeenAt = 0;
@@ -777,6 +825,7 @@ io.on('connection', (socket) => {
       botOfferSeenAt: 0,
       auctionTimer: null,
       turnTimer: null as unknown as TurnTimerTracker, // replaced immediately below
+      tradeTimer: null as unknown as TurnTimerTracker, // replaced immediately below
       lastAutoPlayerId: null,
       version: 0,
     };
@@ -796,6 +845,7 @@ io.on('connection', (socket) => {
       afkStrikes: 0,
     };
     room.turnTimer = makeTurnTimer(room);
+    room.tradeTimer = makeTradeTimer(room);
     room.players.push(player);
     room.hostId = player.id;
     rooms.set(code, room);
@@ -1087,7 +1137,7 @@ io.on('connection', (socket) => {
         socket.emit('room:error', 'Game is not ready right now.');
         return;
       }
-      if (action.type === 'END_AUCTION') return; // server-owned
+      if (action.type === 'END_AUCTION' || action.type === 'EXPIRE_TRADE') return; // server-owned
       if (action.playerId !== me.id) return; // no impersonation
       if (me.isBot) {
         // Seat converted to AFK bot cover: manual play resumes only via seat reclaim (rejoin).

@@ -326,7 +326,20 @@ export interface TradeProposal {
 export interface TradeOffer extends TradeProposal {
   id: number;
   fromId: PlayerId;
+  /** How many times this negotiation chain has been countered (0/absent = original offer, max 1). */
+  counterCount?: number;
 }
+
+/** Why a trade offer ended without executing. Manual endings keep their own codes so the feed can explain itself. */
+export type TradeEndReason =
+  | 'RECIPIENT_DECLINED'
+  | 'PROPOSER_CANCELLED'
+  | 'BOT_DECLINED'
+  | 'EXPIRED'
+  | 'PROPOSER_TURN_ENDED'
+  | 'BANKRUPTCY'
+  | 'ASSET_NO_LONGER_VALID'
+  | 'COUNTERED';
 
 export type GameOverReason = 'LAST_PLAYER' | 'ROUND_LIMIT';
 
@@ -504,9 +517,11 @@ export type Action =
   | A<'DECLARE_BANKRUPTCY'>
   | A<'END_TURN'>
   | A<'PROPOSE_TRADE', { offer: TradeProposal }>
+  | A<'COUNTER_TRADE', { offer: TradeProposal }>
   | A<'ACCEPT_TRADE'>
-  | A<'DECLINE_TRADE'>
-  | A<'CANCEL_TRADE'>;
+  | A<'DECLINE_TRADE', { reasonCode?: TradeEndReason; reasonText?: string }>
+  | A<'CANCEL_TRADE'>
+  | A<'EXPIRE_TRADE', { offerId?: number }>; // server timer
 
 export type PaymentReason =
   | DebtReason
@@ -546,7 +561,8 @@ export type GameEvent =
   | { type: 'BANKRUPT'; playerId: PlayerId; creditorIds: PlayerId[] }
   | { type: 'TRADE_PROPOSED'; fromId: PlayerId; toId: PlayerId }
   | { type: 'TRADE_EXECUTED'; fromId: PlayerId; toId: PlayerId }
-  | { type: 'TRADE_DECLINED'; fromId: PlayerId; toId: PlayerId; by: 'RECIPIENT' | 'PROPOSER' }
+  | { type: 'TRADE_DECLINED'; fromId: PlayerId; toId: PlayerId; by: 'RECIPIENT' | 'PROPOSER'; reason?: TradeEndReason; reasonText?: string }
+  | { type: 'TRADE_COUNTERED'; fromId: PlayerId; toId: PlayerId }
   | { type: 'CHAOS_STARTED'; eventId: ChaosEventId; groupId: ColorGroup | null; durationRounds: number; affectedTileIds?: number[] }
   | { type: 'CHAOS_ENDED'; eventId: ChaosEventId }
   | { type: 'CHAOS_INSTANT'; eventId: ChaosEventId; results: ChaosInstantResult[]; affectedTileIds?: number[] }

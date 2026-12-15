@@ -58,6 +58,10 @@ export interface RoomSnapshot {
   turnDeadline: TurnDeadline | null;
   /** True while the turn timer is frozen (actor disconnected/grace, room paused, no humans). */
   turnTimerPaused: boolean;
+  /** Server-computed 60s trade-offer expiry deadline (null = no open offer being timed). */
+  tradeDeadline?: TurnDeadline | null;
+  /** True while the trade expiry timer is frozen (recipient disconnected/grace, room paused). */
+  tradeTimerPaused?: boolean;
   /** Server clock at snapshot build time, for skew-corrected countdowns. */
   serverNow: number;
   /** Player the turn timer auto-played the action behind this version for (null = manual/bot). */

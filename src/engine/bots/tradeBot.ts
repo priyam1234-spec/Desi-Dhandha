@@ -586,7 +586,7 @@ export function noteBotTradeResolution(
   const offer = previousState.tradeOffer;
   if (!offer) return;
   for (const event of events) {
-    if (event.type === 'TRADE_DECLINED' && event.by === 'RECIPIENT' && event.fromId === offer.fromId) {
+    if (event.type === 'TRADE_DECLINED' && event.by === 'RECIPIENT' && event.fromId === offer.fromId && event.reason !== 'COUNTERED') {
       recordBotTradeRejection(memory, previousState, offer.fromId, offer.toId, botTradeGroupKey(offer));
     } else if (event.type === 'TRADE_EXECUTED' && event.fromId === offer.fromId) {
       const key = botTradeMemoryKey(offer.fromId, offer.toId, botTradeGroupKey(offer));

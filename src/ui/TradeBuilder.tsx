@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { COLOR_GROUPS, DESI_TOKENS, MORTGAGE_INTEREST_RATE, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import { OWNABLE_TILE_IDS } from '../engine/rent.ts';
-import type { Action, GameState, PlayerId, TradeProposal } from '../engine/types.ts';
+import { tradeCompletesSet } from '../engine/tradeSets.ts';
+import type { Action, GameState, PlayerId, TradeOffer, TradeProposal } from '../engine/types.ts';
 
 const TOKEN_EMOJI: Record<string, string> = Object.fromEntries(DESI_TOKENS.map((t) => [t.id, t.emoji]));
 
@@ -50,24 +51,29 @@ export function TradeBuilder({
   partnerId,
   dispatch,
   onClose,
+  initialOffer,
+  mode = 'PROPOSE',
 }: {
   state: GameState;
   viewerId: PlayerId;
   partnerId: PlayerId;
   dispatch: (a: Action) => void;
   onClose: () => void;
+  /** Pre-filled terms (counter-offer: the open offer mirrored from the responder's side). */
+  initialOffer?: TradeProposal;
+  mode?: 'PROPOSE' | 'COUNTER';
 }) {
   const me = state.players.find((p) => p.id === viewerId)!;
   const partner = state.players.find((p) => p.id === partnerId)!;
   const mine = useMemo(() => tradable(state, viewerId), [state, viewerId]);
   const theirs = useMemo(() => tradable(state, partnerId), [state, partnerId]);
-  const [give, setGive] = useState<number[]>([]);
-  const [get, setGet] = useState<number[]>([]);
-  const [giveCash, setGiveCash] = useState(0);
-  const [getCash, setGetCash] = useState(0);
-  const [giveCards, setGiveCards] = useState<string[]>([]);
-  const [getCards, setGetCards] = useState<string[]>([]);
-  const [clearMortgages, setClearMortgages] = useState(false);
+  const [give, setGive] = useState<number[]>(initialOffer?.giveTileIds ?? []);
+  const [get, setGet] = useState<number[]>(initialOffer?.getTileIds ?? []);
+  const [giveCash, setGiveCash] = useState(initialOffer?.giveCash ?? 0);
+  const [getCash, setGetCash] = useState(initialOffer?.getCash ?? 0);
+  const [giveCards, setGiveCards] = useState<string[]>(initialOffer?.giveJailCardIds ?? []);
+  const [getCards, setGetCards] = useState<string[]>(initialOffer?.getJailCardIds ?? []);
+  const [clearMortgages, setClearMortgages] = useState(initialOffer?.clearMortgages ?? false);
 
   const toggle = (list: number[], setList: (v: number[]) => void, id: number) =>
     setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -96,15 +102,46 @@ export function TradeBuilder({
       getJailCardIds: getCards,
       clearMortgages,
     };
-    dispatch({ type: 'PROPOSE_TRADE', playerId: viewerId, offer });
+    dispatch(
+      mode === 'COUNTER'
+        ? { type: 'COUNTER_TRADE', playerId: viewerId, offer }
+        : { type: 'PROPOSE_TRADE', playerId: viewerId, offer },
+    );
     onClose();
   };
+
+  const hypothetical: TradeOffer = {
+    id: 0,
+    fromId: viewerId,
+    toId: partnerId,
+    giveTileIds: give,
+    getTileIds: get,
+    giveCash: giveCashClamped,
+    getCash: getCashClamped,
+    giveJailCardIds: giveCards,
+    getJailCardIds: getCards,
+    clearMortgages,
+  };
+  const myImpact = tradeCompletesSet(state, hypothetical, viewerId);
+  const partnerImpact = tradeCompletesSet(state, hypothetical, partnerId);
+  const fmtSet = (c: { kind: string; label: string }) => (c.kind === 'COLOUR' ? `${c.label} set` : c.label);
+  const impactLine = (name: string, impact: typeof myImpact) =>
+    impact.completes.length > 0 || impact.unblocksBuilding.length > 0 ? (
+      <div className="text-[11px] text-white/70">
+        {impact.completes.length > 0 && (
+          <span>✅ {name} completes: {impact.completes.map(fmtSet).join(', ')}. </span>
+        )}
+        {impact.unblocksBuilding.length > 0 && (
+          <span>🏠 Building unblocked: {impact.unblocksBuilding.map(fmtSet).join(', ')}.</span>
+        )}
+      </div>
+    ) : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" onClick={onClose}>
         <div className="animate-modal-in panel max-h-[90vh] w-full max-w-2xl overflow-y-auto p-4" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-lg font-bold text-gold">Trade builder</h3>
+          <h3 className="text-lg font-bold text-gold">{mode === 'COUNTER' ? 'Counter-offer' : 'Trade builder'}</h3>
           <button className="text-white/50 hover:text-white" onClick={onClose}>
             ✕
           </button>
@@ -171,12 +208,20 @@ export function TradeBuilder({
           Clear received mortgages now (pay full unmortgage cost instead of {Math.round(MORTGAGE_INTEREST_RATE * 100)}% interest)
         </label>
 
+        {impactLine('You', myImpact)}
+        {impactLine(partner.name, partnerImpact)}
+        {isEmpty && (
+          <div className="mt-2 text-[11px] text-white/50">
+            Choose at least one property, jail card or cash amount to send {mode === 'COUNTER' ? 'a counter-offer' : 'an offer'}.
+          </div>
+        )}
+
         <div className="mt-4 flex justify-end gap-2">
           <button className="btn-ghost" onClick={onClose}>
             Cancel
           </button>
           <button className="btn-primary" disabled={isEmpty} onClick={submit}>
-            Send offer
+            {mode === 'COUNTER' ? 'Send counter-offer' : 'Send offer'}
           </button>
         </div>
       </div>

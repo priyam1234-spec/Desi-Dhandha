@@ -34,6 +34,7 @@ import type {
   PlayerId,
   ReduceResult,
   Rng,
+  TradeEndReason,
   TradeOffer,
   TradeProposal,
 } from './types.ts';
@@ -87,7 +88,13 @@ function mortgageSettlementCost(s: GameState, tileIds: number[], clear: boolean)
   }, 0);
 }
 
-function validateTrade(s: GameState, fromId: PlayerId, offer: TradeProposal, checkOpenOffer: boolean): string | null {
+function validateTrade(
+  s: GameState,
+  fromId: PlayerId,
+  offer: TradeProposal,
+  checkOpenOffer: boolean,
+  skipTurnCheck = false,
+): string | null {
   const from = s.players.find((p) => p.id === fromId);
   const to = s.players.find((p) => p.id === offer.toId);
   if (!from || from.bankrupt) return 'Not an active player';
@@ -96,7 +103,7 @@ function validateTrade(s: GameState, fromId: PlayerId, offer: TradeProposal, che
 
   const k = s.phase.kind;
   if (k === 'AUCTION' || k === 'DEBT' || k === 'GAME_OVER' || k === 'RESOLVING') return 'Trades are not allowed right now';
-  if (!s.houseRules.tradingAnytime && s.players[s.currentIdx].id !== fromId) return 'Trades can only be proposed on your own turn';
+  if (!skipTurnCheck && !s.houseRules.tradingAnytime && s.players[s.currentIdx].id !== fromId) return 'Trades can only be proposed on your own turn';
   if (checkOpenOffer && s.tradeOffer) return 'There is already an open trade offer';
 
   for (const v of [offer.giveCash, offer.getCash]) {
@@ -151,9 +158,63 @@ function proposeTrade(c: Ctx, player: Player, offer: TradeProposal): string | nu
   return null;
 }
 
+/** Ends the open offer with a reason code (single path for decline/cancel/expire/turn-end/bankruptcy/counter). */
+function endTradeOffer(c: Ctx, by: 'RECIPIENT' | 'PROPOSER', reason: TradeEndReason, reasonText?: string): void {
+  const offer = c.s.tradeOffer;
+  if (!offer) return;
+  c.ev.push({ type: 'TRADE_DECLINED', fromId: offer.fromId, toId: offer.toId, by, reason, ...(reasonText ? { reasonText } : {}) });
+  c.s.tradeOffer = null;
+}
+
+/** Asset/cash/card side of trade validation only (no turn/phase/open-offer rules) — used at accept time. */
+function tradeAssetsValid(s: GameState, offer: TradeOffer): boolean {
+  const from = s.players.find((p) => p.id === offer.fromId);
+  const to = s.players.find((p) => p.id === offer.toId);
+  if (!from || from.bankrupt || !to || to.bankrupt || from.id === to.id) return false;
+  if (!Number.isInteger(offer.giveCash) || offer.giveCash < 0 || !Number.isInteger(offer.getCash) || offer.getCash < 0) return false;
+  if (from.cash < offer.giveCash || to.cash < offer.getCash) return false;
+  const give = offer.giveTileIds;
+  const get = offer.getTileIds;
+  if (new Set(give).size !== give.length || new Set(get).size !== get.length) return false;
+  if (give.some((id) => get.includes(id))) return false;
+  if (give.some((id) => tileTradeError(s, id, from.id))) return false;
+  if (get.some((id) => tileTradeError(s, id, to.id))) return false;
+  const giveCards = offer.giveJailCardIds;
+  const getCards = offer.getJailCardIds;
+  if (new Set(giveCards).size !== giveCards.length || new Set(getCards).size !== getCards.length) return false;
+  if (giveCards.some((id) => getCards.includes(id))) return false;
+  if (giveCards.some((id) => !from.jailCards.includes(id))) return false;
+  if (getCards.some((id) => !to.jailCards.includes(id))) return false;
+  const empty =
+    give.length === 0 && get.length === 0 && giveCards.length === 0 && getCards.length === 0 && offer.giveCash === 0 && offer.getCash === 0;
+  if (empty) return false;
+  const fromNet = from.cash + offer.getCash - offer.giveCash;
+  const toNet = to.cash + offer.giveCash - offer.getCash;
+  if (fromNet < mortgageSettlementCost(s, get, offer.clearMortgages)) return false;
+  if (toNet < mortgageSettlementCost(s, give, offer.clearMortgages)) return false;
+  return true;
+}
+
+function counterTrade(c: Ctx, player: Player, offer: TradeProposal): string | null {
+  const s = c.s;
+  const prev = s.tradeOffer;
+  if (!prev || prev.toId !== player.id) return 'There is no trade offer for you to counter';
+  if ((prev.counterCount ?? 0) >= 1) return 'This offer has already been countered once';
+  if (offer.toId !== prev.fromId) return 'A counter-offer must go to the original proposer';
+  const k = s.phase.kind;
+  if (k !== 'AWAIT_ROLL' && k !== 'AWAIT_BUY' && k !== 'AWAIT_END') return 'Trades are not allowed right now';
+  const err = validateTrade(s, player.id, offer, false, true);
+  if (err) return err;
+  endTradeOffer(c, 'RECIPIENT', 'COUNTERED');
+  s.tradeSeq += 1;
+  s.tradeOffer = { ...offer, id: s.tradeSeq, fromId: player.id, counterCount: (prev.counterCount ?? 0) + 1 };
+  c.ev.push({ type: 'TRADE_COUNTERED', fromId: player.id, toId: prev.fromId });
+  return null;
+}
+
 function executeTrade(c: Ctx, offer: TradeOffer): string | null {
   const s = c.s;
-  const err = validateTrade(s, offer.fromId, offer, false);
+  const err = validateTrade(s, offer.fromId, offer, false, true);
   if (err) return err;
   const from = pl(c, offer.fromId);
   const to = pl(c, offer.toId);
@@ -228,6 +289,12 @@ function apply(c: Ctx, a: Action): string | null {
   if (a.type === 'END_AUCTION') {
     if (s.phase.kind !== 'AUCTION') return 'No auction running';
     endAuction(c);
+    return null;
+  }
+  if (a.type === 'EXPIRE_TRADE') {
+    if (!s.tradeOffer) return 'No trade offer to expire';
+    if (a.offerId !== undefined && a.offerId !== s.tradeOffer.id) return 'This trade offer has changed';
+    endTradeOffer(c, 'RECIPIENT', 'EXPIRED');
     return null;
   }
   const player = s.players.find((p) => p.id === a.playerId);
@@ -360,20 +427,39 @@ function apply(c: Ctx, a: Action): string | null {
     case 'PROPOSE_TRADE':
       return proposeTrade(c, player, a.offer);
 
-    case 'ACCEPT_TRADE':
-      if (!s.tradeOffer || s.tradeOffer.toId !== player.id) return 'There is no trade offer for you';
-      return executeTrade(c, s.tradeOffer);
+    case 'COUNTER_TRADE':
+      return counterTrade(c, player, a.offer);
 
-    case 'DECLINE_TRADE':
+    case 'ACCEPT_TRADE': {
       if (!s.tradeOffer || s.tradeOffer.toId !== player.id) return 'There is no trade offer for you';
-      c.ev.push({ type: 'TRADE_DECLINED', fromId: s.tradeOffer.fromId, toId: s.tradeOffer.toId, by: 'RECIPIENT' });
-      s.tradeOffer = null;
+      // Assets/cash may have moved since the offer was made: end it loudly instead of erroring forever.
+      if (!tradeAssetsValid(s, s.tradeOffer)) {
+        endTradeOffer(c, 'RECIPIENT', 'ASSET_NO_LONGER_VALID');
+        return null;
+      }
+      return executeTrade(c, s.tradeOffer);
+    }
+
+    case 'DECLINE_TRADE': {
+      if (!s.tradeOffer || s.tradeOffer.toId !== player.id) return 'There is no trade offer for you';
+      const botDecline = player.isBot && a.reasonCode === 'BOT_DECLINED';
+      const reasonText = a.reasonText ? a.reasonText.slice(0, 120) : undefined;
+      endTradeOffer(
+        c,
+        'RECIPIENT',
+        botDecline
+          ? 'BOT_DECLINED'
+          : a.reasonCode && a.reasonCode !== 'BOT_DECLINED'
+            ? a.reasonCode
+            : 'RECIPIENT_DECLINED',
+        reasonText,
+      );
       return null;
+    }
 
     case 'CANCEL_TRADE':
       if (!s.tradeOffer || s.tradeOffer.fromId !== player.id) return 'There is no trade offer to cancel';
-      c.ev.push({ type: 'TRADE_DECLINED', fromId: s.tradeOffer.fromId, toId: s.tradeOffer.toId, by: 'PROPOSER' });
-      s.tradeOffer = null;
+      endTradeOffer(c, 'PROPOSER', 'PROPOSER_CANCELLED');
       return null;
   }
 }
@@ -489,8 +575,7 @@ function settle(c: Ctx): void {
 function advanceTurn(c: Ctx): void {
   const s = c.s;
   if (s.tradeOffer && s.tradeOffer.fromId === s.players[s.currentIdx].id) {
-    c.ev.push({ type: 'TRADE_DECLINED', fromId: s.tradeOffer.fromId, toId: s.tradeOffer.toId, by: 'PROPOSER' });
-    s.tradeOffer = null;
+    endTradeOffer(c, 'PROPOSER', 'PROPOSER_TURN_ENDED');
   }
   if (active(c).length <= 1) {
     gameOver(c, 'LAST_PLAYER');
@@ -956,13 +1041,7 @@ function declareBankruptcy(c: Ctx, debtorId: PlayerId): void {
   debtor.bankrupt = true;
   s.bankruptcyOrder.push(debtorId);
   if (s.tradeOffer && (s.tradeOffer.fromId === debtorId || s.tradeOffer.toId === debtorId)) {
-    c.ev.push({
-      type: 'TRADE_DECLINED',
-      fromId: s.tradeOffer.fromId,
-      toId: s.tradeOffer.toId,
-      by: s.tradeOffer.fromId === debtorId ? 'PROPOSER' : 'RECIPIENT',
-    });
-    s.tradeOffer = null;
+    endTradeOffer(c, s.tradeOffer.fromId === debtorId ? 'PROPOSER' : 'RECIPIENT', 'BANKRUPTCY');
   }
   s.debtQueue = s.debtQueue.filter((d) => d.debtorId !== debtorId);
   c.ev.push({ type: 'BANKRUPT', playerId: debtorId, creditorIds: creditors });

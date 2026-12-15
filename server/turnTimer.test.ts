@@ -4,8 +4,10 @@ import { createRng } from '../src/engine/rng.ts';
 import type { GameState } from '../src/engine/types.ts';
 import {
   AFK_MAX_STRIKES,
+  TRADE_OFFER_EXPIRY_MS,
   TurnTimerTracker,
   autoPlayAction,
+  pendingTradeExpiry,
   pendingTurnDecision,
   registerAutoPlayStrikes,
   registerManualActionStrikes,
@@ -89,6 +91,52 @@ describe('pendingTurnDecision', () => {
     const s = makeState();
     s.phase = { kind: 'AWAIT_ROLL' };
     expect(pendingTurnDecision(s, 1, (id) => id !== 'p1')).toBeNull();
+  });
+});
+
+describe('pendingTradeExpiry', () => {
+  function withOffer(): GameState {
+    const s = makeState();
+    s.phase = { kind: 'AWAIT_ROLL' };
+    s.currentIdx = 0;
+    s.tradeOffer = {
+      id: 7,
+      fromId: 'p1',
+      toId: 'p2',
+      giveTileIds: [],
+      getTileIds: [],
+      giveCash: 100,
+      getCash: 0,
+      giveJailCardIds: [],
+      getJailCardIds: [],
+      clearMortgages: false,
+    };
+    return s;
+  }
+
+  it('targets the recipient with a key tied to the offer id (not the room version)', () => {
+    const s = withOffer();
+    expect(pendingTradeExpiry(s, humans)).toEqual({ playerId: 'p2', phase: 'TRADE_RESPONSE', key: 'p2|TRADE_RESPONSE|7' });
+    // Unrelated state changes keep the same key, so the 60s clock is not restarted.
+    s.players[0].cash += 1;
+    expect(pendingTradeExpiry(s, humans)?.key).toBe('p2|TRADE_RESPONSE|7');
+    // A counter-offer is a new offer id → fresh clock.
+    s.tradeOffer = { ...s.tradeOffer!, id: 8, fromId: 'p2', toId: 'p1' };
+    expect(pendingTradeExpiry(s, humans)?.key).toBe('p1|TRADE_RESPONSE|8');
+  });
+
+  it('returns null for bot recipients, wrong phases and no open offer', () => {
+    const s = withOffer();
+    expect(pendingTradeExpiry(s, (id) => id !== 'p2')).toBeNull();
+    s.phase = { kind: 'AUCTION' };
+    expect(pendingTradeExpiry(s, humans)).toBeNull();
+    s.phase = { kind: 'AWAIT_ROLL' };
+    s.tradeOffer = null;
+    expect(pendingTradeExpiry(s, humans)).toBeNull();
+  });
+
+  it('the fixed expiry is 60 seconds', () => {
+    expect(TRADE_OFFER_EXPIRY_MS).toBe(60_000);
   });
 });
 
@@ -311,5 +359,15 @@ describe('TurnTimerTracker', () => {
     time.advance(600_000);
     expect(expired).toEqual([]);
     expect(tracker.pending()).toBeNull();
+  });
+
+  it('a trade-expiry tracker fires exactly at TRADE_OFFER_EXPIRY_MS', () => {
+    const { time, tracker, expired } = setup(TRADE_OFFER_EXPIRY_MS);
+    const tradeDecision: PendingDecision = { playerId: 'p2', phase: 'TRADE_RESPONSE', key: 'p2|TRADE_RESPONSE|7' };
+    tracker.sync(tradeDecision, false);
+    time.advance(TRADE_OFFER_EXPIRY_MS - 1);
+    expect(expired).toEqual([]);
+    time.advance(1);
+    expect(expired).toEqual([tradeDecision]);
   });
 });

@@ -186,8 +186,42 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
         tone: 'good',
         sound: 'trade',
       };
+    case 'TRADE_COUNTERED':
+      return {
+        id: index,
+        text: `${nameOf(s, event.fromId)} countered ${nameOf(s, event.toId)}'s trade offer.`,
+        tone,
+        sound: 'trade',
+      };
     case 'TRADE_DECLINED': {
       const declinerId = event.by === 'RECIPIENT' ? event.toId : event.fromId;
+      const declinerName = nameOf(s, declinerId);
+      switch (event.reason) {
+        case 'COUNTERED':
+          return null; // the TRADE_COUNTERED line right after it says what happened
+        case 'EXPIRED':
+          return { id: index, text: `${nameOf(s, event.toId)} didn't respond — the trade offer expired.`, tone: 'bad', sound: 'decline' };
+        case 'ASSET_NO_LONGER_VALID':
+          return {
+            id: index,
+            text: `Trade offer withdrawn — a property or cash amount is no longer valid${event.reasonText ? ` (${event.reasonText})` : ''}.`,
+            tone: 'bad',
+            sound: 'decline',
+          };
+        case 'BANKRUPTCY':
+          return { id: index, text: `${declinerName} went bankrupt — the trade offer was cancelled.`, tone: 'bad', sound: 'decline' };
+        case 'PROPOSER_TURN_ENDED':
+          return { id: index, text: `${nameOf(s, event.fromId)} ended their turn — the trade offer was withdrawn.`, tone: 'bad', sound: 'decline' };
+        case 'PROPOSER_CANCELLED':
+          return { id: index, text: `${nameOf(s, event.fromId)} withdrew the trade offer.`, tone: 'bad', sound: 'decline' };
+        case 'BOT_DECLINED':
+          if (event.reasonText) {
+            return { id: index, text: `${declinerName} declined: ${event.reasonText}.`, tone: 'bad', sound: 'decline' };
+          }
+          break;
+        default:
+          break;
+      }
       if (event.by === 'RECIPIENT' && s.players.find((p) => p.id === declinerId)?.isBot) {
         const groupLabel = monopolyDeclineGroupLabel(s, event.fromId, declinerId);
         if (groupLabel) {

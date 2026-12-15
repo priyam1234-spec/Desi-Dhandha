@@ -10,7 +10,7 @@ import { jailBailFor } from '../chaos.ts';
 import { getLegalActions } from '../legal.ts';
 import { createBotTradeMemory, evaluateBotTradeResponse, findNextBotTradeProposal } from './tradeBot.ts';
 import type { BotTradeMemory } from './tradeBot.ts';
-import type { Action, GameState, PlayerId, Rng, TradeOffer } from '../types.ts';
+import type { Action, GameState, PlayerId, Rng } from '../types.ts';
 
 export type BotLevel = 'CASUAL' | 'BALANCED' | 'SHARK';
 
@@ -32,10 +32,6 @@ const PROFILES: Record<BotLevel, Profile> = {
 
 function tilePrice(tileId: number): number {
   return (getTile(tileId) as OwnableTile).price;
-}
-
-function evaluateTrade(s: GameState, offer: TradeOffer, level: BotLevel): boolean {
-  return evaluateBotTradeResponse(s, offer, level).accept;
 }
 
 function groupProgress(s: GameState, playerId: PlayerId, group: ColorGroup): number {
@@ -199,7 +195,20 @@ export function nextBotAction(
 
   if (s.tradeOffer && botIds.has(s.tradeOffer.toId)) {
     const toId = s.tradeOffer.toId;
-    return { type: evaluateTrade(s, s.tradeOffer, levelOf(toId)) ? 'ACCEPT_TRADE' : 'DECLINE_TRADE', playerId: toId };
+    const offer = s.tradeOffer;
+    const decision = evaluateBotTradeResponse(s, offer, levelOf(toId));
+    if (decision.accept) return { type: 'ACCEPT_TRADE', playerId: toId };
+    // Bots only accept or decline — they never counter (humans counter from the panel).
+    const proposerName = s.players.find((p) => p.id === offer.fromId)?.name ?? 'the proposer';
+    const reasonText =
+      decision.rejectReason === 'monopoly'
+        ? decision.monopolyGroupLabel
+          ? `that would give ${proposerName} ${decision.monopolyGroupLabel}`
+          : 'Not enough for a full set'
+        : decision.rejectReason === 'reserve'
+          ? 'Needs to keep a cash reserve'
+          : 'Not worth it';
+    return { type: 'DECLINE_TRADE', playerId: toId, reasonCode: 'BOT_DECLINED', reasonText };
   }
 
   if (s.phase.kind === 'AUCTION') {
