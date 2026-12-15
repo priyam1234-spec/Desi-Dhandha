@@ -24,6 +24,7 @@ import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
 import { MutatorChips } from './MutatorChips.tsx';
 import { useChaosHighlight } from './chaosHighlight.ts';
+import { useLandscapePhone } from './landscapePhone.ts';
 import { ChaosGuideModal } from './ChaosGuide.tsx';
 import { InviteButton } from './InviteButton.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
@@ -388,6 +389,10 @@ export function GameScreen({
   const chaosHighlight = useChaosHighlight(state, events, eventBatchId);
   const [boardWidth, setBoardWidth] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth));
+  // Landscape phones get the two-column layout (index.css) and the turn
+  // ActionBar moves into the right column so it stays reachable without
+  // scrolling; the decision sheet becomes a side sheet there too.
+  const landscapePhone = useLandscapePhone();
   const [queueIdle3D, setQueueIdle3D] = useState(true);
 
   useEffect(() => {
@@ -789,7 +794,7 @@ export function GameScreen({
             // footer (bid input, Bid/Pass, bankrupt) stay pinned, only the
             // bidder/terms list in the middle scrolls.
             <div className="flex min-h-0 w-full flex-1 flex-col">
-              {!spectator && (
+              {!spectator && !landscapePhone && (
                 <ActionBar
                   state={state}
                   viewerId={viewerId}
@@ -819,7 +824,7 @@ export function GameScreen({
                 </div>
               )}
               <div className="flex min-h-[52px] w-full items-center justify-center">
-                {!spectator && !panelSheetOpen && (
+                {!spectator && !panelSheetOpen && !landscapePhone && (
                   <ActionBar
                     state={state}
                     viewerId={viewerId}
@@ -854,37 +859,44 @@ export function GameScreen({
   );
 
   return (
-    <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
-      <header className="z-20 flex shrink-0 flex-col items-center justify-between gap-2 border-b border-white/10 bg-black/60 p-2 sm:flex-row sm:px-4">
+    <div className="game-root flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
+      <header className="game-header z-20 flex shrink-0 flex-col items-center justify-between gap-2 border-b border-white/10 bg-black/60 p-2 sm:flex-row sm:px-4">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-display text-lg font-extrabold tracking-tight text-gold sm:text-2xl">{title}</h1>
           {spectator && <span className="chip bg-sky-500/20 text-sky-200">👀 Spectating</span>}
           {spectatorCount > 0 && <span className="chip bg-white/10 text-white/60">👀 {spectatorCount} watching</span>}
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            className="btn-ghost !py-1"
-            aria-pressed={heatmap}
-            aria-label="Owner colors"
-            title="Tint owned tiles in their owner's color"
-            onClick={() => setHeatmap((v) => !v)}
-          >
-            {heatmap ? '🎨 Owner colors on' : '🎨 Owner colors'}
-          </button>
-          <button
-            type="button"
-            className="btn-ghost !py-1"
-            aria-pressed={groupLabels}
-            title="Show short group labels in tile bands"
-            onClick={() => {
-              const next = !groupLabels;
-              setGroupLabels(next);
-              saveGroupLabelsPreference(next);
-            }}
-          >
-            {groupLabels ? '🏷️ Group labels on' : '🏷️ Group labels'}
-          </button>
+          {/* Owner-colors / group-labels / sound toggles step aside on
+              landscape phones to keep the header one slim row (sound stays
+              reachable in Settings); everything else keeps its place. */}
+          {!landscapePhone && (
+            <button
+              type="button"
+              className="btn-ghost !py-1"
+              aria-pressed={heatmap}
+              aria-label="Owner colors"
+              title="Tint owned tiles in their owner's color"
+              onClick={() => setHeatmap((v) => !v)}
+            >
+              {heatmap ? '🎨 Owner colors on' : '🎨 Owner colors'}
+            </button>
+          )}
+          {!landscapePhone && (
+            <button
+              type="button"
+              className="btn-ghost !py-1"
+              aria-pressed={groupLabels}
+              title="Show short group labels in tile bands"
+              onClick={() => {
+                const next = !groupLabels;
+                setGroupLabels(next);
+                saveGroupLabelsPreference(next);
+              }}
+            >
+              {groupLabels ? '🏷️ Group labels on' : '🏷️ Group labels'}
+            </button>
+          )}
           <button
             type="button"
             className="btn-ghost !py-1"
@@ -900,17 +912,19 @@ export function GameScreen({
           <button className="btn-ghost !py-1 lg:hidden" onClick={() => setListView((v) => !v)}>
             {listView ? '🔲 Board' : '📋 List'}
           </button>
-          <button
-            className="btn-ghost !py-1"
-            onClick={() => {
-              const next = !muted;
+          {!landscapePhone && (
+            <button
+              className="btn-ghost !py-1"
+              onClick={() => {
+                const next = !muted;
               setMuted(next);
               setMutedState(next);
               if (!next) playSound('click');
             }}
           >
             {muted ? '🔇 Muted' : '🔊 Sound'}
-          </button>
+            </button>
+          )}
           <button className="btn-ghost !py-1" onClick={() => setShowSettings(true)} aria-label="Settings">
             ⚙️ Settings
           </button>
@@ -982,19 +996,19 @@ export function GameScreen({
       ) : null}
 
       <main
-        className={`grid flex-1 gap-3 p-2 sm:p-3 lg:min-h-0 ${
+        className={`game-main grid flex-1 gap-3 p-2 sm:p-3 lg:min-h-0 ${
           use3D
             ? 'lg:grid-cols-[300px_minmax(0,1fr)_300px]'
             : 'lg:grid-cols-[minmax(320px,1fr)_minmax(0,calc(100dvh-170px))_minmax(320px,1fr)]'
         } lg:grid-rows-[minmax(0,1fr)]`}
       >
         {/* LEFT: My Properties */}
-        <aside className="order-2 flex min-h-[300px] flex-col lg:order-1 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
+        <aside className="game-side-left order-2 flex min-h-[300px] flex-col lg:order-1 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
           {hud}
         </aside>
 
         {/* CENTER: Board */}
-        <section className="order-1 flex min-w-0 flex-col items-center justify-center lg:order-2 lg:min-h-0">
+        <section className="game-board-col order-1 flex min-w-0 flex-col items-center justify-center lg:order-2 lg:min-h-0">
           <ChaosBanner state={state} />
           <MutatorChips state={state} />
           {listView ? (
@@ -1002,7 +1016,7 @@ export function GameScreen({
           ) : use3D ? (
             <div
               ref={boardRef}
-              className="relative mx-auto"
+              className="game-board-box relative mx-auto"
               style={{ width: 'min(100%, calc(100dvh - 130px))', aspectRatio: '1 / 1' }}
             >
               {/* The canvas itself is pointer-events-none inside Board3D; its
@@ -1065,12 +1079,33 @@ export function GameScreen({
               containerRef={boardRef}
               overlay={undefined}
               center={boardCenter}
+              className="game-board-box"
             />
           )}
         </section>
 
         {/* RIGHT: Players + Activity/Chat */}
-        <aside className="order-3 flex min-h-[300px] flex-col gap-3 lg:order-3 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
+        <aside className="game-side-right order-3 flex min-h-[300px] flex-col gap-3 lg:order-3 lg:mx-auto lg:min-h-0 lg:w-full lg:max-w-[520px] lg:overflow-hidden">
+          {/* Landscape phones: the turn ActionBar pins to the top of the
+              right column (active player above it in the board centre chip,
+              players/feed below) so Roll/Buy/Bid stay reachable at full
+              height even when the column itself scrolls. */}
+          {landscapePhone && !spectator && !panelSheetOpen && (
+            <div className="game-actionbar sticky top-0 z-10 shrink-0 rounded-xl bg-black/70 backdrop-blur-sm">
+              <ActionBar
+                state={state}
+                viewerId={viewerId}
+                allowAll={allowAll}
+                dispatch={dispatchOnce}
+                thinking={thinking}
+                locked={locked}
+                turnTimer={turnTimer}
+                auctionTimer={auctionTimer}
+                auctionDeedInPanel={showAuctionDeedInPanel}
+                auctionDeedExpandedDefault={viewportWidth >= 1024}
+              />
+            </div>
+          )}
           <div className="shrink-0">
             <PlayerPanel state={state} viewerId={viewerId} onOpen={setOpponentId} turnTimer={turnTimer} />
           </div>
@@ -1176,10 +1211,10 @@ export function GameScreen({
                 ? 'Debt decision'
                 : 'Trade offer'
           }
-          className="fixed inset-0 flex items-end justify-center bg-black/70 p-3"
+          className="decision-sheet fixed inset-0 flex items-end justify-center bg-black/70 p-3"
           style={{ zIndex: Z_INDEX.modal, paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
         >
-          <div className="animate-modal-in panel flex h-[min(88dvh,42rem)] w-full max-w-sm flex-col overflow-hidden">
+          <div className="decision-sheet-panel animate-modal-in panel flex h-[min(88dvh,42rem)] w-full max-w-sm flex-col overflow-hidden">
             <div className="flex min-h-0 flex-1 flex-col">
               {decisionKind === 'auction' && state.auction && (
                 <AuctionPanel state={state} viewerId={viewerId} allowAll={allowAll} dispatch={dispatchOnce} locked={locked} showDeed={use3D && queueIdle3D} auctionTimer={auctionTimer} />

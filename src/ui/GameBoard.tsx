@@ -211,6 +211,7 @@ export function GameBoard({
   containerRef,
   center,
   overlay,
+  className,
 }: {
   state: GameState;
   heatmap: boolean;
@@ -223,6 +224,7 @@ export function GameBoard({
   containerRef?: Ref<HTMLDivElement>;
   center: ReactNode;
   overlay?: ReactNode;
+  className?: string;
 }) {
   const reduced = useReducedMotion();
   const alive = state.players.filter((p) => !p.bankrupt);
@@ -243,7 +245,7 @@ export function GameBoard({
   return (
     <div
       ref={containerRef}
-      className="relative mx-auto"
+      className={`relative mx-auto${className ? ` ${className}` : ''}`}
       style={{
         width: 'min(100%, calc(100dvh - 130px))',
         aspectRatio: '1 / 1',

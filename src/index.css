@@ -996,6 +996,90 @@ html[data-motion='reduce'] .bd-layer-near { transform: none !important; }
   .bd-fw { transform: scale(0.65) !important; transform-origin: 50% 18% !important; }
 }
 
+/* ── Landscape phones (short height, phone width; bounds mirror
+   LANDSCAPE_PHONE_MEDIA in src/ui/landscapePhone.ts) ──────────────────────
+   No orientation lock: the game reflows into two columns — the square board
+   fills the height on the left, and a compact right column stacks the
+   players/ActionBar/activity (top) above My Properties (bottom). Decision
+   bottom sheets become right side sheets so the board stays visible.
+   Left/right safe-area insets keep content clear of notches. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) {
+  .game-root {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .game-root .game-header {
+    flex-wrap: nowrap;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
+  }
+  .game-root .game-header > div {
+    flex-wrap: nowrap;
+  }
+  .game-root .game-header h1 {
+    font-size: 1rem;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+  .game-root .game-main {
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 340px);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 0.55fr);
+    min-height: 0;
+    overflow: hidden;
+    padding-top: 0.5rem;
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    padding-left: max(0.5rem, env(safe-area-inset-left));
+    padding-right: max(0.5rem, env(safe-area-inset-right));
+  }
+  .game-root .game-board-col {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    min-height: 0;
+    overflow: hidden;
+    justify-content: center;
+  }
+  .game-root .game-side-right {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .game-root .game-side-left {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* Height-driven square board (inline width is portrait/desktop-tuned).
+     Explicit matching height + min-height:0 stop the tiles' min-content
+     height from stretching the box past the column at narrow widths. */
+  .game-root .game-board-box {
+    width: min(100%, calc(100dvh - 118px)) !important;
+    height: min(100%, calc(100dvh - 118px)) !important;
+    min-height: 0 !important;
+  }
+  /* Compact right column panels (players list scrolls internally). */
+  .game-root .game-side-right .panel {
+    padding: 0.5rem;
+  }
+  /* Decision sheets dock to the right edge instead of covering the board. */
+  .game-root .decision-sheet {
+    align-items: stretch;
+    justify-content: flex-end;
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    padding-left: 0.5rem;
+    padding-right: max(0.5rem, env(safe-area-inset-right));
+  }
+  .game-root .decision-sheet-panel {
+    height: 100%;
+    width: min(360px, 94vw);
+  }
+}
+
 /* ── Lanterns (gentle drift + sideways sway + pulsing glow) ─────────────── */
 .bd-lantern {
   position: absolute;
