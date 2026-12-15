@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
+import { COLOR_GROUPS, DESI_TOKENS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
+import { chaosEventById, chaosOf } from '../engine/chaos.ts';
 import { getLegalActions } from '../engine/legal.ts';
 import type { Action, GameEvent, GameState, PlayerId } from '../engine/types.ts';
 import { isMuted, playSound, queueSound, setMuted } from '../utils/soundEffects.ts';
@@ -156,6 +157,30 @@ function EventToast({ feed }: { feed: FeedEntry[] }) {
       >
         {latest.text}
       </div>
+    </div>
+  );
+}
+
+export function ChaosBanner({ state }: { state: GameState }) {
+  const active = chaosOf(state).active;
+  if (!active) return null;
+  const def = chaosEventById(active.eventId);
+  const group =
+    active.eventId === 'festival-rush' && active.groupId ? ` (${COLOR_GROUPS[active.groupId].label})` : '';
+  return (
+    <div
+      role="status"
+      className="mb-2 w-full rounded-xl border border-gold/40 bg-gold/10 px-3 py-1.5 text-center text-xs leading-5 text-gold sm:text-sm"
+      style={{ width: 'min(100%, calc(100dvh - 130px))' }}
+    >
+      <span className="font-bold">
+        {def.emoji} {def.name}
+        {group}
+      </span>{' '}
+      <span>{def.description}</span>{' '}
+      <span className="whitespace-nowrap font-semibold">
+        {active.roundsRemaining} round{active.roundsRemaining === 1 ? '' : 's'} left
+      </span>
     </div>
   );
 }
@@ -946,7 +971,8 @@ export function GameScreen({
         </aside>
 
         {/* CENTER: Board */}
-        <section className="order-1 flex min-w-0 items-center justify-center lg:order-2 lg:min-h-0">
+        <section className="order-1 flex min-w-0 flex-col items-center justify-center lg:order-2 lg:min-h-0">
+          <ChaosBanner state={state} />
           {listView ? (
             <TileList state={state} onSelect={setSelectedTileId} />
           ) : use3D ? (

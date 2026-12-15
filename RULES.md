@@ -22,8 +22,9 @@ The engine takes a `HouseRules` object at game start. Defaults:
 | `tradingAnytime` | `false` | Trades can only be proposed by the player whose turn it is (see §7). `true` = any time. |
 | `turnTimerSec` | `0` | **Online AFK turn timer** (server-enforced, see §9). `0` = off. Allowed values: `0, 30, 60, 90, 120`. |
 | `auctionTimerSec` | `15` | ⚙️ Auction ends this long after the last bid. |
+| `chaosLevel` | `'medium'` | Chaos events (see §8). `'off'` = none; `'mild'` fires every 4th round from round 3 (3, 7, 11…); `'medium'` every 3rd round from round 2 (2, 5, 8…); `'wild'` every 2nd round from round 2 (2, 4, 6…). Legacy `chaosEvents` boolean migrates `true` → `'mild'`, `false` → `'off'`; old saved states without either key migrate to `'off'`. |
 
-Starting cash is **not a stored house rule**: `createGame` derives it from `gameMode` (Classic M1,500, Quick M2,000), so clients cannot set arbitrary amounts. The server rejects every unknown rule key and any `gameMode`/`roundLimit` outside the allowed values.
+Starting cash is **not a stored house rule**: `createGame` derives it from `gameMode` (Classic M1,500, Quick M2,000), so clients cannot set arbitrary amounts. The server rejects every unknown rule key and any `gameMode`/`roundLimit`/`chaosLevel` outside the allowed values.
 
 > Note: the 50% refund means every building sold loses half its value, which keeps bankruptcy a real risk.
 
@@ -115,6 +116,49 @@ A player is **bankrupt** when their cash plus everything they could liquidate (b
 A round is one full pass through the active seats: it starts at 1 and only increments when the seat order wraps. Extra rolls for doubles and jail turns do not change the round. When the last seat finishes round `roundLimit`, the game ends **immediately**, before the next player's turn and before any start-of-turn debt, interest, event or payment is applied.
 
 Final standings rank active players by **net worth**, then **cash**, then **property count**; players tied on all three share a rank and all rank-1 players win (a tie). Net worth is cash + property equity (unmortgaged: list price; mortgaged: mortgage value) + buildings at `houseCost`. Eliminated players are listed after active players, latest elimination first. The same result is stored on `GAME_OVER` as `winnerId` (first winner, or `null` for a tie), `winnerIds`, `reason` (`LAST_PLAYER` or `ROUND_LIMIT`) and `standings`.
+
+### Chaos events
+
+When `chaosLevel` is not `'off'`, a chaos event is rolled at the moment the round counter increments (inside `advanceTurn`, before the next player's turn starts), on the scheduled rounds in §0. An event never starts on the final round (`round === roundLimit`) or after `GAME_OVER`. Only one timed event is active at a time: a timed event's `roundsRemaining` decrements at each round wrap, expires before any new pick that same wrap, and no new event is picked while one is still active.
+
+Selection is random among **eligible** events, excluding the last 3 events used (`state.chaos.recent`), drawn from a dedicated seeded chaos RNG stream (`state.chaos.rngState`, seeded from the game seed at creation) that never touches the main dice/card RNG. If no event is eligible, the round is skipped. Amounts live in `CHAOS_AMOUNTS` in `boardData.ts`; definitions live in `src/engine/chaos.ts`.
+
+**Hard limits:** no chaos event can end the game, create debt or bankruptcy, or change property ownership. Cash amounts paid *by* players are capped at the cash they hold (they can reach M0, never below). Chaos cash flows go through the Bank like any other payment, so money conservation (`bankFlow`) still holds.
+
+**Rent:** a timed rent modifier applies **after** the normal rent calculation (full-set doubling and buildings included), rounded **up** (`Math.ceil`). The card rent shortcuts (`DOUBLE_RAILWAY_RENT`, `TEN_TIMES_DICE`) are likewise chaos-adjusted after their own rule. The same adjusted rent is used for payments and for every rent number shown in the UI.
+
+**Timed events** (active for the stated number of rounds, including the round they start in):
+
+| Event | Duration | Effect |
+|---|---|---|
+| 🌧️ Monsoon | 2 rounds | Coastal cities (Kochi, Panaji (Goa), Mumbai, Chennai, Kolkata) rent ×0.5 |
+| 🏏 IPL Season | 2 rounds | Railway rent ×1.5 |
+| 🌞 Heatwave | 2 rounds | Utility rent ×2 |
+| 🚧 Railway Strike | 1 round | Railway rent 0 |
+| 🔦 Power Cut | 1 round | Utility rent 0 |
+| 🚀 Startup Boom | 2 rounds | Green + Dark Blue rent ×1.5 |
+| 🎉 Festival Rush | 2 rounds | One owned colour group's rent ×2 (group chosen at random) |
+| 📉 Recession | 2 rounds | All rent ×0.75 |
+| 🏗️ Construction Boom | 2 rounds | Rent on built tiles (buildings > 0) ×1.25 |
+| 💸 Bonus Salary | 2 rounds | Passing/landing on GO pays double |
+
+**Instant events** (applied once, at the wrap):
+
+| Event | Effect |
+|---|---|
+| 🪔 Diwali Bonus | Every active player +M100 |
+| 🧾 Tax Season | Every active player pays M10 per owned property, capped at cash on hand |
+| 🎟️ Lucky Draw | One random active player +M200 |
+| 📩 Tax Refund | Every active player gets 5% of their cash back, minimum M20, maximum M150 |
+| 🏛️ Wealth Tax | The player(s) with the highest net worth each pay M100, capped at cash on hand |
+| ☕ Chai Break | The player(s) with the lowest cash each get +M150 |
+| 🚂 Rail Dividend | +M50 per railway owned (only eligible if someone owns a railway) |
+| 🏙️ Real Estate Boom | +M100 per complete colour set owned (only eligible if someone owns a complete set) |
+| 🕶️ Pickpocket! | One random active player pays M100, capped at cash on hand |
+| 🔓 Jailbreak | Every jailed player is released free (Get Out of Jail Free cards are kept) |
+| 🚔 Raid! | The unique richest player by net worth (ties excluded) who is not in Jail is sent to Jail via the normal send-to-jail path |
+
+**Eligibility** beyond the table: Festival Rush needs at least one owned colour group; Wealth Tax, Chai Break, Lucky Draw and Pickpocket need at least 2 active players; Jailbreak needs at least one player in Jail; Raid needs a single unique richest active player who is not in Jail. All other events are always eligible.
 
 ---
 

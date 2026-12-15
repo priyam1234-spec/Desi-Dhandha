@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { RAILWAY_RENT, UTILITY_MULTIPLIERS, formatMoney, getTile, isOwnable } from '../data/boardData.ts';
 import type { BoardTile } from '../data/boardData.ts';
+import { applyChaosRent, chaosRentMultiplier, chaosRentNote } from '../engine/chaos.ts';
 import type { GameState } from '../engine/types.ts';
 import { tileColor } from './DeedPreview.tsx';
 import { groupMarkers, tokens } from '../theme/tokens.ts';
@@ -65,7 +66,8 @@ function tipPosition(id: number): string {
   return 'right-full top-1/2 -translate-y-1/2 mr-1';
 }
 
-export function TipBody({ tile }: { tile: BoardTile }) {
+export function TipBody({ tile, state }: { tile: BoardTile; state?: GameState }) {
+  const rentNote = state ? chaosRentNote(state, tile.id, tile.type === 'PROPERTY' ? 1 : undefined) : null;
   if (tile.type === 'PROPERTY') {
     return (
       <>
@@ -74,11 +76,12 @@ export function TipBody({ tile }: { tile: BoardTile }) {
           {tile.rent.map((r, i) => (
             <div key={i} className="contents">
               <span className="text-white/60">{RENT_LABELS[i]}</span>
-              <span className="text-right font-semibold">{formatMoney(r)}</span>
+              <span className="text-right font-semibold">{formatMoney(state ? applyChaosRent(state, tile.id, r, i) : r)}</span>
             </div>
           ))}
         </div>
         <div className="mt-1 text-white/60">House cost {formatMoney(tile.houseCost)}</div>
+        {rentNote && <div className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{rentNote}</div>}
       </>
     );
   }
@@ -88,18 +91,21 @@ export function TipBody({ tile }: { tile: BoardTile }) {
         <div className="text-white/70">Price {formatMoney(tile.price)}</div>
         {RAILWAY_RENT.map((r, i) => (
           <div key={i} className="text-white/80">
-            {i + 1} owned: {formatMoney(r)}
+            {i + 1} owned: {formatMoney(state ? applyChaosRent(state, tile.id, r) : r)}
           </div>
         ))}
+        {rentNote && <div className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{rentNote}</div>}
       </>
     );
   }
   if (tile.type === 'UTILITY') {
+    const utilityMultiplier = state ? chaosRentMultiplier(state, tile.id) : 1;
     return (
       <>
         <div className="text-white/70">Price {formatMoney(tile.price)}</div>
-        <div className="text-white/80">1 owned: {UTILITY_MULTIPLIERS[0]}× dice</div>
-        <div className="text-white/80">Both owned: {UTILITY_MULTIPLIERS[1]}× dice</div>
+        <div className="text-white/80">1 owned: {UTILITY_MULTIPLIERS[0] * utilityMultiplier}× dice</div>
+        <div className="text-white/80">Both owned: {UTILITY_MULTIPLIERS[1] * utilityMultiplier}× dice</div>
+        {rentNote && <div className="mt-1 rounded-lg bg-gold/15 px-2 py-1 text-[11px] text-gold">{rentNote}</div>}
       </>
     );
   }
@@ -312,7 +318,7 @@ export function Tile({
 
       <div role="tooltip" className={`tile-tooltip hidden lg:block ${tipPosition(tileId)}`}>
         <div className="font-display text-[13px] font-bold leading-tight text-gold">{tile.name}</div>
-        <TipBody tile={tile} />
+        <TipBody tile={tile} state={state} />
         {isOwnable(tile) && (
           <div className="mt-1 border-t border-white/10 pt-1 text-white/80">
             {owner ? `Owner: ${owner.name}` : 'Unowned'}

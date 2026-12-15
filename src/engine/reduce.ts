@@ -2,7 +2,6 @@ import {
   BOARD_SIZE,
   COLOR_GROUPS,
   DOUBLES_TO_JAIL,
-  GO_SALARY,
   JAIL_BAIL,
   JAIL_TILE_ID,
   MAX_JAIL_TURNS,
@@ -16,8 +15,9 @@ import {
   unmortgageCost,
 } from '../data/boardData.ts';
 import type { GameCard, NearestRentRule, OwnableTile, PropertyTile } from '../data/boardData.ts';
+import { applyChaosRent, chaosOf, goSalaryFor, isChaosRound, pickChaosEvent, planChaosInstant } from './chaos.ts';
 import { checkBuild, checkMortgage, checkSell, checkUnmortgage, planSell, sellUnit } from './manage.ts';
-import { OWNABLE_TILE_IDS, calcRent } from './rent.ts';
+import { OWNABLE_TILE_IDS, calcBaseRent, calcRent } from './rent.ts';
 import { shuffle } from './rng.ts';
 import { computeGameOverResult, migrateGameState } from './standings.ts';
 import { recordNetWorthRound, recordRent, recordTurn } from './stats.ts';
@@ -431,7 +431,7 @@ function moveForward(c: Ctx, p: Player, steps: number, collectGo: boolean): void
   const passedGo = raw >= BOARD_SIZE;
   p.position = to;
   c.ev.push({ type: 'MOVED', playerId: p.id, from, to, passedGo });
-  if (passedGo && collectGo) transfer(c, 'BANK', p.id, GO_SALARY, 'GO');
+  if (passedGo && collectGo) transfer(c, 'BANK', p.id, goSalaryFor(c.s), 'GO');
 }
 
 function sendToJail(c: Ctx, p: Player): void {
@@ -442,7 +442,7 @@ function sendToJail(c: Ctx, p: Player): void {
   c.ev.push({ type: 'SENT_TO_JAIL', playerId: p.id });
 }
 
-function leaveJail(c: Ctx, p: Player, how: 'DOUBLES' | 'BAIL' | 'CARD' | 'FORCED'): void {
+function leaveJail(c: Ctx, p: Player, how: 'DOUBLES' | 'BAIL' | 'CARD' | 'FORCED' | 'CHAOS'): void {
   p.inJail = false;
   p.jailTurns = 0;
   c.ev.push({ type: 'LEFT_JAIL', playerId: p.id, how });
@@ -490,6 +490,7 @@ function advanceTurn(c: Ctx): void {
     return;
   }
   if (wrapped) s.round = finishedRound + 1;
+  if (wrapped) applyChaosAtRoundStart(c);
   s.currentIdx = i;
   s.turnNumber += 1;
   s.turn = { doubles: 0, extraRoll: false, lastDice: null, pendingMove: 0, buildsThisTurn: {} };
@@ -503,6 +504,66 @@ function advanceTurn(c: Ctx): void {
     p.interestDebt = 0;
     s.after = 'ROLL';
     continueFlow(c);
+  }
+}
+
+/** Expire then maybe start a chaos event at the round increment, before the next turn begins. */
+function applyChaosAtRoundStart(c: Ctx): void {
+  const s = c.s;
+  let chaos = chaosOf(s);
+
+  if (chaos.active) {
+    const remaining = chaos.active.roundsRemaining - 1;
+    if (remaining <= 0) {
+      const ended = chaos.active.eventId;
+      chaos = { ...chaos, active: null };
+      s.chaos = chaos;
+      c.ev.push({ type: 'CHAOS_ENDED', eventId: ended });
+    } else {
+      chaos = { ...chaos, active: { ...chaos.active, roundsRemaining: remaining } };
+      s.chaos = chaos;
+    }
+  }
+
+  const level = s.houseRules.chaosLevel;
+  if (level === 'off' || chaos.active) return;
+  if (!isChaosRound(level, s.round)) return;
+  if (s.houseRules.roundLimit !== null && s.round === s.houseRules.roundLimit) return;
+  if (s.phase.kind === 'GAME_OVER') return;
+
+  const picked = pickChaosEvent(s);
+  if (!picked) return;
+  const recent = [...chaos.recent, picked.def.id].slice(-3);
+
+  if (picked.def.kind === 'timed') {
+    s.chaos = {
+      rngState: picked.rngState,
+      recent,
+      active: { eventId: picked.def.id, groupId: picked.groupId, roundsRemaining: picked.def.durationRounds },
+    };
+    c.ev.push({
+      type: 'CHAOS_STARTED',
+      eventId: picked.def.id,
+      groupId: picked.groupId,
+      durationRounds: picked.def.durationRounds,
+    });
+    return;
+  }
+
+  const plan = planChaosInstant(s, picked.def.id, picked.rngState);
+  s.chaos = { rngState: plan.rngState, recent, active: null };
+  c.ev.push({ type: 'CHAOS_INSTANT', eventId: picked.def.id, results: plan.results });
+  for (const result of plan.results) {
+    const player = pl(c, result.playerId);
+    if (picked.def.id === 'jailbreak') {
+      if (player.inJail) leaveJail(c, player, 'CHAOS');
+    } else if (picked.def.id === 'raid') {
+      sendToJail(c, player);
+    } else if (result.amount > 0) {
+      transfer(c, 'BANK', player.id, result.amount, 'CHAOS');
+    } else if (result.amount < 0) {
+      transfer(c, player.id, 'BANK', -result.amount, 'CHAOS');
+    }
   }
 }
 
@@ -566,10 +627,10 @@ function resolveLanding(c: Ctx, p: Player, rule?: NearestRentRule): void {
       const diceTotal = dice ? dice[0] + dice[1] : 0;
       let rent: number;
       if (tile.type === 'RAILWAY' && rule === 'DOUBLE_RAILWAY_RENT') {
-        rent = calcRent(c.s, tile.id, diceTotal) * 2;
+        rent = applyChaosRent(c.s, tile.id, calcBaseRent(c.s, tile.id, diceTotal) * 2);
       } else if (tile.type === 'UTILITY' && rule === 'TEN_TIMES_DICE') {
         const d = rollDice(c, p.id, 'UTILITY_RENT');
-        rent = UTILITY_MULTIPLIERS[1] * (d[0] + d[1]);
+        rent = applyChaosRent(c.s, tile.id, UTILITY_MULTIPLIERS[1] * (d[0] + d[1]));
       } else {
         rent = calcRent(c.s, tile.id, diceTotal);
       }

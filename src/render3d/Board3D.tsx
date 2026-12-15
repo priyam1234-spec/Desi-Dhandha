@@ -2556,8 +2556,8 @@ export default function Board3D({
       {hoverTile && (
         <div ref={tipRef} className="tile-tooltip" style={{ left: 0, top: 0, zIndex: Z_INDEX.hoverCard }} role="tooltip">
           <div className="font-display text-[13px] font-bold leading-tight text-gold">{hoverTile.name}</div>
-          <TipBody tile={hoverTile} />
-          {describeSpecialTile(hoverTile) && <div className="mt-1 text-white/70">{describeSpecialTile(hoverTile)}</div>}
+          <TipBody tile={hoverTile} state={state} />
+          {describeSpecialTile(hoverTile, state) && <div className="mt-1 text-white/70">{describeSpecialTile(hoverTile, state)}</div>}
           {hoverTile.type === 'PROPERTY' && <div className="mt-1 text-white/80">Buildings: {hoverBuildingsLabel}</div>}
           {isOwnable(hoverTile) && (
             <div className="mt-1 border-t border-white/10 pt-1 text-white/80">

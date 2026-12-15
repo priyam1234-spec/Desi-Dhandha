@@ -4,5 +4,24 @@ export type { GameConfig, PlayerSetup } from './setup.ts';
 export { reduce, renderCardText } from './reduce.ts';
 export { getLegalActions } from './legal.ts';
 export { checkInvariants } from './invariants.ts';
-export { calcRent, ownsFullGroup, countOwned, OWNABLE_TILE_IDS } from './rent.ts';
+export { calcBaseRent, calcRent, ownsFullGroup, countOwned, OWNABLE_TILE_IDS } from './rent.ts';
+export {
+  CHAOS_EVENTS,
+  CHAOS_EVENT_LIST,
+  COASTAL_TILE_IDS,
+  applyChaosRent,
+  chaosEventById,
+  chaosOf,
+  chaosRentMultiplier,
+  chaosRentNote,
+  createChaosState,
+  eligibleChaosEvents,
+  goSalaryFor,
+  isChaosEventEligible,
+  isChaosRound,
+  migrateChaosState,
+  pickChaosEvent,
+  planChaosInstant,
+} from './chaos.ts';
+export type { ChaosEventDef, ChaosRentScope } from './chaos.ts';
 export { createRng, shuffle, scriptedRng, diceScript } from './rng.ts';

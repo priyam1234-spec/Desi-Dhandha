@@ -10,6 +10,7 @@ import {
   isOwnable,
 } from '../data/boardData.ts';
 import type { ColorGroup } from '../data/boardData.ts';
+import { applyChaosRent } from './chaos.ts';
 import type { GameState, PlayerId } from './types.ts';
 
 export const OWNABLE_TILE_IDS: readonly number[] = BOARD_TILES.filter(isOwnable).map((t) => t.id);
@@ -47,8 +48,8 @@ export function netWorth(state: GameState, playerId: PlayerId): number {
   return total;
 }
 
-/** Rent owed for landing on tileId. Mortgaged / unowned tiles owe nothing. */
-export function calcRent(state: GameState, tileId: number, diceTotal: number): number {
+/** Rent owed for landing on tileId before any chaos modifier. Mortgaged / unowned tiles owe nothing. */
+export function calcBaseRent(state: GameState, tileId: number, diceTotal: number): number {
   const tile = getTile(tileId);
   const ps = state.props[tileId];
   if (!ps || !ps.ownerId || ps.mortgaged) return 0;
@@ -65,4 +66,9 @@ export function calcRent(state: GameState, tileId: number, diceTotal: number): n
     default:
       return 0;
   }
+}
+
+/** Rent owed including any active chaos modifier (the single rent function for payments and UI). */
+export function calcRent(state: GameState, tileId: number, diceTotal: number): number {
+  return applyChaosRent(state, tileId, calcBaseRent(state, tileId, diceTotal));
 }

@@ -77,6 +77,12 @@ describe('lobby:rules validation (host-only + game mode/round limit)', () => {
       expect(badRound.ok).toBe(false);
       const badCash = await ack(host, 'lobby:rules', { startingCash: 2000 });
       expect(badCash.ok).toBe(false);
+      const badChaos = await ack(host, 'lobby:rules', { chaosLevel: 'mayhem' });
+      expect(badChaos.ok).toBe(false);
+      const guestChaos = await ack(guest, 'lobby:rules', { chaosLevel: 'wild' });
+      expect(guestChaos).toMatchObject({ ok: false, error: 'Only the host can change rules' });
+      const wildChaos = await ack(host, 'lobby:rules', { chaosLevel: 'wild' });
+      expect(wildChaos).toMatchObject({ ok: true });
 
       const quick = await ack(host, 'lobby:rules', { gameMode: 'quick', roundLimit: 12, maxBuildsPerTurn: 2 });
       expect(quick).toMatchObject({ ok: true });

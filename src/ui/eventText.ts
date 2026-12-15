@@ -1,4 +1,5 @@
-import { GO_SALARY, formatMoney, getTile } from '../data/boardData.ts';
+import { COLOR_GROUPS, formatMoney, getTile } from '../data/boardData.ts';
+import { chaosEventById, goSalaryFor } from '../engine/chaos.ts';
 import type { DeckName, GameEvent, GameState, PaymentReason } from '../engine/types.ts';
 import type { SoundName } from '../utils/soundEffects.ts';
 
@@ -14,6 +15,11 @@ export interface FeedEntry {
   autoPlayed?: boolean;
   /** Set on turn-start entries so the UI can ping only the right player. */
   playerId?: string;
+}
+
+function amountZeroLabel(eventId: string, name: string): string {
+  if (eventId === 'jailbreak' || eventId === 'raid') return name;
+  return `${name} lost ${formatMoney(0)}`;
 }
 
 const nameOf = (s: GameState, id: string): string => s.players.find((p) => p.id === id)?.name ?? id;
@@ -33,6 +39,7 @@ const PAYMENT_LABELS: Record<PaymentReason, string> = {
   UNMORTGAGE: 'unmortgage',
   BANKRUPTCY: 'bankruptcy',
   CARD_COLLECT: 'card payout',
+  CHAOS: 'chaos',
   TRADE: 'trade',
 };
 
@@ -70,10 +77,11 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
     case 'MOVED':
       return {
         id: index,
-        text: `${nameOf(s, event.playerId)} moved to ${getTile(event.to).name}${event.passedGo ? ' (passed GO, +' + formatMoney(GO_SALARY) + ')' : ''}.`,
+        text: `${nameOf(s, event.playerId)} moved to ${getTile(event.to).name}${event.passedGo ? ' (passed GO, +' + formatMoney(goSalaryFor(s)) + ')' : ''}.`,
         tone,
       };
     case 'PAYMENT':
+      if (event.reason === 'CHAOS') return null;
       return {
         id: index,
         text: `${event.from === 'BANK' ? 'Bank' : nameOf(s, event.from)} paid ${
@@ -160,6 +168,51 @@ export function describeEvent(event: GameEvent, s: GameState, index: number): Fe
         tone: 'bad',
         sound: 'decline',
       };
+    case 'CHAOS_STARTED': {
+      const def = chaosEventById(event.eventId);
+      const group = event.eventId === 'festival-rush' && event.groupId ? ` (${COLOR_GROUPS[event.groupId].label})` : '';
+      return {
+        id: index,
+        text: `${def.emoji} ${def.name}${group}: ${def.description} (${event.durationRounds} round${event.durationRounds === 1 ? '' : 's'})`,
+        tone,
+        sound: 'card',
+      };
+    }
+    case 'CHAOS_ENDED': {
+      const def = chaosEventById(event.eventId);
+      return { id: index, text: `${def.emoji} ${def.name} has ended.`, tone, sound: 'free' };
+    }
+    case 'CHAOS_INSTANT': {
+      const def = chaosEventById(event.eventId);
+      const parts = event.results.map((result) => {
+        const name = nameOf(s, result.playerId);
+        if (event.eventId === 'jailbreak' || event.eventId === 'raid' || result.amount === 0)
+          return amountZeroLabel(event.eventId, name);
+        return result.amount > 0
+          ? `${name} +${formatMoney(result.amount)}`
+          : `${name} −${formatMoney(-result.amount)}`;
+      });
+      const suffix =
+        event.eventId === 'jailbreak'
+          ? ' left Jail.'
+          : event.eventId === 'raid'
+            ? ' was raided to Jail.'
+            : '.';
+      const resultTone: FeedEntry['tone'] =
+        event.eventId === 'raid'
+          ? 'jail'
+          : event.eventId === 'jailbreak' || event.results.every((r) => r.amount >= 0)
+            ? 'good'
+            : event.results.every((r) => r.amount <= 0)
+              ? 'bad'
+              : 'neutral';
+      return {
+        id: index,
+        text: parts.length > 0 ? `${def.emoji} ${def.name}: ${parts.join(', ')}${suffix}` : `${def.emoji} ${def.name}: ${def.description}`,
+        tone: resultTone,
+        sound: event.eventId === 'raid' ? 'jail' : 'card',
+      };
+    }
     case 'DEBT_STARTED':
       return { id: index, text: `${nameOf(s, event.debtorId)} must raise ${formatMoney(event.total)}.`, tone: 'bad', sound: 'debt' };
     case 'BANKRUPT': {

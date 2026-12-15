@@ -6,7 +6,8 @@ import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import { GAME_MODE_PRESETS, ROUND_LIMIT_OPTIONS } from '../engine/gameModes.ts';
 import type { GameMode, RoundLimit } from '../engine/gameModes.ts';
-import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
+import { CHAOS_LEVELS, DEFAULT_HOUSE_RULES } from '../engine/types.ts';
+import type { ChaosLevel } from '../engine/types.ts';
 import { SeatRow } from './SeatRow.tsx';
 import { CreditFooter } from './CreditFooter.tsx';
 import type { LocalConfig, Seat } from './types.ts';
@@ -16,6 +17,12 @@ const COLORS: readonly string[] = tokens.playerColors.slice(0, 6);
 const BOT_NAMES = ['Chai Bot', 'Jugaad Bot', 'Shark Seth', 'Auto Anna', 'Samosa Das'];
 const SEAT_LIMIT = 6;
 const REFUND_OPTIONS = [50, 80];
+const CHAOS_LEVEL_DESCRIPTIONS: Record<ChaosLevel, string> = {
+  off: 'Off — no chaos events.',
+  mild: 'Mild — an event every 4 rounds from round 3.',
+  medium: 'Medium — an event every 3 rounds from round 2.',
+  wild: 'Wild — an event every 2 rounds from round 2.',
+};
 
 function defaultSeats(): Seat[] {
   return [
@@ -273,6 +280,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
   const [evenBuilding, setEvenBuilding] = useState(DEFAULT_HOUSE_RULES.evenBuilding);
   const [sellRefundPct, setSellRefundPct] = useState(DEFAULT_HOUSE_RULES.sellRefundPct);
   const [tradingAnytime, setTradingAnytime] = useState(DEFAULT_HOUSE_RULES.tradingAnytime);
+  const [chaosLevel, setChaosLevel] = useState<ChaosLevel>(DEFAULT_HOUSE_RULES.chaosLevel);
 
   const selectMode = (mode: GameMode) => {
     const preset = GAME_MODE_PRESETS[mode];
@@ -328,6 +336,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
     evenBuilding !== DEFAULT_HOUSE_RULES.evenBuilding,
     sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
     tradingAnytime !== DEFAULT_HOUSE_RULES.tradingAnytime,
+    chaosLevel !== DEFAULT_HOUSE_RULES.chaosLevel,
   ].filter(Boolean).length;
   const rulesSummary =
     changedRules === 0 ? 'Standard table rules' : `${changedRules} custom rule${changedRules === 1 ? '' : 's'}`;
@@ -345,6 +354,7 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
         sellRefundPct,
         freeParkingJackpot: DEFAULT_HOUSE_RULES.freeParkingJackpot,
         tradingAnytime,
+        chaosLevel,
       },
     });
   };
@@ -536,6 +546,18 @@ export function Lobby({ onStart, onBack }: { onStart: (config: LocalConfig) => v
                   checked={tradingAnytime}
                   onChange={setTradingAnytime}
                 />
+                <RuleSelect
+                  label="Chaos level"
+                  description="Random events that shake up rent, cash and jail at the start of some rounds."
+                  value={chaosLevel}
+                  onChange={(value) => setChaosLevel(value as ChaosLevel)}
+                >
+                  {CHAOS_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {CHAOS_LEVEL_DESCRIPTIONS[level]}
+                    </option>
+                  ))}
+                </RuleSelect>
               </div>
             </div>
           )}

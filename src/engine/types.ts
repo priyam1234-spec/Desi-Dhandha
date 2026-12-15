@@ -1,4 +1,4 @@
-import type { GameCard, SoundCueType } from '../data/boardData.ts';
+import type { ColorGroup, GameCard, SoundCueType } from '../data/boardData.ts';
 import { TURN_TIMER_VALUES_SEC } from '../data/boardData.ts';
 import { isGameMode, isRoundLimit } from './gameModes.ts';
 import type { GameMode, RoundLimit } from './gameModes.ts';
@@ -7,6 +7,14 @@ import type { GameMode, RoundLimit } from './gameModes.ts';
 export interface Rng {
   /** Returns an integer in [0, maxExclusive). */
   int(maxExclusive: number): number;
+}
+
+export type ChaosLevel = 'off' | 'mild' | 'medium' | 'wild';
+
+export const CHAOS_LEVELS: readonly ChaosLevel[] = ['off', 'mild', 'medium', 'wild'];
+
+export function isChaosLevel(value: unknown): value is ChaosLevel {
+  return typeof value === 'string' && (CHAOS_LEVELS as readonly string[]).includes(value);
 }
 
 export interface HouseRules {
@@ -30,6 +38,8 @@ export interface HouseRules {
   turnTimerSec: number;
   /** Enforced by the server (it sends END_AUCTION). */
   auctionTimerSec: number;
+  /** Chaos events schedule; see src/engine/chaos.ts. Legacy `chaosEvents` boolean migrates to mild/off. */
+  chaosLevel: ChaosLevel;
 }
 
 export const DEFAULT_HOUSE_RULES: HouseRules = {
@@ -43,6 +53,7 @@ export const DEFAULT_HOUSE_RULES: HouseRules = {
   tradingAnytime: false,
   turnTimerSec: 0,
   auctionTimerSec: 15,
+  chaosLevel: 'medium',
 };
 
 type HouseRuleKey = keyof HouseRules;
@@ -58,6 +69,7 @@ const HOUSE_RULE_KEYS: ReadonlySet<string> = new Set<HouseRuleKey>([
   'tradingAnytime',
   'turnTimerSec',
   'auctionTimerSec',
+  'chaosLevel',
 ]);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -91,6 +103,8 @@ function parseHouseRuleValue(key: HouseRuleKey, value: unknown): { ok: true; val
         : { ok: false };
     case 'auctionTimerSec':
       return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? { ok: true, value } : { ok: false };
+    case 'chaosLevel':
+      return isChaosLevel(value) ? { ok: true, value } : { ok: false };
   }
 }
 
@@ -126,6 +140,9 @@ function assignHouseRule(target: Partial<HouseRules>, key: HouseRuleKey, value: 
     case 'auctionTimerSec':
       target.auctionTimerSec = value as number;
       break;
+    case 'chaosLevel':
+      target.chaosLevel = value as ChaosLevel;
+      break;
   }
 }
 
@@ -140,8 +157,10 @@ export function migrateHouseRules(raw: unknown): HouseRules {
   const patch: Partial<HouseRules> = {};
   if (raw.oneBuildPerTurn === true) patch.maxBuildsPerTurn = 1;
   else if (raw.oneBuildPerTurn === false) patch.maxBuildsPerTurn = null;
+  if (raw.chaosEvents === true) patch.chaosLevel = 'mild';
+  else if (raw.chaosEvents === false) patch.chaosLevel = 'off';
   for (const [key, value] of Object.entries(raw)) {
-    if (key === 'oneBuildPerTurn' || !HOUSE_RULE_KEYS.has(key)) continue;
+    if (key === 'oneBuildPerTurn' || key === 'chaosEvents' || !HOUSE_RULE_KEYS.has(key)) continue;
     const parsed = parseHouseRuleValue(key as HouseRuleKey, value);
     if (parsed.ok) assignHouseRule(patch, key as HouseRuleKey, parsed.value);
   }
@@ -160,10 +179,16 @@ export function validateHouseRulesPatch(raw: unknown): HouseRulesPatchResult {
   if (!isPlainObject(raw)) return { ok: false, error: 'House rules must be an object' };
   const patch: Partial<HouseRules> = {};
   const hasExplicitMax = Object.prototype.hasOwnProperty.call(raw, 'maxBuildsPerTurn');
+  const hasExplicitChaos = Object.prototype.hasOwnProperty.call(raw, 'chaosLevel');
   for (const [key, value] of Object.entries(raw)) {
     if (key === 'oneBuildPerTurn') {
       if (typeof value !== 'boolean') return { ok: false, error: 'Invalid value for house rule "oneBuildPerTurn"' };
       if (!hasExplicitMax) patch.maxBuildsPerTurn = value ? 1 : null;
+      continue;
+    }
+    if (key === 'chaosEvents') {
+      if (typeof value !== 'boolean') return { ok: false, error: 'Invalid value for house rule "chaosEvents"' };
+      if (!hasExplicitChaos) patch.chaosLevel = value ? 'mild' : 'off';
       continue;
     }
     if (!HOUSE_RULE_KEYS.has(key)) return { ok: false, error: `Unknown house rule "${key}"` };
@@ -281,6 +306,51 @@ export interface GameStats {
   netWorthByRound: NetWorthRound[];
 }
 
+export type ChaosEventId =
+  | 'monsoon'
+  | 'ipl-season'
+  | 'heatwave'
+  | 'railway-strike'
+  | 'power-cut'
+  | 'startup-boom'
+  | 'festival-rush'
+  | 'recession'
+  | 'construction-boom'
+  | 'bonus-salary'
+  | 'diwali-bonus'
+  | 'tax-season'
+  | 'lucky-draw'
+  | 'tax-refund'
+  | 'wealth-tax'
+  | 'chai-break'
+  | 'rail-dividend'
+  | 'real-estate-boom'
+  | 'pickpocket'
+  | 'jailbreak'
+  | 'raid';
+
+export interface ActiveChaosEvent {
+  eventId: ChaosEventId;
+  /** Festival Rush only: the colour group whose rent is doubled. */
+  groupId: ColorGroup | null;
+  /** Rounds (including the current one) the event still affects rent/GO. */
+  roundsRemaining: number;
+}
+
+export interface ChaosState {
+  /** Dedicated chaos RNG stream (never touches the main dice/card RNG). */
+  rngState: number;
+  /** Last events used, oldest first, capped at 3 (selection excludes these). */
+  recent: ChaosEventId[];
+  active: ActiveChaosEvent | null;
+}
+
+export interface ChaosInstantResult {
+  playerId: PlayerId;
+  /** Signed cash delta applied; 0 for position events (jailbreak/raid). */
+  amount: number;
+}
+
 export type Phase =
   | { kind: 'AWAIT_ROLL' }
   | { kind: 'RESOLVING' } // transient, inside an action
@@ -333,6 +403,7 @@ export interface GameState {
   bankFlow: number;
   /** Bookkeeping only; never read by rules, bots or legal-action checks. */
   stats: GameStats;
+  chaos: ChaosState;
 }
 
 type A<T extends string, X extends object = object> = { type: T; playerId: PlayerId } & X;
@@ -368,6 +439,7 @@ export type PaymentReason =
   | 'UNMORTGAGE'
   | 'BANKRUPTCY'
   | 'CARD_COLLECT'
+  | 'CHAOS'
   | 'TRADE';
 
 export type GameEvent =
@@ -383,7 +455,7 @@ export type GameEvent =
   | { type: 'AUCTION_NO_SALE'; tileId: number }
   | { type: 'CARD_DRAWN'; playerId: PlayerId; cardId: string; deck: DeckName; title: string; text: string; soundCue?: SoundCueType }
   | { type: 'SENT_TO_JAIL'; playerId: PlayerId }
-  | { type: 'LEFT_JAIL'; playerId: PlayerId; how: 'DOUBLES' | 'BAIL' | 'CARD' | 'FORCED' }
+  | { type: 'LEFT_JAIL'; playerId: PlayerId; how: 'DOUBLES' | 'BAIL' | 'CARD' | 'FORCED' | 'CHAOS' }
   | { type: 'BUILT'; playerId: PlayerId; tileId: number; level: number }
   | { type: 'SOLD_BUILDING'; playerId: PlayerId; tileId: number; level: number }
   | { type: 'MORTGAGED'; playerId: PlayerId; tileId: number }
@@ -393,6 +465,9 @@ export type GameEvent =
   | { type: 'TRADE_PROPOSED'; fromId: PlayerId; toId: PlayerId }
   | { type: 'TRADE_EXECUTED'; fromId: PlayerId; toId: PlayerId }
   | { type: 'TRADE_DECLINED'; fromId: PlayerId; toId: PlayerId; by: 'RECIPIENT' | 'PROPOSER' }
+  | { type: 'CHAOS_STARTED'; eventId: ChaosEventId; groupId: ColorGroup | null; durationRounds: number }
+  | { type: 'CHAOS_ENDED'; eventId: ChaosEventId }
+  | { type: 'CHAOS_INSTANT'; eventId: ChaosEventId; results: ChaosInstantResult[] }
   | ({ type: 'GAME_OVER' } & GameOverResult);
 
 export interface ReduceResult {

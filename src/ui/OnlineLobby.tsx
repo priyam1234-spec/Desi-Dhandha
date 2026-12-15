@@ -6,7 +6,8 @@ import { BOT_LEVELS } from '../engine/bots/chooseAction.ts';
 import type { BotLevel } from '../engine/bots/chooseAction.ts';
 import { GAME_MODE_PRESETS, ROUND_LIMIT_OPTIONS } from '../engine/gameModes.ts';
 import type { GameMode, RoundLimit } from '../engine/gameModes.ts';
-import { DEFAULT_HOUSE_RULES } from '../engine/types.ts';
+import { CHAOS_LEVELS, DEFAULT_HOUSE_RULES } from '../engine/types.ts';
+import type { ChaosLevel } from '../engine/types.ts';
 import type { LobbyPlayer } from '../net/protocol.ts';
 import { ROOM_NOT_FOUND_ERROR } from '../net/protocol.ts';
 import type { useOnlineGame } from '../net/useOnlineGame.ts';
@@ -19,6 +20,12 @@ import { tokens } from '../theme/tokens.ts';
 const COLORS: readonly string[] = tokens.playerColors.slice(0, 6);
 const SEAT_LIMIT = 6;
 const REFUND_OPTIONS = [50, 80];
+const CHAOS_LEVEL_DESCRIPTIONS: Record<ChaosLevel, string> = {
+  off: 'Off — no chaos events.',
+  mild: 'Mild — an event every 4 rounds from round 3.',
+  medium: 'Medium — an event every 3 rounds from round 2.',
+  wild: 'Wild — an event every 2 rounds from round 2.',
+};
 
 type EntryAction = 'create' | 'join' | 'spectate' | null;
 
@@ -636,6 +643,7 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
     lobby.houseRules.sellRefundPct !== DEFAULT_HOUSE_RULES.sellRefundPct,
     lobby.houseRules.tradingAnytime !== DEFAULT_HOUSE_RULES.tradingAnytime,
     lobby.houseRules.turnTimerSec !== DEFAULT_HOUSE_RULES.turnTimerSec,
+    lobby.houseRules.chaosLevel !== DEFAULT_HOUSE_RULES.chaosLevel,
   ].filter(Boolean).length;
   const selectMode = (mode: GameMode) => {
     const preset = GAME_MODE_PRESETS[mode];
@@ -993,6 +1001,19 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                     disabled={!connected}
                   />
                   <RuleSelect
+                    label="Chaos level"
+                    description="Random events that shake up rent, cash and jail at the start of some rounds."
+                    value={lobby.houseRules.chaosLevel}
+                    onChange={(value) => void online.setRules({ chaosLevel: value as ChaosLevel })}
+                    disabled={!connected}
+                  >
+                    {CHAOS_LEVELS.map((level) => (
+                      <option key={level} value={level}>
+                        {CHAOS_LEVEL_DESCRIPTIONS[level]}
+                      </option>
+                    ))}
+                  </RuleSelect>
+                  <RuleSelect
                     label="Turn timer"
                     description="Online only: auto-play a player who takes longer than this. Two auto-plays in a row hand the seat to a bot until the player reclaims it."
                     value={lobby.houseRules.turnTimerSec}
@@ -1028,6 +1049,11 @@ export function OnlineLobby({ online, onBack }: { online: Online; onBack: () => 
                       { label: 'Even building', value: lobby.houseRules.evenBuilding ? 'On' : 'Off' },
                       { label: 'Sell refund', value: `${lobby.houseRules.sellRefundPct}%` },
                       { label: 'Trading any time', value: lobby.houseRules.tradingAnytime ? 'On' : 'Off' },
+                      {
+                        label: 'Chaos level',
+                        value:
+                          lobby.houseRules.chaosLevel.charAt(0).toUpperCase() + lobby.houseRules.chaosLevel.slice(1),
+                      },
                       {
                         label: 'Turn timer',
                         value: lobby.houseRules.turnTimerSec === 0 ? 'Off' : `${lobby.houseRules.turnTimerSec}s`,

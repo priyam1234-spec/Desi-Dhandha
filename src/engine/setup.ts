@@ -1,5 +1,6 @@
 import { DESI_CARDS, HOUSE_SUPPLY, HOTEL_SUPPLY } from '../data/boardData.ts';
 import type { GameCard } from '../data/boardData.ts';
+import { createChaosState } from './chaos.ts';
 import { startingCashFor } from './gameModes.ts';
 import { OWNABLE_TILE_IDS } from './rent.ts';
 import { shuffle } from './rng.ts';
@@ -93,6 +94,7 @@ export function createGame(config: GameConfig, rng: Rng): { state: GameState; ev
     bankruptcyOrder: [],
     bankFlow: 0,
     stats: createGameStats(players.map((p) => p.id)),
+    chaos: createChaosState(rng.int(0x7fffffff)),
   };
   recordTurn(state, players[0].id);
   events.push({ type: 'TURN_STARTED', playerId: players[0].id });

@@ -1,5 +1,7 @@
 import { GO_SALARY, formatMoney } from '../data/boardData.ts';
 import type { BoardTile } from '../data/boardData.ts';
+import { goSalaryFor } from '../engine/chaos.ts';
+import type { GameState } from '../engine/types.ts';
 import { rectsIntersect } from './overlapLayout.ts';
 import type { Rect } from './overlapLayout.ts';
 
@@ -84,10 +86,10 @@ export function shouldShowHoverTip(input: HoverVisibilityInput): boolean {
 }
 
 /** Short description for corner/special tiles (ownable tiles return null). */
-export function describeSpecialTile(tile: BoardTile): string | null {
+export function describeSpecialTile(tile: BoardTile, state?: GameState): string | null {
   switch (tile.type) {
     case 'GO':
-      return `Pass GO to collect ${formatMoney(GO_SALARY)}.`;
+      return `Pass GO to collect ${formatMoney(state ? goSalaryFor(state) : GO_SALARY)}.`;
     case 'CHANCE':
       return 'Draw a Chance card.';
     case 'COMMUNITY_CHEST':

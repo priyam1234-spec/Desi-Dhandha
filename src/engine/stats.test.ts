@@ -9,7 +9,7 @@ import type { GameState } from './types.ts';
 
 describe('engine stats', () => {
   it('records rent, turns taken and one net-worth snapshot per completed round', () => {
-    const s = makeGame(2, { houseRules: { gameMode: 'quick', roundLimit: 8 } });
+    const s = makeGame(2, { houseRules: { gameMode: 'quick', roundLimit: 8, chaosLevel: 'off' } });
     own(s, 3, P(1));
     expect(s.stats.players[P(0)].turnsTaken).toBe(1);
     expect(s.stats.players[P(1)].turnsTaken).toBe(0);

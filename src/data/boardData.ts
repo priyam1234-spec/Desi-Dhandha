@@ -58,6 +58,21 @@ export function minimumNextBid(highBid: number, highBidderId: string | null): nu
 export const TURN_TIMER_VALUES_SEC = [0, 30, 60, 90, 120] as const;
 export type TurnTimerSec = (typeof TURN_TIMER_VALUES_SEC)[number];
 
+/** Cash amounts for instant chaos events (see src/engine/chaos.ts for the events themselves). */
+export const CHAOS_AMOUNTS = {
+  diwaliBonus: 100,
+  taxSeasonPerProperty: 10,
+  luckyDraw: 200,
+  taxRefundPct: 5,
+  taxRefundMin: 20,
+  taxRefundMax: 150,
+  wealthTax: 100,
+  chaiBreak: 150,
+  railDividendPerRailway: 50,
+  realEstateBoomPerSet: 100,
+  pickpocket: 100,
+} as const;
+
 /** Cost to unmortgage = mortgageValue + 10% interest, rounded UP to the next whole unit. */
 export function unmortgageCost(mortgageValue: number): number {
   // Epsilon guard: FP overshoot (e.g. 100 * 1.1 = 110.00000000000001) must not

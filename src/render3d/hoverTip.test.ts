@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getTile } from '../data/boardData.ts';
+import { GO_SALARY, formatMoney, getTile } from '../data/boardData.ts';
+import { makeGame } from '../engine/testUtils.ts';
 import { HOVER_DWELL_MS, describeSpecialTile, placeTip, shouldShowHoverTip } from './hoverTip.ts';
 import type { HoverVisibilityInput } from './hoverTip.ts';
 
@@ -135,6 +136,12 @@ describe('describeSpecialTile', () => {
     expect(describeSpecialTile(getTile(30))).toMatch(/directly to Jail/);
     expect(describeSpecialTile(getTile(7))).toBe('Draw a Chance card.');
     expect(describeSpecialTile(getTile(2))).toBe('Draw a Community Chest card.');
+  });
+
+  it('uses the doubled salary during Bonus Salary', () => {
+    const s = makeGame(2, { houseRules: { chaosLevel: 'off' } });
+    s.chaos = { ...s.chaos, active: { eventId: 'bonus-salary', groupId: null, roundsRemaining: 2 } };
+    expect(describeSpecialTile(getTile(0), s)).toContain(formatMoney(GO_SALARY * 2));
   });
 
   it('returns null for ownable and tax tiles (TipBody covers those)', () => {

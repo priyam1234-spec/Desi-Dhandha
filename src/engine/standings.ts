@@ -1,3 +1,4 @@
+import { migrateChaosState } from './chaos.ts';
 import { OWNABLE_TILE_IDS, netWorth } from './rent.ts';
 import { migrateGameStats } from './stats.ts';
 import { migrateHouseRules } from './types.ts';
@@ -81,17 +82,22 @@ export function migrateGameState(state: GameState): GameState {
   const raw = state as GameState & {
     round?: unknown;
     bankruptcyOrder?: unknown;
-    houseRules?: Partial<HouseRules>;
+    houseRules?: Partial<HouseRules> & { chaosEvents?: unknown };
     stats?: unknown;
+    chaos?: unknown;
   };
   const needsRound = typeof raw.round !== 'number';
   const needsOrder = !Array.isArray(raw.bankruptcyOrder);
   const rules = raw.houseRules;
+  const rulesWithoutChaos = !rules || (rules.chaosLevel === undefined && rules.chaosEvents === undefined);
   const needsRules =
     !rules ||
     rules.gameMode === undefined ||
     rules.roundLimit === undefined ||
+    rulesWithoutChaos ||
     (rules.gameMode === 'quick' && (rules.requireFullSetForBuilding !== false || rules.evenBuilding !== false));
+  const chaosMigration = migrateChaosState(raw.chaos);
+  const needsChaos = chaosMigration.changed;
   const stats = raw.stats as { players?: unknown; netWorthByRound?: unknown } | undefined;
   const needsStats =
     !stats ||
@@ -107,16 +113,19 @@ export function migrateGameState(state: GameState): GameState {
       !Array.isArray(phase.winnerIds) ||
       !Array.isArray(phase.standings) ||
       !('winnerId' in phase));
-  if (!needsRound && !needsOrder && !needsRules && !needsOver && !needsStats) return state;
+  if (!needsRound && !needsOrder && !needsRules && !needsOver && !needsStats && !needsChaos) return state;
 
+  const migratedRules = migrateHouseRules(rules);
+  if (rulesWithoutChaos) migratedRules.chaosLevel = 'off';
   const next: GameState = {
     ...state,
-    houseRules: migrateHouseRules(rules),
+    houseRules: migratedRules,
     round: needsRound ? 1 : (raw.round as number),
     bankruptcyOrder: needsOrder
       ? state.players.filter((p) => p.bankrupt).map((p) => p.id)
       : (raw.bankruptcyOrder as PlayerId[]),
     stats: needsStats ? migrateGameStats(stats, state.players.map((p) => p.id)) : state.stats,
+    chaos: needsChaos ? chaosMigration.state : state.chaos,
     phase: state.phase,
   };
   if (needsOver) {

@@ -112,18 +112,20 @@ export default function App() {
   const [localGameKey, setLocalGameKey] = useState(0);
   const [fixture, setFixture] = useState<{ config: LocalConfig; state: GameState } | null>(null);
 
-  // Dev-only visual-check fixtures (?fixture=polish|gameover): dynamically
+  // Dev-only visual-check fixtures (?fixture=polish|gameover|chaos): dynamically
   // imported behind import.meta.env.DEV so they stay out of the production bundle.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     const fixtureName = new URLSearchParams(window.location.search).get('fixture');
-    if (fixtureName !== 'polish' && fixtureName !== 'gameover') return;
+    if (fixtureName !== 'polish' && fixtureName !== 'gameover' && fixtureName !== 'chaos') return;
     let live = true;
     void (async () => {
       const created =
         fixtureName === 'gameover'
           ? (await import('./dev/gameOverFixture.ts')).createGameOverFixture()
-          : (await import('./dev/polishFixture.ts')).createPolishFixture();
+          : fixtureName === 'chaos'
+            ? (await import('./dev/chaosFixture.ts')).createChaosFixture()
+            : (await import('./dev/polishFixture.ts')).createPolishFixture();
       if (!live) return;
       setFixture(created);
       setConfig(created.config);
