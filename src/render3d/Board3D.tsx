@@ -714,6 +714,63 @@ function SelectedHighlight({ tileId }: { tileId: number }) {
   );
 }
 
+/**
+ * Chaos-affected tile marker: separate overlay meshes (never the board
+ * texture, never in boardSignature) — a gold wash plus a raised outline.
+ * Pulses by invalidating demand frames only while mounted; under reduced
+ * motion it rests static. Unmounts with the highlight ids.
+ */
+function ChaosTileGlow({ tileId }: { tileId: number }) {
+  const pos = tileIndexToPosition(tileId);
+  const reduced = useReducedMotion();
+  const invalidate = useThree((s) => s.invalidate);
+  const material = useMemo(
+    () =>
+      new MeshBasicMaterial({
+        color: tokens.colors.gold,
+        transparent: true,
+        opacity: reduced ? 0.85 : 0.6,
+        toneMapped: false,
+        depthWrite: false,
+      }),
+    // reduced is read again in useFrame; recreate only if the preference flips mid-glow
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tileId],
+  );
+  useEffect(() => {
+    return () => material.dispose();
+  }, [material]);
+  useFrame(({ clock }) => {
+    if (reduced) return;
+    const t = clock.getElapsedTime();
+    material.opacity = 0.55 + 0.3 * Math.sin(t * 3.2);
+    invalidate();
+  });
+  const w = pos.width + 0.06;
+  const d = pos.depth + 0.06;
+  const bar = 0.055;
+  const y = BOARD_TOP_Y + 0.028;
+  return (
+    <group position={[pos.x, 0, pos.z]}>
+      <mesh rotation-x={-Math.PI / 2} position={[0, BOARD_TOP_Y + 0.014, 0]} renderOrder={2} material={material}>
+        <planeGeometry args={[pos.width - 0.04, pos.depth - 0.04]} />
+      </mesh>
+      <mesh position={[0, y, -d / 2]} renderOrder={3} material={material}>
+        <boxGeometry args={[w, 0.018, bar]} />
+      </mesh>
+      <mesh position={[0, y, d / 2]} renderOrder={3} material={material}>
+        <boxGeometry args={[w, 0.018, bar]} />
+      </mesh>
+      <mesh position={[-w / 2, y, 0]} renderOrder={3} material={material}>
+        <boxGeometry args={[bar, 0.018, d]} />
+      </mesh>
+      <mesh position={[w / 2, y, 0]} renderOrder={3} material={material}>
+        <boxGeometry args={[bar, 0.018, d]} />
+      </mesh>
+    </group>
+  );
+}
+
 interface ColoredGeometryPart {
   geometry: BufferGeometry;
   color: string;
@@ -1314,6 +1371,8 @@ export interface Board3DProps {
   onSelect?: (tileId: number) => void;
   /** Tile whose property card is open (parent-owned selection); highlighted until it clears. */
   selectedTileId?: number | null;
+  /** Tiles affected by the active/recent chaos event (engine-derived ids); overlay-only glow. */
+  chaosHighlightTileIds?: readonly number[];
   /** While true (e.g. a deed/modal is open), the desktop hover tooltip stays hidden. */
   suspendHover?: boolean;
   /** Reports whether the dice+token animation queue is idle (deed gating). */
@@ -1335,6 +1394,7 @@ export default function Board3D({
   onContextLost,
   onSelect,
   selectedTileId = null,
+  chaosHighlightTileIds = [],
   suspendHover = false,
   onQueueIdleChange,
   onCameraViewChange,
@@ -2416,6 +2476,9 @@ export default function Board3D({
             Number.isInteger(selectedTileId) &&
             selectedTileId >= 0 &&
             selectedTileId <= 39 && <SelectedHighlight tileId={selectedTileId} />}
+          {[...new Set(chaosHighlightTileIds.filter((id) => Number.isInteger(id) && id >= 0 && id <= 39))].map((id) => (
+            <ChaosTileGlow key={id} tileId={id} />
+          ))}
           <Tokens state={state} events={events} eventBatchId={eventBatchId} diceQueue={diceQueueRef.current} onBusyChange={handleTokensBusy} />
           <Dice3D state={state} events={events} eventBatchId={eventBatchId} queue={diceQueueRef.current} />
           <Buildings state={state} diceQueue={diceQueueRef.current} tokensBusyRef={queueBusyRef} invalidateRef={invalidateRef} />

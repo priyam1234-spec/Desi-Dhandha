@@ -4,11 +4,14 @@ import {
   COLOR_GROUP_ORDER,
   COLOR_GROUPS,
   GO_SALARY,
+  GO_TILE_ID,
   JAIL_BAIL,
+  JAIL_TILE_ID,
   RAILWAY_TILE_IDS,
+  UTILITY_TILE_IDS,
   getTile,
 } from '../data/boardData.ts';
-import type { ColorGroup } from '../data/boardData.ts';
+import type { BoardTile, ColorGroup } from '../data/boardData.ts';
 import { OWNABLE_TILE_IDS, countOwned, netWorth, ownsFullGroup } from './rent.ts';
 import type {
   ActiveChaosEvent,
@@ -44,42 +47,48 @@ export interface ChaosEventDef {
   rent?: { multiplier: number; scope: ChaosRentScope };
   goSalaryMultiplier?: number;
   jailFeeMultiplier?: number;
+  /**
+   * Tiles this event affects for the highlight UI, computed from live state
+   * (e.g. Festival Rush uses groupId; round-scoped events ignore ownership).
+   * Every event must define this — return [] when the event touches no tile.
+   */
+  affectedTiles: (state: GameState, groupId: ColorGroup | null) => number[];
 }
 
 export const CHAOS_EVENTS: Record<ChaosEventId, ChaosEventDef> = {
-  monsoon: { id: 'monsoon', name: 'Monsoon', emoji: '🌧️', description: 'Coastal city rents are halved.', kind: 'timed', durationRounds: 2, effect: 'rent:coastal', rent: { multiplier: 0.5, scope: 'COASTAL' } },
-  'ipl-season': { id: 'ipl-season', name: 'IPL Season', emoji: '🏏', description: 'Railway rent is up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:railway', rent: { multiplier: 1.5, scope: 'RAILWAY' } },
-  heatwave: { id: 'heatwave', name: 'Heatwave', emoji: '🌞', description: 'Utility rent is doubled.', kind: 'timed', durationRounds: 2, effect: 'rent:utility', rent: { multiplier: 2, scope: 'UTILITY' } },
-  'railway-strike': { id: 'railway-strike', name: 'Railway Strike', emoji: '🚧', description: 'Railways earn no rent.', kind: 'timed', durationRounds: 1, effect: 'rent:railway', rent: { multiplier: 0, scope: 'RAILWAY' } },
-  'power-cut': { id: 'power-cut', name: 'Power Cut', emoji: '🔦', description: 'Utilities earn no rent.', kind: 'timed', durationRounds: 1, effect: 'rent:utility', rent: { multiplier: 0, scope: 'UTILITY' } },
-  'startup-boom': { id: 'startup-boom', name: 'Startup Boom', emoji: '🚀', description: 'Green and Dark Blue rents are up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:premium-groups', rent: { multiplier: 1.5, scope: 'PREMIUM_GROUPS' } },
-  'festival-rush': { id: 'festival-rush', name: 'Festival Rush', emoji: '🎉', description: 'One colour group’s rent is doubled.', kind: 'timed', durationRounds: 2, effect: 'rent:festival-group', rent: { multiplier: 2, scope: 'FESTIVAL_GROUP' } },
-  recession: { id: 'recession', name: 'Recession', emoji: '📉', description: 'All rent is down 25%.', kind: 'timed', durationRounds: 2, effect: 'rent:all', rent: { multiplier: 0.75, scope: 'ALL' } },
-  'construction-boom': { id: 'construction-boom', name: 'Construction Boom', emoji: '🏗️', description: 'Rent on built tiles is up 25%.', kind: 'timed', durationRounds: 2, effect: 'rent:built', rent: { multiplier: 1.25, scope: 'BUILT' } },
-  'bonus-salary': { id: 'bonus-salary', name: 'Bonus Salary', emoji: '💸', description: 'Passing GO pays double.', kind: 'timed', durationRounds: 2, effect: 'go-salary', goSalaryMultiplier: 2 },
-  'diwali-bonus': { id: 'diwali-bonus', name: 'Diwali Bonus', emoji: '🪔', description: 'Everyone receives a festive bonus.', kind: 'instant', durationRounds: 0, effect: 'cash:diwali-bonus' },
-  'tax-season': { id: 'tax-season', name: 'Tax Season', emoji: '🧾', description: 'Everyone pays per owned property.', kind: 'instant', durationRounds: 0, effect: 'cash:tax-season' },
-  'lucky-draw': { id: 'lucky-draw', name: 'Lucky Draw', emoji: '🎟️', description: 'One lucky player wins a prize.', kind: 'instant', durationRounds: 0, effect: 'cash:lucky-draw' },
-  'tax-refund': { id: 'tax-refund', name: 'Tax Refund', emoji: '📩', description: 'Everyone gets a refund on their cash.', kind: 'instant', durationRounds: 0, effect: 'cash:tax-refund' },
-  'wealth-tax': { id: 'wealth-tax', name: 'Wealth Tax', emoji: '🏛️', description: 'The richest player(s) pay up.', kind: 'instant', durationRounds: 0, effect: 'cash:wealth-tax' },
-  'chai-break': { id: 'chai-break', name: 'Chai Break', emoji: '☕', description: 'The poorest player(s) get chai money.', kind: 'instant', durationRounds: 0, effect: 'cash:chai-break' },
-  'rail-dividend': { id: 'rail-dividend', name: 'Rail Dividend', emoji: '🚂', description: 'Railway owners earn a dividend.', kind: 'instant', durationRounds: 0, effect: 'cash:rail-dividend' },
-  'real-estate-boom': { id: 'real-estate-boom', name: 'Real Estate Boom', emoji: '🏙️', description: 'Complete colour sets pay out.', kind: 'instant', durationRounds: 0, effect: 'cash:real-estate-boom' },
-  pickpocket: { id: 'pickpocket', name: 'Pickpocket!', emoji: '🕶️', description: 'Someone’s pocket gets lighter.', kind: 'instant', durationRounds: 0, effect: 'cash:pickpocket' },
-  jailbreak: { id: 'jailbreak', name: 'Jailbreak', emoji: '🔓', description: 'Everyone in jail walks free.', kind: 'instant', durationRounds: 0, effect: 'position:jailbreak' },
-  raid: { id: 'raid', name: 'Raid!', emoji: '🚔', description: 'The richest player is raided to jail.', kind: 'instant', durationRounds: 0, effect: 'position:raid' },
-  'tourist-boom': { id: 'tourist-boom', name: 'Tourist Boom', emoji: '🧳', description: 'Light Blue and Orange rents are up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:tourist-groups', rent: { multiplier: 1.5, scope: 'TOURIST_GROUPS' } },
-  'bollywood-premiere': { id: 'bollywood-premiere', name: 'Bollywood Premiere', emoji: '🎬', description: 'Yellow and Red rents are up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:premiere-groups', rent: { multiplier: 1.5, scope: 'PREMIERE_GROUPS' } },
-  'double-dhamaka': { id: 'double-dhamaka', name: 'Double Dhamaka', emoji: '💥', description: 'All rent is doubled.', kind: 'timed', durationRounds: 1, effect: 'rent:all', rent: { multiplier: 2, scope: 'ALL' } },
-  'rent-freeze': { id: 'rent-freeze', name: 'Rent Freeze', emoji: '🧊', description: 'All rent is frozen at zero.', kind: 'timed', durationRounds: 1, effect: 'rent:all', rent: { multiplier: 0, scope: 'ALL' } },
-  'salary-strike': { id: 'salary-strike', name: 'Salary Strike', emoji: '🪧', description: 'Passing GO pays half.', kind: 'timed', durationRounds: 2, effect: 'go-salary', goSalaryMultiplier: 0.5 },
-  'amnesty-week': { id: 'amnesty-week', name: 'Amnesty Week', emoji: '🕊️', description: 'Leaving jail is free.', kind: 'timed', durationRounds: 2, effect: 'jail-fee', jailFeeMultiplier: 0 },
-  'cricket-win-bonus': { id: 'cricket-win-bonus', name: 'Cricket Win Bonus', emoji: '🏆', description: 'The biggest property holder(s) celebrate.', kind: 'instant', durationRounds: 0, effect: 'cash:cricket-win-bonus' },
-  'shopping-spree': { id: 'shopping-spree', name: 'Shopping Spree', emoji: '🛍️', description: 'Everyone splurges a share of their cash.', kind: 'instant', durationRounds: 0, effect: 'cash:shopping-spree' },
-  'kitty-party': { id: 'kitty-party', name: 'Kitty Party', emoji: '🫖', description: 'Everyone chips in; one lucky guest takes the pot.', kind: 'instant', durationRounds: 0, effect: 'cash:kitty-party' },
-  'jugaad-fix': { id: 'jugaad-fix', name: 'Jugaad Fix', emoji: '🔧', description: 'A mortgaged property is freed, free of charge.', kind: 'instant', durationRounds: 0, effect: 'property:jugaad-fix' },
-  'building-inspection': { id: 'building-inspection', name: 'Building Inspection', emoji: '🔍', description: 'A building owner pays inspection fees.', kind: 'instant', durationRounds: 0, effect: 'cash:building-inspection' },
-  'wrong-platform': { id: 'wrong-platform', name: 'Wrong Platform', emoji: '🚉', description: 'Two travellers swap places on the board.', kind: 'instant', durationRounds: 0, effect: 'position:wrong-platform' },
+  monsoon: { id: 'monsoon', name: 'Monsoon', emoji: '🌧️', description: 'Coastal city rents are halved.', kind: 'timed', durationRounds: 2, effect: 'rent:coastal', rent: { multiplier: 0.5, scope: 'COASTAL' }, affectedTiles: (s, g) => rentScopeTiles(s, 'COASTAL', g) },
+  'ipl-season': { id: 'ipl-season', name: 'IPL Season', emoji: '🏏', description: 'Railway rent is up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:railway', rent: { multiplier: 1.5, scope: 'RAILWAY' }, affectedTiles: (s, g) => rentScopeTiles(s, 'RAILWAY', g) },
+  heatwave: { id: 'heatwave', name: 'Heatwave', emoji: '🌞', description: 'Utility rent is doubled.', kind: 'timed', durationRounds: 2, effect: 'rent:utility', rent: { multiplier: 2, scope: 'UTILITY' }, affectedTiles: (s, g) => rentScopeTiles(s, 'UTILITY', g) },
+  'railway-strike': { id: 'railway-strike', name: 'Railway Strike', emoji: '🚧', description: 'Railways earn no rent.', kind: 'timed', durationRounds: 1, effect: 'rent:railway', rent: { multiplier: 0, scope: 'RAILWAY' }, affectedTiles: (s, g) => rentScopeTiles(s, 'RAILWAY', g) },
+  'power-cut': { id: 'power-cut', name: 'Power Cut', emoji: '🔦', description: 'Utilities earn no rent.', kind: 'timed', durationRounds: 1, effect: 'rent:utility', rent: { multiplier: 0, scope: 'UTILITY' }, affectedTiles: (s, g) => rentScopeTiles(s, 'UTILITY', g) },
+  'startup-boom': { id: 'startup-boom', name: 'Startup Boom', emoji: '🚀', description: 'Green and Dark Blue rents are up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:premium-groups', rent: { multiplier: 1.5, scope: 'PREMIUM_GROUPS' }, affectedTiles: (s, g) => rentScopeTiles(s, 'PREMIUM_GROUPS', g) },
+  'festival-rush': { id: 'festival-rush', name: 'Festival Rush', emoji: '🎉', description: 'One colour group’s rent is doubled.', kind: 'timed', durationRounds: 2, effect: 'rent:festival-group', rent: { multiplier: 2, scope: 'FESTIVAL_GROUP' }, affectedTiles: (s, g) => rentScopeTiles(s, 'FESTIVAL_GROUP', g) },
+  recession: { id: 'recession', name: 'Recession', emoji: '📉', description: 'All rent is down 25%.', kind: 'timed', durationRounds: 2, effect: 'rent:all', rent: { multiplier: 0.75, scope: 'ALL' }, affectedTiles: (s, g) => rentScopeTiles(s, 'ALL', g) },
+  'construction-boom': { id: 'construction-boom', name: 'Construction Boom', emoji: '🏗️', description: 'Rent on built tiles is up 25%.', kind: 'timed', durationRounds: 2, effect: 'rent:built', rent: { multiplier: 1.25, scope: 'BUILT' }, affectedTiles: (s, g) => rentScopeTiles(s, 'BUILT', g) },
+  'bonus-salary': { id: 'bonus-salary', name: 'Bonus Salary', emoji: '💸', description: 'Passing GO pays double.', kind: 'timed', durationRounds: 2, effect: 'go-salary', goSalaryMultiplier: 2, affectedTiles: () => [GO_TILE_ID] },
+  'diwali-bonus': { id: 'diwali-bonus', name: 'Diwali Bonus', emoji: '🪔', description: 'Everyone receives a festive bonus.', kind: 'instant', durationRounds: 0, effect: 'cash:diwali-bonus', affectedTiles: () => [] },
+  'tax-season': { id: 'tax-season', name: 'Tax Season', emoji: '🧾', description: 'Everyone pays per owned property.', kind: 'instant', durationRounds: 0, effect: 'cash:tax-season', affectedTiles: (s) => ownedTileIdsWhere(s, () => true) },
+  'lucky-draw': { id: 'lucky-draw', name: 'Lucky Draw', emoji: '🎟️', description: 'One lucky player wins a prize.', kind: 'instant', durationRounds: 0, effect: 'cash:lucky-draw', affectedTiles: () => [] },
+  'tax-refund': { id: 'tax-refund', name: 'Tax Refund', emoji: '📩', description: 'Everyone gets a refund on their cash.', kind: 'instant', durationRounds: 0, effect: 'cash:tax-refund', affectedTiles: () => [] },
+  'wealth-tax': { id: 'wealth-tax', name: 'Wealth Tax', emoji: '🏛️', description: 'The richest player(s) pay up.', kind: 'instant', durationRounds: 0, effect: 'cash:wealth-tax', affectedTiles: () => [] },
+  'chai-break': { id: 'chai-break', name: 'Chai Break', emoji: '☕', description: 'The poorest player(s) get chai money.', kind: 'instant', durationRounds: 0, effect: 'cash:chai-break', affectedTiles: () => [] },
+  'rail-dividend': { id: 'rail-dividend', name: 'Rail Dividend', emoji: '🚂', description: 'Railway owners earn a dividend.', kind: 'instant', durationRounds: 0, effect: 'cash:rail-dividend', affectedTiles: (s) => ownedTileIdsWhere(s, (t) => t.type === 'RAILWAY') },
+  'real-estate-boom': { id: 'real-estate-boom', name: 'Real Estate Boom', emoji: '🏙️', description: 'Complete colour sets pay out.', kind: 'instant', durationRounds: 0, effect: 'cash:real-estate-boom', affectedTiles: (s) => completeSetTileIds(s) },
+  pickpocket: { id: 'pickpocket', name: 'Pickpocket!', emoji: '🕶️', description: 'Someone’s pocket gets lighter.', kind: 'instant', durationRounds: 0, effect: 'cash:pickpocket', affectedTiles: () => [] },
+  jailbreak: { id: 'jailbreak', name: 'Jailbreak', emoji: '🔓', description: 'Everyone in jail walks free.', kind: 'instant', durationRounds: 0, effect: 'position:jailbreak', affectedTiles: (s) => (s.players.some((p) => !p.bankrupt && p.inJail) ? [JAIL_TILE_ID] : []) },
+  raid: { id: 'raid', name: 'Raid!', emoji: '🚔', description: 'The richest player is raided to jail.', kind: 'instant', durationRounds: 0, effect: 'position:raid', affectedTiles: (s) => richestAndJailTileIds(s) },
+  'tourist-boom': { id: 'tourist-boom', name: 'Tourist Boom', emoji: '🧳', description: 'Light Blue and Orange rents are up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:tourist-groups', rent: { multiplier: 1.5, scope: 'TOURIST_GROUPS' }, affectedTiles: (s, g) => rentScopeTiles(s, 'TOURIST_GROUPS', g) },
+  'bollywood-premiere': { id: 'bollywood-premiere', name: 'Bollywood Premiere', emoji: '🎬', description: 'Yellow and Red rents are up 50%.', kind: 'timed', durationRounds: 2, effect: 'rent:premiere-groups', rent: { multiplier: 1.5, scope: 'PREMIERE_GROUPS' }, affectedTiles: (s, g) => rentScopeTiles(s, 'PREMIERE_GROUPS', g) },
+  'double-dhamaka': { id: 'double-dhamaka', name: 'Double Dhamaka', emoji: '💥', description: 'All rent is doubled.', kind: 'timed', durationRounds: 1, effect: 'rent:all', rent: { multiplier: 2, scope: 'ALL' }, affectedTiles: (s, g) => rentScopeTiles(s, 'ALL', g) },
+  'rent-freeze': { id: 'rent-freeze', name: 'Rent Freeze', emoji: '🧊', description: 'All rent is frozen at zero.', kind: 'timed', durationRounds: 1, effect: 'rent:all', rent: { multiplier: 0, scope: 'ALL' }, affectedTiles: (s, g) => rentScopeTiles(s, 'ALL', g) },
+  'salary-strike': { id: 'salary-strike', name: 'Salary Strike', emoji: '🪧', description: 'Passing GO pays half.', kind: 'timed', durationRounds: 2, effect: 'go-salary', goSalaryMultiplier: 0.5, affectedTiles: () => [GO_TILE_ID] },
+  'amnesty-week': { id: 'amnesty-week', name: 'Amnesty Week', emoji: '🕊️', description: 'Leaving jail is free.', kind: 'timed', durationRounds: 2, effect: 'jail-fee', jailFeeMultiplier: 0, affectedTiles: () => [JAIL_TILE_ID] },
+  'cricket-win-bonus': { id: 'cricket-win-bonus', name: 'Cricket Win Bonus', emoji: '🏆', description: 'The biggest property holder(s) celebrate.', kind: 'instant', durationRounds: 0, effect: 'cash:cricket-win-bonus', affectedTiles: (s) => leaderPropertyTileIds(s) },
+  'shopping-spree': { id: 'shopping-spree', name: 'Shopping Spree', emoji: '🛍️', description: 'Everyone splurges a share of their cash.', kind: 'instant', durationRounds: 0, effect: 'cash:shopping-spree', affectedTiles: () => [] },
+  'kitty-party': { id: 'kitty-party', name: 'Kitty Party', emoji: '🫖', description: 'Everyone chips in; one lucky guest takes the pot.', kind: 'instant', durationRounds: 0, effect: 'cash:kitty-party', affectedTiles: () => [] },
+  'jugaad-fix': { id: 'jugaad-fix', name: 'Jugaad Fix', emoji: '🔧', description: 'A mortgaged property is freed, free of charge.', kind: 'instant', durationRounds: 0, effect: 'property:jugaad-fix', affectedTiles: (s) => mortgagedActiveTileIds(s) },
+  'building-inspection': { id: 'building-inspection', name: 'Building Inspection', emoji: '🔍', description: 'A building owner pays inspection fees.', kind: 'instant', durationRounds: 0, effect: 'cash:building-inspection', affectedTiles: (s) => builtTileIds(s) },
+  'wrong-platform': { id: 'wrong-platform', name: 'Wrong Platform', emoji: '🚉', description: 'Two travellers swap places on the board.', kind: 'instant', durationRounds: 0, effect: 'position:wrong-platform', affectedTiles: (s) => swapPositionTileIds(s) },
 };
 
 export const CHAOS_EVENT_LIST: readonly ChaosEventDef[] = Object.values(CHAOS_EVENTS);
@@ -91,6 +100,123 @@ export function chaosEventById(id: ChaosEventId): ChaosEventDef {
 const COASTAL_NAMES: readonly string[] = ['Kochi', 'Panaji (Goa)', 'Mumbai', 'Chennai', 'Kolkata'];
 
 export const COASTAL_TILE_IDS: readonly number[] = BOARD_TILES.filter((tile) => COASTAL_NAMES.includes(tile.name)).map((tile) => tile.id);
+
+/** Tiles in a rent scope — the tile half of `chaosRentMultiplier`'s scope switch. */
+function rentScopeTiles(state: GameState, scope: ChaosRentScope, groupId: ColorGroup | null): number[] {
+  switch (scope) {
+    case 'ALL':
+      return [...OWNABLE_TILE_IDS];
+    case 'COASTAL':
+      return [...COASTAL_TILE_IDS];
+    case 'RAILWAY':
+      return [...RAILWAY_TILE_IDS];
+    case 'UTILITY':
+      return [...UTILITY_TILE_IDS];
+    case 'PREMIUM_GROUPS':
+      return BOARD_TILES.filter((t) => t.type === 'PROPERTY' && (t.colorGroup === 'GREEN' || t.colorGroup === 'DARK_BLUE')).map((t) => t.id);
+    case 'FESTIVAL_GROUP':
+      return groupId ? [...COLOR_GROUPS[groupId].tileIds] : [];
+    case 'BUILT':
+      return builtTileIds(state);
+    case 'TOURIST_GROUPS':
+      return BOARD_TILES.filter((t) => t.type === 'PROPERTY' && (t.colorGroup === 'LIGHT_BLUE' || t.colorGroup === 'ORANGE')).map((t) => t.id);
+    case 'PREMIERE_GROUPS':
+      return BOARD_TILES.filter((t) => t.type === 'PROPERTY' && (t.colorGroup === 'YELLOW' || t.colorGroup === 'RED')).map((t) => t.id);
+  }
+}
+
+function builtTileIds(state: GameState): number[] {
+  return OWNABLE_TILE_IDS.filter((id) => state.props[id].buildings > 0);
+}
+
+function ownedTileIdsWhere(state: GameState, pred: (tile: BoardTile) => boolean): number[] {
+  const active = new Set(state.players.filter((p) => !p.bankrupt).map((p) => p.id));
+  return OWNABLE_TILE_IDS.filter((id) => {
+    const ownerId = state.props[id].ownerId;
+    return ownerId !== null && active.has(ownerId) && pred(getTile(id));
+  });
+}
+
+function mortgagedActiveTileIds(state: GameState): number[] {
+  const active = new Set(state.players.filter((p) => !p.bankrupt).map((p) => p.id));
+  return OWNABLE_TILE_IDS.filter((id) => {
+    const ps = state.props[id];
+    return ps.mortgaged && ps.ownerId !== null && active.has(ps.ownerId);
+  });
+}
+
+function completeSetTileIds(state: GameState): number[] {
+  const ids: number[] = [];
+  for (const player of state.players) {
+    if (player.bankrupt) continue;
+    for (const group of COLOR_GROUP_ORDER) {
+      if (ownsFullGroup(state, player.id, group, false)) ids.push(...COLOR_GROUPS[group].tileIds);
+    }
+  }
+  return ids;
+}
+
+function leaderPropertyTileIds(state: GameState): number[] {
+  const players = state.players.filter((p) => !p.bankrupt);
+  if (players.length === 0) return [];
+  const counts = players.map((p) => propertyCount(state, p.id));
+  const best = Math.max(...counts);
+  if (best <= 0) return [];
+  const leaders = new Set(players.filter((_, i) => counts[i] === best).map((p) => p.id));
+  return OWNABLE_TILE_IDS.filter((id) => {
+    const ownerId = state.props[id].ownerId;
+    return ownerId !== null && leaders.has(ownerId);
+  });
+}
+
+function swapPositionTileIds(state: GameState): number[] {
+  return swapEligiblePlayers(state).map((p) => p.position);
+}
+
+function richestAndJailTileIds(state: GameState): number[] {
+  const richestId = uniqueRichestPlayerId(state);
+  const richest = richestId ? state.players.find((p) => p.id === richestId) : undefined;
+  return richest ? [richest.position, JAIL_TILE_ID] : [JAIL_TILE_ID];
+}
+
+function dedupeSorted(ids: number[]): number[] {
+  return [...new Set(ids)].sort((a, b) => a - b);
+}
+
+/**
+ * Tile ids the given chaos event affects in this state (defaults to the
+ * active event). Pure and state-derived — the UI highlights exactly these.
+ */
+export function getChaosAffectedTiles(
+  state: GameState,
+  eventId?: ChaosEventId,
+  groupId?: ColorGroup | null,
+): number[] {
+  const active = chaosOf(state).active;
+  const id = eventId ?? active?.eventId;
+  if (!id) return [];
+  const def = CHAOS_EVENTS[id];
+  if (!def) return [];
+  return dedupeSorted(def.affectedTiles(state, groupId ?? active?.groupId ?? null));
+}
+
+/**
+ * Affected tiles for an instant event that has just been planned: specific
+ * result tiles/positions (Jugaad Fix, Wrong Platform) win; otherwise the
+ * pre-effect state definition applies.
+ */
+export function chaosAffectedTilesForInstant(
+  state: GameState,
+  eventId: ChaosEventId,
+  results: ChaosInstantResult[],
+): number[] {
+  const specific: number[] = [];
+  for (const result of results) {
+    if (result.tileId !== undefined) specific.push(result.tileId);
+    else if (result.toPosition !== undefined) specific.push(result.toPosition);
+  }
+  return specific.length > 0 ? dedupeSorted(specific) : getChaosAffectedTiles(state, eventId, null);
+}
 
 const EMPTY_CHAOS: ChaosState = { rngState: 0, recent: [], active: null };
 

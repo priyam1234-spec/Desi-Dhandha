@@ -547,9 +547,9 @@ export type GameEvent =
   | { type: 'TRADE_PROPOSED'; fromId: PlayerId; toId: PlayerId }
   | { type: 'TRADE_EXECUTED'; fromId: PlayerId; toId: PlayerId }
   | { type: 'TRADE_DECLINED'; fromId: PlayerId; toId: PlayerId; by: 'RECIPIENT' | 'PROPOSER' }
-  | { type: 'CHAOS_STARTED'; eventId: ChaosEventId; groupId: ColorGroup | null; durationRounds: number }
+  | { type: 'CHAOS_STARTED'; eventId: ChaosEventId; groupId: ColorGroup | null; durationRounds: number; affectedTileIds?: number[] }
   | { type: 'CHAOS_ENDED'; eventId: ChaosEventId }
-  | { type: 'CHAOS_INSTANT'; eventId: ChaosEventId; results: ChaosInstantResult[] }
+  | { type: 'CHAOS_INSTANT'; eventId: ChaosEventId; results: ChaosInstantResult[]; affectedTileIds?: number[] }
   | ({ type: 'GAME_OVER' } & GameOverResult);
 
 export interface ReduceResult {

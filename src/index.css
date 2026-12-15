@@ -643,6 +643,40 @@ body {
   animation: eventToast 2.8s ease-out both;
 }
 
+/* Chaos-affected tile highlight (2D board overlay). The corner event icon
+   rides inside the glow box, so the tile is marked by shape + icon, not
+   colour alone. Reduced motion (app preference or OS) keeps a static ring. */
+@keyframes chaosGlowPulse {
+  0%,
+  100% {
+    opacity: 0.5;
+    box-shadow: 0 0 4px 1px rgb(242 193 78 / 0.35);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 12px 3px rgb(242 193 78 / 0.65);
+  }
+}
+.chaos-tile-glow {
+  position: absolute;
+  border: 2px solid var(--gold);
+  border-radius: 6px;
+  background: rgb(242 193 78 / 0.14);
+  animation: chaosGlowPulse 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.chaos-tile-glow-static {
+  animation: none;
+  opacity: 0.95;
+  box-shadow: 0 0 8px 2px rgb(242 193 78 / 0.5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chaos-tile-glow {
+    animation: none;
+    opacity: 0.95;
+  }
+}
+
 @keyframes cardShuffle {
   0%,
   100% {

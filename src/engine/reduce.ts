@@ -15,7 +15,7 @@ import {
   unmortgageCost,
 } from '../data/boardData.ts';
 import type { GameCard, NearestRentRule, OwnableTile, PropertyTile } from '../data/boardData.ts';
-import { chaosOf, goSalaryFor, isChaosRound, jailBailFor, pickChaosEvent, planChaosInstant } from './chaos.ts';
+import { chaosAffectedTilesForInstant, chaosOf, getChaosAffectedTiles, goSalaryFor, isChaosRound, jailBailFor, pickChaosEvent, planChaosInstant } from './chaos.ts';
 import { checkBuild, checkMortgage, checkSell, checkUnmortgage, planSell, sellUnit } from './manage.ts';
 import { freeParkingPotOf, hasMutator, jackpotActive, pickHotPropertyTile } from './mutators.ts';
 import { OWNABLE_TILE_IDS, applyAllRentMultipliers, calcBaseRent, calcRent, netWorth } from './rent.ts';
@@ -589,13 +589,15 @@ function applyChaosAtRoundStart(c: Ctx): void {
       eventId: picked.def.id,
       groupId: picked.groupId,
       durationRounds: picked.def.durationRounds,
+      affectedTileIds: getChaosAffectedTiles(s),
     });
     return;
   }
 
   const plan = planChaosInstant(s, picked.def.id, picked.rngState);
+  const affectedTileIds = chaosAffectedTilesForInstant(s, picked.def.id, plan.results);
   s.chaos = { rngState: plan.rngState, recent, active: null };
-  c.ev.push({ type: 'CHAOS_INSTANT', eventId: picked.def.id, results: plan.results });
+  c.ev.push({ type: 'CHAOS_INSTANT', eventId: picked.def.id, results: plan.results, affectedTileIds });
   for (const result of plan.results) {
     const player = pl(c, result.playerId);
     if (picked.def.id === 'jailbreak') {

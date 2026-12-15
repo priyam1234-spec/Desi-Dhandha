@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { COLOR_GROUPS, GO_SALARY, RAILWAY_TILE_IDS, UTILITY_TILE_IDS, getTile } from '../data/boardData.ts';
 import type { ColorGroup } from '../data/boardData.ts';
 import {
+  CHAOS_EVENT_LIST,
   COASTAL_TILE_IDS,
+  chaosAffectedTilesForInstant,
+  getChaosAffectedTiles,
   goSalaryFor,
   isChaosEventEligible,
   isChaosRound,
@@ -849,6 +852,86 @@ describe('seeded chaos simulation', () => {
     expect(result.state.phase.kind).toBe('GAME_OVER');
     expect(result.state.chaos.recent.length).toBeLessThanOrEqual(3);
     expect(checkInvariants(result.state)).toEqual([]);
+  });
+});
+
+describe('getChaosAffectedTiles', () => {
+  const NO_TILE_EVENTS: ChaosEventId[] = ['diwali-bonus', 'lucky-draw', 'tax-refund', 'wealth-tax', 'chai-break', 'pickpocket', 'shopping-spree', 'kitty-party'];
+
+  it('every event definition declares affectedTiles (new events cannot forget)', () => {
+    for (const def of CHAOS_EVENT_LIST) {
+      expect(typeof def.affectedTiles, def.id).toBe('function');
+    }
+  });
+
+  it('returns [] with no active event and for cash-only events', () => {
+    const s = makeGame();
+    expect(getChaosAffectedTiles(s)).toEqual([]);
+    for (const id of NO_TILE_EVENTS) {
+      expect(getChaosAffectedTiles(s, id), id).toEqual([]);
+    }
+  });
+
+  it('maps rent scopes to their tiles', () => {
+    const s = makeGame();
+    expect(getChaosAffectedTiles(s, 'monsoon')).toEqual([...COASTAL_TILE_IDS].sort((a, b) => a - b));
+    expect(getChaosAffectedTiles(s, 'ipl-season')).toEqual([...RAILWAY_TILE_IDS].sort((a, b) => a - b));
+    expect(getChaosAffectedTiles(s, 'heatwave')).toEqual([...UTILITY_TILE_IDS].sort((a, b) => a - b));
+    expect(getChaosAffectedTiles(s, 'recession')).toHaveLength(28);
+    expect(getChaosAffectedTiles(s, 'tourist-boom')).toEqual(expect.arrayContaining([6, 8, 16, 18]));
+  });
+
+  it('festival-rush follows the active group and is empty without one', () => {
+    const s = makeGame();
+    expect(getChaosAffectedTiles(s, 'festival-rush')).toEqual([]);
+    expect(getChaosAffectedTiles(s, 'festival-rush', 'RED')).toEqual([...COLOR_GROUPS.RED.tileIds].sort((a, b) => a - b));
+    setActive(s, 'festival-rush', 'RED');
+    expect(getChaosAffectedTiles(s)).toEqual([...COLOR_GROUPS.RED.tileIds].sort((a, b) => a - b));
+  });
+
+  it('built scope follows buildings in state', () => {
+    const s = makeGame();
+    own(s, 11, P(0));
+    s.props[11].buildings = 2;
+    expect(getChaosAffectedTiles(s, 'construction-boom')).toEqual([11]);
+    expect(getChaosAffectedTiles(s, 'building-inspection')).toEqual([11]);
+  });
+
+  it('GO/jail events highlight their tiles; jugaad highlights mortgaged tiles', () => {
+    const s = makeGame();
+    expect(getChaosAffectedTiles(s, 'bonus-salary')).toEqual([0]);
+    expect(getChaosAffectedTiles(s, 'salary-strike')).toEqual([0]);
+    expect(getChaosAffectedTiles(s, 'amnesty-week')).toEqual([10]);
+    own(s, 24, P(1));
+    s.props[24].mortgaged = true;
+    expect(getChaosAffectedTiles(s, 'jugaad-fix')).toEqual([24]);
+  });
+
+  it('instant specific results win over the definition (jugaad tile, wrong-platform swaps)', () => {
+    const s = makeGame();
+    own(s, 24, P(1));
+    s.props[24].mortgaged = true;
+    own(s, 35, P(1));
+    s.props[35].mortgaged = true;
+    expect(chaosAffectedTilesForInstant(s, 'jugaad-fix', [{ playerId: P(1), amount: 0, tileId: 35 }])).toEqual([35]);
+    s.players[0].position = 3;
+    s.players[1].position = 17;
+    expect(chaosAffectedTilesForInstant(s, 'wrong-platform', [
+      { playerId: P(0), amount: 0, toPosition: 17 },
+      { playerId: P(1), amount: 0, toPosition: 3 },
+    ])).toEqual([3, 17]);
+  });
+
+  it('CHAOS_STARTED/CHAOS_INSTANT events carry affectedTileIds', () => {
+    const s = makeGame();
+    forcePick(s, 'monsoon');
+    const { state, events } = advanceOneRound(s);
+    const started = events.find((e) => e.type === 'CHAOS_STARTED');
+    expect(started?.type).toBe('CHAOS_STARTED');
+    if (started?.type === 'CHAOS_STARTED') {
+      expect(started.affectedTileIds).toEqual([...COASTAL_TILE_IDS].sort((a, b) => a - b));
+    }
+    expect(state.chaos.active?.eventId).toBe('monsoon');
   });
 });
 

@@ -22,4 +22,14 @@ describe('chaos fixture', () => {
     calm.chaos = { ...calm.chaos, active: null };
     expect(calcRent(calm, 39, 0)).toBe(halved * 2);
   });
+
+  it('?chaos= swaps the active event and deals visible ownership', () => {
+    const { state } = createChaosFixture('tourist-boom');
+    expect(state.chaos.active).toEqual({ eventId: 'tourist-boom', groupId: null, roundsRemaining: 2 });
+    expect(state.props[1].ownerId).toBe('guest');
+    expect(state.props[24]).toMatchObject({ ownerId: 'guest', mortgaged: true });
+    const festival = createChaosFixture('festival-rush').state;
+    expect(festival.chaos.active).toEqual({ eventId: 'festival-rush', groupId: 'RED', roundsRemaining: 2 });
+    expect(createChaosFixture('not-an-event').state.chaos.active?.eventId).toBe('monsoon');
+  });
 });

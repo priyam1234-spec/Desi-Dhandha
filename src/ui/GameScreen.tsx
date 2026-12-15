@@ -23,6 +23,7 @@ import { SettingsModal } from './SettingsModal.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
 import { MyProperties } from './MyProperties.tsx';
 import { MutatorChips } from './MutatorChips.tsx';
+import { useChaosHighlight } from './chaosHighlight.ts';
 import { InviteButton } from './InviteButton.tsx';
 import type { ChatMessage } from '../net/protocol.ts';
 import type { FeedEntry } from './eventText.ts';
@@ -367,6 +368,7 @@ export function GameScreen({
   const chatEnabled = chat !== undefined;
   const lastCardId = useRef<number | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
+  const chaosHighlight = useChaosHighlight(state, events, eventBatchId);
   const [boardWidth, setBoardWidth] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth));
   const [queueIdle3D, setQueueIdle3D] = useState(true);
@@ -1001,6 +1003,7 @@ export function GameScreen({
                       onContextLost={handleContextLost}
                       onSelect={setSelectedTileId}
                       selectedTileId={selectedTileId}
+                      chaosHighlightTileIds={chaosHighlight?.tileIds ?? []}
                       suspendHover={selectedTileId !== null || activeCard !== null}
                       onQueueIdleChange={setQueueIdle3D}
                       onCameraViewChange={handleCameraViewChange}
@@ -1037,6 +1040,7 @@ export function GameScreen({
               heatmap={heatmap}
               showGroupLabels={groupLabels}
               selectedTileId={selectedTileId}
+              chaosHighlight={chaosHighlight}
               onSelect={setSelectedTileId}
               diceKey={diceKey}
               containerRef={boardRef}

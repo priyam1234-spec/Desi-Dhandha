@@ -205,6 +205,7 @@ export function GameBoard({
   heatmap,
   showGroupLabels = false,
   selectedTileId,
+  chaosHighlight = null,
   onSelect,
   diceKey,
   containerRef,
@@ -215,6 +216,8 @@ export function GameBoard({
   heatmap: boolean;
   showGroupLabels?: boolean;
   selectedTileId: number | null;
+  /** Tiles affected by the active/recent chaos event (engine-derived ids). */
+  chaosHighlight?: { tileIds: number[]; emoji: string } | null;
   onSelect: (tileId: number) => void;
   diceKey: string;
   containerRef?: Ref<HTMLDivElement>;
@@ -285,6 +288,27 @@ export function GameBoard({
       </div>
 
       <div className="pointer-events-none absolute inset-0 z-20">
+        {chaosHighlight?.tileIds.map((tileId) => (
+          <div
+            key={`chaos:${tileId}`}
+            aria-hidden="true"
+            className={`chaos-tile-glow ${reduced ? 'chaos-tile-glow-static' : ''}`}
+            style={{
+              left: tileCenter(tileId).left,
+              top: tileCenter(tileId).top,
+              width: tileSize(tileId).width,
+              height: tileSize(tileId).height,
+              transform: 'translate(-50%, -50%)',
+            }}
+          >
+            <span
+              className="absolute -left-1 -top-1 flex h-[1.25em] w-[1.25em] items-center justify-center rounded-full bg-black/85 leading-none ring-1 ring-[var(--gold)]"
+              style={{ fontSize: 'clamp(9px, 2.4cqw, 18px)' }}
+            >
+              {chaosHighlight.emoji}
+            </span>
+          </div>
+        ))}
         {currentPos !== undefined && (
           <div
             key={`${currentId}:${currentPos}`}

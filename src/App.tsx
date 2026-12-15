@@ -136,7 +136,7 @@ export default function App() {
         fixtureName === 'gameover'
           ? (await import('./dev/gameOverFixture.ts')).createGameOverFixture()
           : fixtureName === 'chaos'
-            ? (await import('./dev/chaosFixture.ts')).createChaosFixture()
+            ? (await import('./dev/chaosFixture.ts')).createChaosFixture(new URLSearchParams(window.location.search).get('chaos'))
             : (await import('./dev/polishFixture.ts')).createPolishFixture();
       if (!live) return;
       setFixture(created);
