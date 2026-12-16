@@ -85,21 +85,21 @@ describe('ffmpeg helpers', () => {
       outPath: 'out.mp4',
     });
     const inputs = args.filter((a, i) => a === '-i' && args[i - 1] !== undefined).length;
-    // 6 clips + 1 end card + 6 captions
-    expect(inputs).toBe(13);
+    // 7 clips + 1 end card + 7 captions
+    expect(inputs).toBe(15);
     expect(args).toContain('-filter_complex');
     const graph = args[args.indexOf('-filter_complex') + 1];
     expect(graph).toContain('scale=1920:1080:flags=lanczos');
-    expect(graph).toContain('xfade=transition=fade:duration=0.300:offset=3.000');
-    expect(graph).toContain('xfade=transition=fade:duration=0.300:offset=22.000');
-    expect(graph).toContain("[7:v]format=rgba,setpts=PTS+0.000/TB,fade=t=in:st=0.000:d=0.250:alpha=1,fade=t=out:st=2.450:d=0.250:alpha=1[c0]");
-    expect(graph).toContain("enable='between(t,0.000,2.700)'");
+    expect(graph).toContain('xfade=transition=fade:duration=0.300:offset=2.000');
+    expect(graph).toContain('xfade=transition=fade:duration=0.300:offset=17.000');
+    expect(graph).toContain("[8:v]format=rgba,setpts=PTS+0.000/TB,fade=t=in:st=0.000:d=0.250:alpha=1,fade=t=out:st=1.450:d=0.250:alpha=1[c0]");
+    expect(graph).toContain("enable='between(t,0.000,1.700)'");
     expect(graph.endsWith('[vout]')).toBe(true);
     expect(args).toContain('[vout]');
     expect(args).toContain('-an');
     expect(args).not.toContain('aac');
     expect(args[args.indexOf('-movflags') + 1]).toBe('+faststart');
-    expect(args[args.lastIndexOf('-t') + 1]).toBe('25.000');
+    expect(args[args.lastIndexOf('-t') + 1]).toBe('20.000');
     expect(args[args.indexOf('-preset') + 1]).toBe('medium');
     expect(args.at(-1)).toBe('out.mp4');
   });
@@ -117,8 +117,8 @@ describe('ffmpeg helpers', () => {
     expect(args[args.indexOf('-stream_loop') + 1]).toBe('-1');
     const graph = args[args.indexOf('-filter_complex') + 1];
     expect(graph).toContain('scale=1080:1920:flags=lanczos');
-    expect(graph).toContain('[13:a]atrim=0:25.000,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.800');
-    expect(graph).toContain('afade=t=out:st=23.800:d=1.200,volume=0.85[aout]');
+    expect(graph).toContain('[15:a]atrim=0:20.000,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.800');
+    expect(graph).toContain('afade=t=out:st=18.800:d=1.200,volume=0.85[aout]');
     expect(args).toContain('[aout]');
     expect(args[args.indexOf('-c:a') + 1]).toBe('aac');
     expect(args[args.indexOf('-b:a') + 1]).toBe('160k');
@@ -131,7 +131,7 @@ describe('ffmpeg helpers', () => {
       endCardPath: 'end.png',
       outPath: 'out.mp4',
     };
-    expect(() => buildRenderArgs({ ...common, clips: fakeClips.slice(1), captionPngs: fakeCaptions })).toThrow(/Expected 6 clips/);
-    expect(() => buildRenderArgs({ ...common, clips: fakeClips, captionPngs: fakeCaptions.slice(1) })).toThrow(/Expected 6 caption/);
+    expect(() => buildRenderArgs({ ...common, clips: fakeClips.slice(1), captionPngs: fakeCaptions })).toThrow(/Expected 7 clips/);
+    expect(() => buildRenderArgs({ ...common, clips: fakeClips, captionPngs: fakeCaptions.slice(1) })).toThrow(/Expected 7 caption/);
   });
 });

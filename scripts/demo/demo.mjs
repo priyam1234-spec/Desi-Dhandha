@@ -12,14 +12,14 @@ Options:
   --url <url>                 Site URL on the end card (default: SITE_URL or storyboard siteUrl)
   --out <dir>                 Output directory (default: demo-out)
   --music <file>              Optional music file, trimmed and faded to the video length
-  --seed <n>                  Seeded Math.random seed for the local game scene (default: 20)
+  --seed <n>                  Engine seed for the local game scene (default: 38, a Kismat-card beat)
   --ffmpeg <path>             ffmpeg binary (default: FFMPEG_PATH or PATH)
   --chrome <path>             Chrome binary (default: CHROME_BIN or auto-detect)
   --keep-frames               Keep intermediate JPEG frames under demo-out/tmp
   --storyboard <file>         Storyboard JSON (default: scripts/demo/storyboard.json)
   --help                      Show this help
 
-Use \`npm run demo:record -- --scenes roll\` to record a single scene while
+Use \`npm run demo:record -- --scenes kismat\` to record a single scene while
 tuning staging, then \`npm run demo:render\` to re-render from existing clips.
 `;
 

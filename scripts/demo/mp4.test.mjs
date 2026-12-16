@@ -60,9 +60,9 @@ function makeTrak({ handler, timescale, duration, width = 0, height = 0, format 
 
 function makeMp4({ moovFirst = true, fast = 15000, audio = false, width = 1920, height = 1080 } = {}) {
   const ftyp = box('ftyp', Buffer.from('isom', 'latin1'), u32(512), Buffer.from('isommp42', 'latin1'));
-  const video = makeTrak({ handler: 'vide', timescale: 15360, duration: 15360 * 25, width, height, format: 'avc1' });
+  const video = makeTrak({ handler: 'vide', timescale: 15360, duration: 15360 * 20, width, height, format: 'avc1' });
   const tracks = audio
-    ? [video, makeTrak({ handler: 'soun', timescale: 48000, duration: 48000 * 25, format: 'mp4a' })]
+    ? [video, makeTrak({ handler: 'soun', timescale: 48000, duration: 48000 * 20, format: 'mp4a' })]
     : [video];
   const moov = box('moov', ...tracks);
   const mdat = box('mdat', Buffer.alloc(16));
@@ -76,16 +76,16 @@ describe('mp4 parser', () => {
     expect(info.faststart).toBe(true);
     expect(info.topLevel).toEqual(['ftyp', 'moov', 'mdat']);
     expect(info.video).toMatchObject({ handler: 'vide', codec: 'avc1', width: 1920, height: 1080 });
-    expect(info.video.durationSec).toBeCloseTo(25, 5);
+    expect(info.video.durationSec).toBeCloseTo(20, 5);
     expect(info.audio).toBeNull();
-    expect(info.durationSec).toBeCloseTo(25, 5);
+    expect(info.durationSec).toBeCloseTo(20, 5);
   });
 
   it('detects non-faststart layout and audio tracks', () => {
     const info = parseMp4(makeMp4({ moovFirst: false, audio: true }));
     expect(info.faststart).toBe(false);
     expect(info.audio).toMatchObject({ handler: 'soun', codec: 'mp4a' });
-    expect(info.durationSec).toBeCloseTo(25, 5);
+    expect(info.durationSec).toBeCloseTo(20, 5);
   });
 
   it('verifies outputs against the format and timeline', () => {
@@ -109,6 +109,6 @@ describe('mp4 parser', () => {
 
   it('summarizes track information', () => {
     const info = parseMp4(makeMp4());
-    expect(formatMp4Summary(info)).toContain('avc1 1920x1080 25.000s faststart=true');
+    expect(formatMp4Summary(info)).toContain('avc1 1920x1080 20.000s faststart=true');
   });
 });

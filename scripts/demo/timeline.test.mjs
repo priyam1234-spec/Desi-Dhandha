@@ -24,30 +24,30 @@ function tinyStoryboard() {
 }
 
 describe('timeline', () => {
-  it('computes 25s total, offsets and clip lengths for the checked-in storyboard', () => {
+  it('computes 20s total, offsets and clip lengths for the checked-in storyboard', () => {
     const tl = buildTimeline(loadStoryboard());
-    expect(tl.totalSec).toBe(25);
-    expect(tl.offsets).toEqual([3, 7, 11, 15, 19, 22]);
-    expect(tl.items.map((i) => i.startSec)).toEqual([0, 3, 7, 11, 15, 19, 22]);
-    expect(tl.items.map((i) => i.endSec)).toEqual([3, 7, 11, 15, 19, 22, 25]);
-    expect(tl.clips.map((c) => c.durationSec)).toEqual([3.3, 4.3, 4.3, 4.3, 4.3, 3.3, 3]);
+    expect(tl.totalSec).toBe(20);
+    expect(tl.offsets).toEqual([2, 4, 6, 8, 10, 12, 17]);
+    expect(tl.items.map((i) => i.startSec)).toEqual([0, 2, 4, 6, 8, 10, 12, 17]);
+    expect(tl.items.map((i) => i.endSec)).toEqual([2, 4, 6, 8, 10, 12, 17, 20]);
+    expect(tl.clips.map((c) => c.durationSec)).toEqual([2.3, 2.3, 2.3, 2.3, 2.3, 2.3, 5.3, 3]);
     expect(tl.clips.at(-1).isEnd).toBe(true);
-    expect(tl.captions).toHaveLength(6);
-    expect(tl.captions.map((c) => c.sceneId)).toEqual(['home', 'sweep', 'roll', 'build', 'auction', 'friends']);
+    expect(tl.captions).toHaveLength(7);
+    expect(tl.captions.map((c) => c.sceneId)).toEqual(['hook', 'roll', 'buy', 'kismat', 'auction', 'thana', 'friends']);
   });
 
   it('derives caption windows that clear before the outgoing transition', () => {
     const tl = buildTimeline(loadStoryboard());
     const first = tl.captions[0];
     expect(first.startSec).toBe(0);
-    expect(first.endSec).toBe(2.7);
+    expect(first.endSec).toBe(1.7);
     expect(first.fadeInSec).toBe(0.25);
     expect(first.fadeOutSec).toBe(0.25);
-    expect(first.fadeOutStartSec).toBe(2.45);
+    expect(first.fadeOutStartSec).toBe(1.45);
 
     const friends = tl.captions.find((c) => c.sceneId === 'friends');
-    expect(friends.startSec).toBe(19);
-    expect(friends.endSec).toBe(21.7);
+    expect(friends.startSec).toBe(12);
+    expect(friends.endSec).toBe(16.7);
     // next caption never overlaps the previous window
     for (let i = 1; i < tl.captions.length; i++) {
       expect(tl.captions[i].startSec).toBeGreaterThanOrEqual(tl.captions[i - 1].endSec);

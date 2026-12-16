@@ -22,7 +22,7 @@ Options:
   --format <wide|tall|both>   Which format(s) to record (default: both)
   --scenes <a,b,...>          Only record these scenes (default: all gameplay scenes)
   --out <dir>                 Output directory (default: demo-out)
-  --seed <n>                  Seeded Math.random seed for deterministic local games (default: 20)
+  --seed <n>                  Engine seed for the local game scene (default: 38, which draws a Kismat card)
   --ffmpeg <path>             ffmpeg binary (default: FFMPEG_PATH or PATH)
   --chrome <path>             Chrome binary (default: CHROME_BIN or auto-detect)
   --keep-frames               Keep extracted JPEG frames under demo-out/tmp
@@ -118,7 +118,7 @@ async function launchBrowser(chromePath, format) {
   });
 }
 
-async function newContext(browser, format, { seed = 20, pref3d = false } = {}) {
+async function newContext(browser, format, { seed = 38, pref3d = false } = {}) {
   const context = await browser.newContext({
     viewport: { width: format.viewportWidth, height: format.viewportHeight },
     deviceScaleFactor: format.deviceScaleFactor,
@@ -176,130 +176,6 @@ async function clickEnabledLocator(locator) {
   return false;
 }
 
-function readGameUi(page) {
-  return page.evaluate(() => {
-    const vis = (el) => {
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return false;
-      const s = getComputedStyle(el);
-      return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
-    };
-    const buttons = [...document.querySelectorAll('button')]
-      .filter(vis)
-      .map((b) => ({
-        text: (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim(),
-        disabled: b.disabled || b.getAttribute('aria-disabled') === 'true',
-      }));
-    const aside = document.querySelector('aside.game-side-left');
-    const actorEl = aside ? aside.querySelector('.truncate.font-bold') : null;
-    const actor = actorEl ? actorEl.textContent.replace(/\s+/g, ' ').trim() : '';
-    let enabledBuilds = 0;
-    let totalBuilds = 0;
-    if (aside) {
-      const buildBtns = [...aside.querySelectorAll('button')].filter(
-        (b) => vis(b) && /^Build$/.test((b.textContent || '').trim()),
-      );
-      totalBuilds = buildBtns.length;
-      enabledBuilds = buildBtns.filter((b) => !b.disabled).length;
-    }
-    const dialogs = [...document.querySelectorAll('[role="dialog"]')]
-      .filter(vis)
-      .map((d) => (d.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 100));
-    return { buttons, actor, enabledBuilds, totalBuilds, dialogs };
-  });
-}
-
-async function countEnabledBuilds(page) {
-  return page.evaluate(() => {
-    const aside = document.querySelector('aside.game-side-left');
-    if (!aside) return 0;
-    return [...aside.querySelectorAll('button')].filter((b) => {
-      if (b.disabled || !/^Build$/.test((b.textContent || '').trim())) return false;
-      const r = b.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    }).length;
-  });
-}
-
-async function clickBuildChip(page) {
-  const inView = await page.evaluate(() => {
-    const aside = document.querySelector('aside.game-side-left');
-    if (!aside) return false;
-    const btn = [...aside.querySelectorAll('button')].find((b) => !b.disabled && /^Build$/.test((b.textContent || '').trim()));
-    if (!btn) return null;
-    const r = btn.getBoundingClientRect();
-    return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
-  });
-  if (inView === null) throw new Error('No enabled Build button found');
-  if (inView) {
-    const clicked = await clickEnabled(page, /^Build$/);
-    if (!clicked) throw new Error('Build button was enabled but not clickable');
-  } else {
-    // Tall phone layout: the properties panel is below the board; click the
-    // real enabled chip without scrolling the board out of frame.
-    const clicked = await page.evaluate(() => {
-      const aside = document.querySelector('aside.game-side-left');
-      const btn = aside
-        ? [...aside.querySelectorAll('button')].find((b) => !b.disabled && /^Build$/.test((b.textContent || '').trim()))
-        : null;
-      if (!btn) return false;
-      btn.click();
-      return true;
-    });
-    if (!clicked) throw new Error('Could not click the Build chip');
-  }
-}
-
-async function warmUpForBuild(page, log) {
-  const deadline = Date.now() + 75000;
-  let steps = 0;
-  while (Date.now() < deadline) {
-    if (steps > 80) break;
-    const st = await readGameUi(page);
-    if (st.dialogs.length) {
-      const dismissed = await clickEnabled(page, /^(OK|Continue|Got it|Close)$/);
-      if (dismissed) {
-        await sleep(300);
-        continue;
-      }
-    }
-    if (st.actor.startsWith('You') && st.enabledBuilds > 0) {
-      log(`  warm-up ready after ${steps} action(s): You own a city with Build enabled`);
-      return st;
-    }
-    const pick = (re) => st.buttons.find((b) => !b.disabled && re.test(b.text));
-    const buy = pick(/^Buy /);
-    if (buy) {
-      log(`  warm-up: ${buy.text}`);
-      if (!(await clickEnabled(page, /^Buy /))) throw new Error('Buy button disappeared');
-      steps++;
-      await sleep(450);
-      continue;
-    }
-    const endTurn = pick(/^End turn/);
-    if (endTurn) {
-      log('  warm-up: End turn');
-      if (!(await clickEnabled(page, /^End turn/))) throw new Error('End turn disappeared');
-      steps++;
-      await sleep(450);
-      continue;
-    }
-    const roll = pick(/Roll dice/);
-    if (roll) {
-      log('  warm-up: Roll dice');
-      if (!(await clickEnabled(page, /Roll dice/))) throw new Error('Roll dice disappeared');
-      steps++;
-      await sleep(650);
-      continue;
-    }
-    await sleep(200);
-  }
-  const snapshot = await readGameUi(page);
-  throw new Error(
-    `Could not reach a build-ready turn (actor="${snapshot.actor}", enabledBuilds=${snapshot.enabledBuilds}, dialogs=${snapshot.dialogs.length})`,
-  );
-}
-
 function makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepFrames, log }) {
   const outPath = join(outDir, 'clips', format.id, `${item.id}.mp4`);
   mkdirSync(dirname(outPath), { recursive: true });
@@ -318,68 +194,41 @@ function makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepF
   };
 }
 
-async function recordHome({ browser, format, outDir, item, clipSec, fps, ffmpegPath, keepFrames, seed, log }) {
-  const context = await newContext(browser, format, { seed });
-  const page = await context.newPage();
-  try {
-    await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.signboard-title', { timeout: 20000 });
-    await page.evaluate(() => document.fonts.ready);
-    await sleep(650);
-    return await captureAndEncode({
-      page,
-      ...makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepFrames, log }),
-      actions: [],
-      log,
-    });
-  } finally {
-    await context.close().catch(() => {});
-  }
-}
-
-async function recordSweep({ browser, format, outDir, item, clipSec, fps, ffmpegPath, keepFrames, seed, log }) {
+async function recordHook({ browser, format, outDir, item, clipSec, fps, ffmpegPath, keepFrames, seed, log }) {
   const context = await newContext(browser, format, { seed, pref3d: true });
   const page = await context.newPage();
   try {
-    await page.goto(`${BASE_URL}/?fixture=polish`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${BASE_URL}/?fixture=chaos&chaos=double-dhamaka`, { waitUntil: 'domcontentloaded' });
     await waitFor3D(page);
-    await page.waitForFunction(
-      () => [...document.querySelectorAll('button')].some((b) => /Roll dice/.test(b.innerText || '') && !b.disabled),
-      null,
-      { timeout: 15000 },
-    );
-    // Let the 3D scene settle before the clip starts, then orbit and zoom
-    // over the board for the full sweep duration.
-    await sleep(650);
+    await page.waitForFunction(() => /Double Dhamaka/i.test(document.body.innerText), null, { timeout: 15000 });
+    await sleep(600);
     return await captureAndEncode({
       page,
       ...makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepFrames, log }),
       log,
       actions: [
         {
-          at: 0.2,
+          at: 0.1,
           run: async () => {
             const pick = page.locator('.game-board-box [data-board-pick="true"]').first();
             const box = await pick.boundingBox();
             if (!box) throw new Error('3D board picking layer has no bounding box');
-            const x0 = box.x + box.width * 0.1;
-            const y0 = box.y + box.height * 0.88;
+            const x0 = box.x + box.width * 0.14;
+            const y0 = box.y + box.height * 0.8;
             await page.mouse.move(x0, y0);
-            await sleep(100);
+            await sleep(60);
             await page.mouse.down();
-            for (let i = 1; i <= 18; i++) {
-              const t = i / 18;
+            for (let i = 1; i <= 11; i++) {
+              const t = i / 11;
               await page.mouse.move(
-                x0 + box.width * 0.26 * t,
-                y0 - box.height * 0.26 * Math.sin(t * Math.PI),
+                x0 + box.width * 0.2 * t,
+                y0 - box.height * 0.2 * Math.sin(t * Math.PI),
               );
-              await sleep(90);
+              await sleep(55);
             }
             await page.mouse.up();
-            await sleep(160);
-            await page.mouse.wheel(0, -220);
-            await sleep(350);
-            await page.mouse.wheel(0, 150);
+            await sleep(100);
+            await page.mouse.wheel(0, -150);
           },
         },
       ],
@@ -400,14 +249,14 @@ async function recordRoll({ browser, format, outDir, item, clipSec, fps, ffmpegP
       null,
       { timeout: 15000 },
     );
-    await sleep(500);
+    await sleep(450);
     return await captureAndEncode({
       page,
       ...makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepFrames, log }),
       log,
       actions: [
         {
-          at: 0.45,
+          at: 0.25,
           run: async () => {
             const clicked = await clickEnabled(page, /Roll dice/);
             if (!clicked) throw new Error('Roll dice button was not clickable');
@@ -420,7 +269,38 @@ async function recordRoll({ browser, format, outDir, item, clipSec, fps, ffmpegP
   }
 }
 
-async function recordBuild({ browser, format, outDir, item, clipSec, fps, ffmpegPath, keepFrames, seed, log }) {
+async function recordBuy({ browser, format, outDir, item, clipSec, fps, ffmpegPath, keepFrames, seed, log }) {
+  const context = await newContext(browser, format, { seed, pref3d: true });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${BASE_URL}/?fixture=polish&panel=buy`, { waitUntil: 'domcontentloaded' });
+    await waitFor3D(page);
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => /^Buy /.test((b.innerText || '').trim()) && !b.disabled),
+      null,
+      { timeout: 15000 },
+    );
+    await sleep(550);
+    return await captureAndEncode({
+      page,
+      ...makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepFrames, log }),
+      log,
+      actions: [
+        {
+          at: 0.35,
+          run: async () => {
+            const clicked = await clickEnabled(page, /^Buy /);
+            if (!clicked) throw new Error('Buy button was not clickable');
+          },
+        },
+      ],
+    });
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+async function recordKismat({ browser, format, outDir, item, clipSec, fps, ffmpegPath, keepFrames, seed, log }) {
   const context = await newContext(browser, format, { seed });
   const page = await context.newPage();
   try {
@@ -433,47 +313,47 @@ async function recordBuild({ browser, format, outDir, item, clipSec, fps, ffmpeg
     await page.locator('#house-rules').waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('#house-rules label').filter({ hasText: 'Game mode' }).locator('select').selectOption('quick');
     await page.locator('#house-rules label').filter({ hasText: 'Chaos level' }).locator('select').selectOption('off');
+    // Sound effects also consume Math.random, so seeding it in an init script
+    // does not fix the local-game engine seed. Pin the one value useLocalGame
+    // reads right before the game mounts.
+    await page.evaluate((gameSeed) => {
+      const fixed = (gameSeed + 0.5) / 2 ** 31;
+      Math.random = () => fixed;
+    }, seed);
     await clickEnabled(page, /^Start game$/);
     await waitForLocalBoard(page);
-    log('  build: warm-up game started (Quick rules, You vs Rohan)');
-    await warmUpForBuild(page, log);
 
     const toggle = page.locator('button[aria-label="Switch to 3D board"]').first();
     if (await toggle.count()) {
       await toggle.scrollIntoViewIfNeeded().catch(() => {});
       await toggle.click();
       await waitFor3D(page);
-    } else {
-      await waitFor3D(page);
+      await page.evaluate(() => window.scrollTo(0, 0));
     }
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await sleep(700);
-    if ((await countEnabledBuilds(page)) < 1) throw new Error('No enabled Build chip after switching to 3D');
-
-    return await captureAndEncode({
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => /Roll dice/.test(b.innerText || '') && !b.disabled),
+      null,
+      { timeout: 15000 },
+    );
+    await sleep(350);
+    const rolled = await clickEnabled(page, /Roll dice/);
+    if (!rolled) throw new Error('Roll dice was not clickable in the Kismat game');
+    await page.getByText(/Shuffling the deck/).first().waitFor({ state: 'visible', timeout: 15000 });
+    // Start the clip near the end of the 1.2s shuffle so the reveal lands
+    // early, leaving most of the 2s beat on the face-up Kismat card.
+    await sleep(900);
+    const stats = await captureAndEncode({
       page,
       ...makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepFrames, log }),
       log,
-      actions: [
-        {
-          at: 0.55,
-          run: async () => {
-            log('  build: clicking Build (1)');
-            await clickBuildChip(page);
-          },
-        },
-        {
-          at: 2.35,
-          run: async () => {
-            const remaining = await countEnabledBuilds(page);
-            if (remaining > 0) {
-              log('  build: clicking Build (2)');
-              await clickBuildChip(page);
-            }
-          },
-        },
-      ],
+      actions: [],
     });
+    const title = (await page.locator('h3').filter({ visible: true }).first().textContent().catch(() => '')) || '';
+    log(`  kismat: revealed "${title.trim()}" (seed ${seed})`);
+    if (!/Monsoon Mein Chhat Tapki/.test(title)) {
+      throw new Error(`Kismat seed ${seed} did not reveal "Monsoon Mein Chhat Tapki" (got "${title.trim()}")`);
+    }
+    return stats;
   } finally {
     await context.close().catch(() => {});
   }
@@ -490,11 +370,11 @@ async function recordAuction({ browser, format, outDir, item, clipSec, fps, ffmp
       .filter({ visible: true })
       .first()
       .waitFor({ state: 'visible', timeout: 15000 });
-    await sleep(500);
+    await sleep(350);
     const bidOnce = async (label) => {
       const quick = page.locator('button[aria-label^="Bid "]').filter({ visible: true });
       if (!(await clickEnabledLocator(quick))) throw new Error(`No enabled quick-bid button (${label})`);
-      await sleep(140);
+      await sleep(120);
       const bid = page.getByRole('button', { name: 'Bid', exact: true }).filter({ visible: true });
       if (!(await clickEnabledLocator(bid))) throw new Error(`No enabled Bid button (${label})`);
     };
@@ -503,11 +383,39 @@ async function recordAuction({ browser, format, outDir, item, clipSec, fps, ffmp
       ...makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepFrames, log }),
       log,
       actions: [
-        { at: 0.4, run: () => bidOnce('bid 1') },
-        { at: 1.3, run: () => bidOnce('bid 2') },
-        { at: 2.2, run: () => bidOnce('bid 3') },
-        { at: 3.1, run: () => bidOnce('bid 4') },
+        { at: 0.1, run: () => bidOnce('bid 1') },
+        { at: 0.75, run: () => bidOnce('bid 2') },
+        { at: 1.4, run: () => bidOnce('bid 3') },
       ],
+    });
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+async function recordThana({ browser, format, outDir, item, clipSec, fps, ffmpegPath, keepFrames, seed, log }) {
+  const context = await newContext(browser, format, { seed, pref3d: true });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${BASE_URL}/?fixture=polish&panel=thana`, { waitUntil: 'domcontentloaded' });
+    await waitFor3D(page);
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => /Pay bail/.test(b.innerText || '') && !b.disabled),
+      null,
+      { timeout: 15000 },
+    );
+    const zoom = page.locator('button[aria-label="Zoom to my token"]').first();
+    if (await zoom.count()) {
+      await zoom.click({ force: true }).catch(() => {});
+      await sleep(950);
+    } else {
+      await sleep(500);
+    }
+    return await captureAndEncode({
+      page,
+      ...makeCaptureOpts(outDir, format, item, { clipSec, fps, ffmpegPath, keepFrames, log }),
+      log,
+      actions: [],
     });
   } finally {
     await context.close().catch(() => {});
@@ -561,10 +469,25 @@ async function recordFriends({ browser, format, outDir, item, clipSec, fps, ffmp
     await dialog.waitFor({ state: 'visible', timeout: 5000 });
     const copyBtn = () => dialog.locator('button').filter({ hasText: /^(Copy link|Copied)$/ }).filter({ visible: true }).first();
     await copyBtn().waitFor({ state: 'visible', timeout: 5000 });
+    const linkText = (await dialog.locator('p').filter({ hasText: /\?room=/ }).first().textContent().catch(() => '')) || '';
+    log(`  friends: invite link shown as ${linkText.trim()}`);
     await sleep(300);
     // Guest has joined and is no longer needed; free the second renderer
     // so the tall capture isn't competing with another window.
     await guestContext.close().catch(() => {});
+
+    const whatsApp = dialog.locator('a.btn-whatsapp').first();
+    const hasWhatsApp = (await whatsApp.count()) > 0;
+    // Keep the captioned clip inside the invite modal: suppress the wa.me
+    // popup's navigation while still letting the real link receive the click.
+    if (hasWhatsApp) {
+      await host.evaluate(() => {
+        const link = document.querySelector('[role="dialog"] a.btn-whatsapp');
+        if (link) {
+          link.addEventListener('click', (event) => event.preventDefault(), { once: true, capture: true });
+        }
+      });
+    }
 
     return await captureAndEncode({
       page: host,
@@ -572,13 +495,21 @@ async function recordFriends({ browser, format, outDir, item, clipSec, fps, ffmp
       log,
       actions: [
         {
-          at: 0.5,
+          at: 0.45,
           run: async () => {
             await copyBtn().click();
           },
         },
         {
           at: 2.15,
+          run: async () => {
+            if (!hasWhatsApp) throw new Error('WhatsApp share link was not found in the invite modal');
+            await whatsApp.click();
+            log('  friends: clicked WhatsApp share');
+          },
+        },
+        {
+          at: 3.85,
           run: async () => {
             await copyBtn().click();
           },
@@ -592,11 +523,12 @@ async function recordFriends({ browser, format, outDir, item, clipSec, fps, ffmp
 }
 
 const SCENE_RECORDERS = {
-  home: recordHome,
-  sweep: recordSweep,
+  hook: recordHook,
   roll: recordRoll,
-  build: recordBuild,
+  buy: recordBuy,
+  kismat: recordKismat,
   auction: recordAuction,
+  thana: recordThana,
   friends: recordFriends,
 };
 
@@ -623,7 +555,7 @@ export async function runRecord(opts) {
   const needsServer = sceneIds.includes('friends');
   const ffmpegPath = findFfmpeg({ explicit: opts.ffmpeg });
   const chromePath = findChrome(opts.chrome);
-  const seed = opts.seed !== undefined ? Number(opts.seed) : 20;
+  const seed = opts.seed !== undefined ? Number(opts.seed) : 38;
   if (!Number.isInteger(seed) || seed < 0) throw new Error(`--seed must be a non-negative integer, got ${opts.seed}`);
   const keepFrames = Boolean(opts.keepFrames);
   const fps = storyboard.fps ?? FPS;
@@ -668,7 +600,7 @@ export async function runRecord(opts) {
       log(`\n[${format.label}] launching Chrome, output ${format.width}x${format.height} (${format.viewportWidth}x${format.viewportHeight} @ DPR ${format.deviceScaleFactor})`);
       const browser = await launchBrowser(chromePath, format);
       try {
-        if (sceneIds.some((id) => ['sweep', 'roll', 'build', 'auction'].includes(id))) {
+        if (sceneIds.some((id) => ['hook', 'roll', 'buy', 'kismat', 'auction', 'thana'].includes(id))) {
           log(`  [${format.label}] warming Vite transforms and 3D renderer...`);
           const warm = await newContext(browser, format, { seed, pref3d: true });
           const p = await warm.newPage();

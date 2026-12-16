@@ -52,15 +52,15 @@ npm run demo:render   # only render captions, end card and final videos
 
 Outputs (gitignored, under `demo-out/`):
 
-- `demo-16x9.mp4` — 1920x1080, 25 seconds, silent by default
+- `demo-16x9.mp4` — 1920x1080, 20 seconds, silent by default
 - `demo-9x16.mp4` — 1080x1920 phone layout of the same storyboard
-- `demo-poster.png` — wide end card for thumbnails
+- `demo-poster.png` — wide end card for thumbnails (includes the Play free CTA and site URL)
 
 Requirements: a local Chrome/Chromium install and `ffmpeg` (on `PATH`, or pass `--ffmpeg <path>` / set `FFMPEG_PATH`); set `CHROME_BIN` or pass `--chrome <path>` if Chrome is not found automatically. Chrome runs headed-capable (`headless=new`) with GPU flags for the 3D board.
 
-Scene order, durations, captions and the end-card site URL live in `scripts/demo/storyboard.json`. Other options: `--format wide|tall|both`, `--scenes <ids>` with `demo:record` to re-capture only some scenes, `--url <url>` (or `SITE_URL`) for the end-card link, `--music <file>` for optional background audio trimmed and faded to length, `--seed <n>` for deterministic local-game randomness, and `--keep-frames` to keep intermediate JPEG frames under `demo-out/tmp/`. See `npm run demo -- --help`.
+Scene order, durations, captions and the end-card site URL live in `scripts/demo/storyboard.json` (0–2s Chaos Edition hook, five 2s beats — roll, buy, Kismat card, auction bid, Thana — then a 5s friends invite clip and the 3s end card). Other options: `--format wide|tall|both`, `--scenes <ids>` with `demo:record` to re-capture only some scenes, `--url <url>` (or `SITE_URL`) for the end-card link, `--music <file>` for optional background audio trimmed and faded to length, `--seed <n>` for the local-game engine seed (default 38, which makes the Kismat beat draw “Monsoon Mein Chhat Tapki”), and `--keep-frames` to keep intermediate JPEG frames under `demo-out/tmp/`. See `npm run demo -- --help`.
 
-The gameplay and online scenes are staged in dev mode with `?fixture=polish` plus a real local Quick-rules game (You vs Rohan) and a real online room (Asha creates, Guest joins) to show the Invite friends modal. The invite link shown in that modal uses the local recording origin (`http://localhost:5173/?room=...`).
+The gameplay beats are staged in dev mode with `?fixture=chaos&chaos=double-dhamaka` (glowing chaos hook) and `?fixture=polish` variants (`?panel=buy`, `?panel=auction`, `?panel=thana`), plus a local Quick-rules game with a pinned engine seed (You vs Rohan) for the Kismat card. The friends clip uses a real online room (Asha creates, Guest joins) with the Invite friends modal open to show the invite link and WhatsApp share, followed by Copy link feedback. The invite link uses the local recording origin (`http://localhost:5173/?room=...`).
 
 ## Dev flags
 

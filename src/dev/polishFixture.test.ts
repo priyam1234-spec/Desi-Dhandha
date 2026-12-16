@@ -40,6 +40,12 @@ describe('polish fixture', () => {
     expect(auction.state.auction?.tileId).toBe(39);
     expect(auction.state.props[39]).toMatchObject({ ownerId: null, buildings: 0 });
 
+    const thana = withPanel('?panel=thana');
+    expect(thana.state.phase).toEqual({ kind: 'AWAIT_ROLL' });
+    expect(thana.state.players[0]).toMatchObject({ position: 10, inJail: true, jailTurns: 0 });
+    expect(thana.state.players[1]).toMatchObject({ position: 6, inJail: false });
+    expect(thana.state.currentIdx).toBe(0);
+
     const tokens = withPanel('?panel=tokens');
     const owners = new Set(Object.values(tokens.state.props).map((p) => p.ownerId).filter(Boolean));
     expect(owners.size).toBeGreaterThanOrEqual(3);

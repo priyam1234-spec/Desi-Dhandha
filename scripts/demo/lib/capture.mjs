@@ -4,9 +4,8 @@ import { encodeClip } from './ffmpeg.mjs';
 import { sleep } from './runtime.mjs';
 
 /**
- * Math.random override installed with context.addInitScript so engine seeds
- * (Math.floor(Math.random() * 2**31)) are reproducible across runs.
- * Same mulberry32 step as src/engine/rng.ts.
+ * Math.random override installed with context.addInitScript to keep page-level
+ * randomness reproducible. Same mulberry32 step as src/engine/rng.ts.
  */
 export function seededRandomSource(seed) {
   return `(() => {

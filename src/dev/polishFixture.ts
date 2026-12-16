@@ -48,7 +48,8 @@ export function createPolishFixture(): { config: LocalConfig; state: GameState }
   fixture.houseSupply = Math.max(0, fixture.houseSupply - 14);
   fixture.hotelSupply = Math.max(0, fixture.hotelSupply - 1);
 
-  // Decision-panel variants for visual checks: ?fixture=polish&panel=auction|debt|trade|buy
+  // Decision-panel variants for visual checks:
+  // ?fixture=polish&panel=auction|debt|trade|buy|thana
   // Token-placement variant: ?fixture=polish&panel=tokens
   const panel =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('panel') : null;
@@ -64,6 +65,15 @@ export function createPolishFixture(): { config: LocalConfig; state: GameState }
     you.position = 39;
     fixture.currentIdx = 0;
     fixture.phase = { kind: 'AWAIT_BUY', tileId: 39 };
+  } else if (panel === 'thana') {
+    // Promo beat: "You" is in Thana at the start of their turn, so the 3D
+    // token sits on the corner and Roll dice / Pay bail are both available.
+    you.position = 10;
+    you.inJail = true;
+    you.jailTurns = 0;
+    guest.position = 6;
+    fixture.currentIdx = 0;
+    fixture.phase = { kind: 'AWAIT_ROLL' };
   } else if (panel === 'debt') {
     fixture.phase = { kind: 'DEBT' };
     fixture.debtQueue = [{ debtorId: you.id, payments: [{ to: 'BANK', amount: 200 }], reason: 'RENT' }];

@@ -53,7 +53,7 @@ describe('storyboard', () => {
     expect(sb.scenes.at(-1).isEnd).toBe(true);
     expect(sb.scenes.slice(0, -1).every((s) => s.caption)).toBe(true);
     const total = sb.scenes.reduce((n, s) => n + s.durationSec, 0);
-    expect(total).toBe(25);
+    expect(total).toBe(20);
   });
 
   it('normalizes and validates storyboard input', () => {

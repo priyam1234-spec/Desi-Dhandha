@@ -29,12 +29,13 @@
     }
   },
   "scenes": [
-    { "id": "home", "scene": "home", "durationSec": 3, "caption": "Desi Dhandha" },
-    { "id": "sweep", "scene": "sweep", "durationSec": 4, "caption": "Buy cities. Build havelis." },
-    { "id": "roll", "scene": "roll", "durationSec": 4, "caption": "Roll. Move. Chaos." },
-    { "id": "build", "scene": "build", "durationSec": 4, "caption": "Own the whole street." },
-    { "id": "auction", "scene": "auction", "durationSec": 4, "caption": "Bid. Bargain. Betray." },
-    { "id": "friends", "scene": "friends", "durationSec": 3, "caption": "Play free with friends. Just share a link." },
+    { "id": "hook", "scene": "hook", "durationSec": 2, "caption": "Chaos Edition" },
+    { "id": "roll", "scene": "roll", "durationSec": 2, "caption": "Roll. Move. Chaos." },
+    { "id": "buy", "scene": "buy", "durationSec": 2, "caption": "Buy. Build. Flex." },
+    { "id": "kismat", "scene": "kismat", "durationSec": 2, "caption": "Kismat ka chakkar." },
+    { "id": "auction", "scene": "auction", "durationSec": 2, "caption": "Bid. Outbid. Betray." },
+    { "id": "thana", "scene": "thana", "durationSec": 2, "caption": "Straight to Thana." },
+    { "id": "friends", "scene": "friends", "durationSec": 5, "caption": "Play free with friends. Just share a link." },
     { "id": "end", "scene": "end", "durationSec": 3 }
   ]
 }
