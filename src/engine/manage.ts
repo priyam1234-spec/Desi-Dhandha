@@ -16,6 +16,14 @@ export function checkManagePhase(s: GameState, playerId: PlayerId, kind: ManageK
     return s.players[s.currentIdx]?.id === playerId ? null : 'Not your turn';
   }
   if (k === 'DEBT' && (kind === 'SELL' || kind === 'MORTGAGE') && s.debtQueue[0]?.debtorId === playerId) return null;
+  if (
+    k === 'AWAIT_BUY' &&
+    (kind === 'SELL' || kind === 'MORTGAGE') &&
+    s.players[s.currentIdx]?.id === playerId
+  ) {
+    // Landing on an unowned tile: the buyer may still liquidate before Buy/Pass.
+    return null;
+  }
   return 'Not allowed right now';
 }
 

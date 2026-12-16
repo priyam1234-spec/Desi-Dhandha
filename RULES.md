@@ -53,7 +53,7 @@ Landing on Thana normally is *Just Visiting*. A player in Thana can still collec
 
 ## 3. Buying, auctions, rent
 
-- Landing on an unowned property/station/utility: **Buy** at list price, or **Pass**, which starts an **Auction**.
+- Landing on an unowned property/station/utility: **Buy** at list price, or **Pass**, which starts an **Auction**. While the Buy/Pass prompt is open, the buyer may still **sell buildings and mortgage** properties to raise cash before deciding; building and unmortgaging stay disabled until the buy prompt is resolved.
 - **Auction:** all non-bankrupt players (including players in Thana) may bid. ⚙️ Opens at M10, minimum raise M10, bids can't exceed the bidder's cash on hand. Ends `auctionTimerSec` after the last bid. No bids = the tile stays with the Bank, and the next player to land there can buy it again. The bid row offers **+10/+50/+100 quick bids** (each capped at your cash; the engine still validates) and, online, a **visible countdown to the server's auction deadline** — ⏰ plus bold text in the last 5 s (never colour alone), resetting on each new bid.
 - **Rent** is charged automatically. Mortgaged tiles collect nothing. Owners in Thana still collect.
   - **Property:** the ladder on the tile. With a full colour set, none mortgaged, and **no buildings**: **2× base rent**.

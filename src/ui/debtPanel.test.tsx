@@ -7,7 +7,7 @@ import { createGame } from '../engine/setup.ts';
 import type { Action, GameState, PlayerId } from '../engine/types.ts';
 import { tokens } from '../theme/tokens.ts';
 import { DebtPanel } from './ActionBar.tsx';
-import { MyProperties } from './MyProperties.tsx';
+import { BuyManageSection, MyProperties } from './MyProperties.tsx';
 
 /** Debt state mirroring `?fixture=polish&panel=debt`: debtor "you" cash ₹120, owes ₹200. */
 function debtState(): { state: GameState; debtorId: PlayerId } {
@@ -27,6 +27,20 @@ function debtState(): { state: GameState; debtorId: PlayerId } {
 }
 
 const noop = (_a: Action) => {};
+
+/** Current player is on an unowned tile, cash short, with a house and an unmortgaged railway. */
+function buyState(): GameState {
+  const players = [
+    { id: 'you', name: 'You', tokenId: DESI_TOKENS[0].id, color: tokens.playerColors[0], isBot: false },
+    { id: 'guest', name: 'Guest', tokenId: DESI_TOKENS[1].id, color: tokens.playerColors[1], isBot: false },
+  ];
+  const { state } = createGame({ players, keepOrder: true }, createRng(42));
+  state.players[0].cash = 0;
+  state.props[3] = { ownerId: 'you', mortgaged: false, buildings: 1 };
+  state.props[5] = { ownerId: 'you', mortgaged: false, buildings: 0 };
+  state.phase = { kind: 'AWAIT_BUY', tileId: 39 };
+  return state;
+}
 
 describe('DebtPanel embedded (mobile debt sheet)', () => {
   it('gives the debtor legal sell/mortgage remedies in DEBT phase', () => {
@@ -75,5 +89,44 @@ describe('DebtPanel embedded (mobile debt sheet)', () => {
       <MyProperties state={state} viewerId={debtorId} dispatch={noop} />,
     );
     expect(html).toContain('>Sets<');
+  });
+});
+
+describe('BuyManageSection (mobile buy prompt)', () => {
+  it('embeds legal sell/mortgage controls for the current buyer', () => {
+    const state = buyState();
+    expect(getLegalActions(state, 'you').some((a) => a.type === 'BUY')).toBe(false);
+    const html = renderToStaticMarkup(
+      <BuyManageSection state={state} viewerId="you" dispatch={noop} />,
+    );
+    expect(html).toContain('Need cash? Sell buildings or mortgage (2)');
+    expect(html).toContain(getTile(3).name);
+    expect(html).toContain(getTile(5).name);
+    expect(html).toContain('>Sell<');
+    expect(html).toContain('>Mortgage<');
+    expect(html).not.toContain(getTile(39).name);
+  });
+
+  it('MyProperties also exposes sell/mortgage during AWAIT_BUY and hides Build', () => {
+    const state = buyState();
+    const html = renderToStaticMarkup(
+      <MyProperties state={state} viewerId="you" dispatch={noop} />,
+    );
+    expect(html).toContain('>Sell<');
+    expect(html).toContain('>Mortgage<');
+    expect(html).not.toContain('>Build<');
+  });
+
+  it('renders nothing when the buyer has no property to sell or mortgage', () => {
+    const players = [
+      { id: 'you', name: 'You', tokenId: DESI_TOKENS[0].id, color: tokens.playerColors[0], isBot: false },
+      { id: 'guest', name: 'Guest', tokenId: DESI_TOKENS[1].id, color: tokens.playerColors[1], isBot: false },
+    ];
+    const { state } = createGame({ players, keepOrder: true }, createRng(42));
+    state.phase = { kind: 'AWAIT_BUY', tileId: 39 };
+    const html = renderToStaticMarkup(
+      <BuyManageSection state={state} viewerId="you" dispatch={noop} />,
+    );
+    expect(html).toBe('');
   });
 });

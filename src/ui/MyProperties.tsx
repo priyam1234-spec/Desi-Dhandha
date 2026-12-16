@@ -107,6 +107,44 @@ function OwnedRow({
   );
 }
 
+/**
+ * Small-screen buy prompt: owned-property sell/mortgage controls, so the
+ * buyer can raise cash without closing the prompt (the HUD behind the modal
+ * is unreachable there). Only rows with a legal SELL_BUILDING or MORTGAGE
+ * appear.
+ */
+export function BuyManageSection({
+  state,
+  viewerId,
+  dispatch,
+}: {
+  state: GameState;
+  viewerId: PlayerId;
+  dispatch: (a: Action) => void;
+}) {
+  const legal = getLegalActions(state, viewerId);
+  const tileIds = OWNABLE_TILE_IDS.filter(
+    (id) =>
+      state.props[id].ownerId === viewerId &&
+      legal.some((a) => (a.type === 'SELL_BUILDING' || a.type === 'MORTGAGE') && 'tileId' in a && a.tileId === id),
+  );
+  if (tileIds.length === 0) return null;
+
+  return (
+    <details className="rounded-xl border border-amber-300/25 bg-black/30 px-3 py-2 text-left text-xs">
+      <summary className="cursor-pointer select-none font-semibold text-amber-200">
+        Need cash? Sell buildings or mortgage ({tileIds.length})
+      </summary>
+      <p className="mt-1 text-[10px] leading-4 text-white/55">Raise cash before choosing Buy or Pass.</p>
+      <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-1">
+        {tileIds.map((id) => (
+          <OwnedRow key={id} tileId={id} state={state} viewerId={viewerId} dispatch={dispatch} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function ColorGroupSection({
   group,
   tiles,

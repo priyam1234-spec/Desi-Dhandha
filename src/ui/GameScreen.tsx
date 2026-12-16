@@ -21,7 +21,7 @@ import { OpponentDrawer } from './OpponentDrawer.tsx';
 import { PlayerPanel } from './PlayerPanel.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
 import { TradeOfferPanel } from './TradeOfferPanel.tsx';
-import { MyProperties } from './MyProperties.tsx';
+import { BuyManageSection, MyProperties } from './MyProperties.tsx';
 import { MutatorChips } from './MutatorChips.tsx';
 import { useChaosHighlight } from './chaosHighlight.ts';
 import { useLandscapePhone } from './landscapePhone.ts';
@@ -1196,6 +1196,7 @@ export function GameScreen({
             >
               Pass → Auction
             </button>
+            <BuyManageSection state={state} viewerId={viewerId} dispatch={dispatchOnce} />
           </div>
         </div>
       )}
