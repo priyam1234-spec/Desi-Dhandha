@@ -40,6 +40,28 @@ Requires a local Chrome/Chromium install (headless); set `CHROME_BIN` if it is n
 
 Note: WhatsApp and other apps cache link previews aggressively. If you change the image, save it under a new name (e.g. `public/og-v2.png`) and update the `og:image` / `twitter:image` tags in `index.html` to match — reusing the same URL usually shows the old cached preview.
 
+## Demo video
+
+The promo videos are recorded from the running app by dev tooling in `scripts/demo/` (nothing there is imported by the app bundle):
+
+```sh
+npm run demo          # record both formats, then render captioned videos
+npm run demo:record   # only capture clips into demo-out/clips/<format>/
+npm run demo:render   # only render captions, end card and final videos
+```
+
+Outputs (gitignored, under `demo-out/`):
+
+- `demo-16x9.mp4` — 1920x1080, 25 seconds, silent by default
+- `demo-9x16.mp4` — 1080x1920 phone layout of the same storyboard
+- `demo-poster.png` — wide end card for thumbnails
+
+Requirements: a local Chrome/Chromium install and `ffmpeg` (on `PATH`, or pass `--ffmpeg <path>` / set `FFMPEG_PATH`); set `CHROME_BIN` or pass `--chrome <path>` if Chrome is not found automatically. Chrome runs headed-capable (`headless=new`) with GPU flags for the 3D board.
+
+Scene order, durations, captions and the end-card site URL live in `scripts/demo/storyboard.json`. Other options: `--format wide|tall|both`, `--scenes <ids>` with `demo:record` to re-capture only some scenes, `--url <url>` (or `SITE_URL`) for the end-card link, `--music <file>` for optional background audio trimmed and faded to length, `--seed <n>` for deterministic local-game randomness, and `--keep-frames` to keep intermediate JPEG frames under `demo-out/tmp/`. See `npm run demo -- --help`.
+
+The gameplay and online scenes are staged in dev mode with `?fixture=polish` plus a real local Quick-rules game (You vs Rohan) and a real online room (Asha creates, Guest joins) to show the Invite friends modal. The invite link shown in that modal uses the local recording origin (`http://localhost:5173/?room=...`).
+
 ## Dev flags
 
 - `?dice=3,3` forces the **displayed** 3D dice values (e.g. `?fixture=polish&dice=3,3` settles on double 3s). Dev server only (`npm run dev`): the override is gated behind `import.meta.env.DEV`, so it is absent from production builds and does not work in `vite preview`. It changes only what the 3D dice show — never engine state, token movement, or rent. Invalid values (outside 1–6) are ignored.

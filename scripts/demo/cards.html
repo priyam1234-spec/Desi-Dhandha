@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Desi Dhandha demo cards</title>
+    <style>
+      @font-face {
+        font-family: 'Yatra One';
+        font-style: normal;
+        font-weight: 400;
+        src:
+          url('../../node_modules/@fontsource/yatra-one/files/yatra-one-latin-400-normal.woff2') format('woff2'),
+          url('../../node_modules/@fontsource/yatra-one/files/yatra-one-latin-400-normal.woff') format('woff');
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+      body {
+        position: relative;
+        font-family: Arial, Helvetica, sans-serif;
+        color: #f7edd8;
+      }
+      #caption-wrap,
+      #end-card {
+        display: none;
+      }
+      body[data-mode='caption'] #caption-wrap {
+        display: flex;
+      }
+      body[data-mode='end'] #end-card {
+        display: block;
+      }
+
+      /* ---------- caption pill ---------- */
+      #caption-wrap {
+        position: absolute;
+        left: 0;
+        right: 0;
+        justify-content: center;
+        z-index: 10;
+      }
+      .caption-pill {
+        font-family: 'Yatra One', 'Arial Black', Arial, sans-serif;
+        font-weight: 400;
+        color: #f7edd8;
+        text-align: center;
+        text-wrap: balance;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 42%),
+          linear-gradient(180deg, rgba(22, 22, 30, 0.93), rgba(7, 7, 12, 0.96));
+        border: 3px solid rgba(242, 193, 78, 0.95);
+        box-shadow:
+          0 22px 48px rgba(0, 0, 0, 0.6),
+          inset 0 1px 0 rgba(255, 255, 255, 0.1);
+        text-shadow: 0 4px 0 rgba(0, 0, 0, 0.55);
+      }
+      body[data-format='wide'] #caption-wrap {
+        bottom: 68px;
+        padding: 0 72px;
+      }
+      body[data-format='wide'] .caption-pill {
+        font-size: 62px;
+        line-height: 1.12;
+        padding: 20px 48px 24px;
+        border-radius: 32px;
+        max-width: 1620px;
+      }
+      body[data-format='tall'] #caption-wrap {
+        bottom: 340px;
+        padding: 0 54px;
+      }
+      body[data-format='tall'] .caption-pill {
+        font-size: 68px;
+        line-height: 1.18;
+        padding: 26px 44px 30px;
+        border-radius: 36px;
+        max-width: 960px;
+      }
+
+      /* ---------- end card ---------- */
+      .end-card {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        background:
+          radial-gradient(ellipse 1100px 620px at 50% 36%, rgba(242, 193, 78, 0.24), rgba(242, 193, 78, 0) 62%),
+          radial-gradient(ellipse 1500px 820px at 50% 112%, rgba(230, 164, 0, 0.12), rgba(230, 164, 0, 0) 60%),
+          linear-gradient(180deg, #12121d 0%, #090910 55%, #050509 100%);
+      }
+      .stars {
+        position: absolute;
+        inset: 0;
+        opacity: 0.8;
+        background-image:
+          radial-gradient(2px 2px at 140px 90px, rgba(247, 237, 216, 0.9), transparent),
+          radial-gradient(1.5px 1.5px at 330px 60px, rgba(247, 237, 216, 0.7), transparent),
+          radial-gradient(2px 2px at 560px 120px, rgba(247, 237, 216, 0.6), transparent),
+          radial-gradient(1.5px 1.5px at 790px 70px, rgba(247, 237, 216, 0.8), transparent),
+          radial-gradient(2px 2px at 1010px 110px, rgba(247, 237, 216, 0.65), transparent),
+          radial-gradient(1.5px 1.5px at 1160px 180px, rgba(247, 237, 216, 0.55), transparent),
+          radial-gradient(1.5px 1.5px at 90px 230px, rgba(247, 237, 216, 0.5), transparent),
+          radial-gradient(2px 2px at 1080px 300px, rgba(247, 237, 216, 0.45), transparent),
+          radial-gradient(1.5px 1.5px at 210px 350px, rgba(247, 237, 216, 0.4), transparent),
+          radial-gradient(2px 2px at 720px 190px, rgba(247, 237, 216, 0.5), transparent);
+        background-size: 1200px 420px;
+        background-repeat: repeat;
+      }
+      .skyline {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+      }
+      body[data-format='wide'] .skyline {
+        height: 220px;
+      }
+      body[data-format='tall'] .skyline {
+        height: 320px;
+      }
+      .end-inner {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .signboard {
+        border: 6px solid #f2c14e;
+        border-radius: 46px;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 34%),
+          linear-gradient(180deg, #202028, #0c0c12);
+        box-shadow:
+          0 28px 70px rgba(0, 0, 0, 0.68),
+          inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        text-align: center;
+        position: relative;
+      }
+      body[data-format='wide'] .signboard {
+        width: 1380px;
+        padding: 60px 76px 54px;
+      }
+      body[data-format='tall'] .signboard {
+        width: 946px;
+        padding: 78px 50px 64px;
+      }
+      .logo-badge {
+        margin: 0 auto;
+        border-radius: 50%;
+        background: radial-gradient(circle at 32% 28%, #24356a, #101a36 72%);
+        border: 3px solid rgba(242, 193, 78, 0.75);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      body[data-format='wide'] .logo-badge {
+        width: 124px;
+        height: 124px;
+        margin-bottom: 22px;
+      }
+      body[data-format='tall'] .logo-badge {
+        width: 128px;
+        height: 128px;
+        margin-bottom: 26px;
+      }
+      .logo-badge img {
+        display: block;
+      }
+      body[data-format='wide'] .logo-badge img {
+        width: 78px;
+        height: 78px;
+      }
+      body[data-format='tall'] .logo-badge img {
+        width: 80px;
+        height: 80px;
+      }
+      .edition {
+        font-weight: 700;
+        letter-spacing: 0.38em;
+        text-indent: 0.38em;
+        text-transform: uppercase;
+        color: #f2c14e;
+      }
+      body[data-format='wide'] .edition {
+        font-size: 26px;
+        margin-bottom: 10px;
+      }
+      body[data-format='tall'] .edition {
+        font-size: 27px;
+        margin-bottom: 14px;
+      }
+      h1 {
+        font-family: 'Yatra One', 'Arial Black', Arial, sans-serif;
+        font-weight: 400;
+        color: #f7edd8;
+        text-shadow: 0 6px 0 rgba(0, 0, 0, 0.5);
+        white-space: nowrap;
+        line-height: 1;
+      }
+      body[data-format='wide'] h1 {
+        font-size: 166px;
+      }
+      body[data-format='tall'] h1 {
+        font-size: 124px;
+      }
+      .tagline {
+        font-weight: 700;
+        color: #f5f1e6;
+        line-height: 1.3;
+      }
+      body[data-format='wide'] .tagline {
+        margin-top: 24px;
+        font-size: 34px;
+      }
+      body[data-format='tall'] .tagline {
+        margin-top: 26px;
+        font-size: 32px;
+      }
+      .url-row {
+        display: flex;
+        justify-content: center;
+      }
+      body[data-format='wide'] .url-row {
+        margin-top: 34px;
+      }
+      body[data-format='tall'] .url-row {
+        margin-top: 38px;
+      }
+      .url-pill {
+        display: inline-block;
+        font-family: 'Yatra One', 'Arial Black', Arial, sans-serif;
+        color: #f2c14e;
+        border: 2.5px solid rgba(242, 193, 78, 0.85);
+        border-radius: 999px;
+        background: rgba(0, 0, 0, 0.35);
+        letter-spacing: 0.02em;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+      body[data-format='wide'] .url-pill {
+        font-size: 38px;
+        padding: 14px 42px 18px;
+      }
+      body[data-format='tall'] .url-pill {
+        font-size: 37px;
+        padding: 14px 34px 18px;
+      }
+      .made {
+        color: rgba(245, 241, 230, 0.72);
+        letter-spacing: 0.06em;
+      }
+      body[data-format='wide'] .made {
+        margin-top: 26px;
+        font-size: 26px;
+      }
+      body[data-format='tall'] .made {
+        margin-top: 30px;
+        font-size: 26px;
+      }
+
+      /* decorative dice on wide only */
+      .die {
+        position: absolute;
+        width: 108px;
+        height: 108px;
+        border-radius: 22px;
+        background: linear-gradient(160deg, #fffdf4, #e8dfc8);
+        box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55);
+        display: grid;
+        padding: 16px;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        z-index: 2;
+      }
+      .die .pip {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #17171b;
+        place-self: center;
+        visibility: hidden;
+      }
+      .die .pip.on {
+        visibility: visible;
+      }
+      .die-a {
+        left: 108px;
+        top: 112px;
+        transform: rotate(-12deg);
+      }
+      .die-b {
+        right: 112px;
+        bottom: 214px;
+        transform: rotate(11deg);
+      }
+      body[data-format='tall'] .die {
+        display: none;
+      }
+    </style>
+  </head>
+  <body data-format="wide" data-mode="caption">
+    <div id="caption-wrap">
+      <div class="caption-pill" id="caption-text"></div>
+    </div>
+
+    <div id="end-card" class="end-card">
+      <div class="stars"></div>
+      <svg class="skyline" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true">
+        <path
+          fill="#000000"
+          opacity="0.92"
+          d="M0 200 L0 128 L70 128 L70 84 L130 84 L130 150 L205 150 L205 66 L275 66 L275 118 L340 118 L340 92 L420 92 L420 160 L500 160 L500 74 L575 74 L575 122 L650 122 L650 88 L725 88 L725 146 L805 146 L805 60 L880 60 L880 124 L955 124 L955 96 L1030 96 L1030 152 L1110 152 L1110 82 L1200 82 L1200 200 Z"
+        />
+        <g fill="#f2c14e" opacity="0.75">
+          <rect x="92" y="104" width="10" height="14" />
+          <rect x="228" y="88" width="10" height="14" />
+          <rect x="252" y="112" width="10" height="14" />
+          <rect x="528" y="98" width="10" height="14" />
+          <rect x="552" y="124" width="10" height="14" />
+          <rect x="832" y="86" width="10" height="14" />
+          <rect x="856" y="112" width="10" height="14" />
+          <rect x="980" y="118" width="10" height="14" />
+          <rect x="1140" y="106" width="10" height="14" />
+          <rect x="380" y="112" width="10" height="14" />
+          <rect x="688" y="110" width="10" height="14" />
+        </g>
+      </svg>
+      <div class="die die-a" aria-hidden="true">
+        <span class="pip"></span><span class="pip"></span><span class="pip on"></span>
+        <span class="pip"></span><span class="pip on"></span><span class="pip"></span>
+        <span class="pip on"></span><span class="pip"></span><span class="pip on"></span>
+      </div>
+      <div class="die die-b" aria-hidden="true">
+        <span class="pip on"></span><span class="pip"></span><span class="pip on"></span>
+        <span class="pip"></span><span class="pip on"></span><span class="pip"></span>
+        <span class="pip on"></span><span class="pip"></span><span class="pip on"></span>
+      </div>
+      <div class="end-inner">
+        <div class="signboard">
+          <div class="logo-badge"><img id="logo" src="../../public/favicon.svg" alt="" /></div>
+          <p class="edition">Chaos Edition</p>
+          <h1 id="end-title">Desi Dhandha</h1>
+          <p class="tagline" id="end-tagline">Buy cities. Build havelis. Bankrupt your friends.</p>
+          <div class="url-row"><span class="url-pill" id="site-url">desi-dhandha.vercel.app</span></div>
+          <p class="made" id="end-made">Made by Priyam</p>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const params = new URLSearchParams(window.location.search);
+        const format = params.get('format') === 'tall' ? 'tall' : 'wide';
+        const mode = params.get('mode') === 'end' ? 'end' : 'caption';
+        document.body.dataset.format = format;
+        document.body.dataset.mode = mode;
+
+        const setText = (id, value) => {
+          if (typeof value === 'string' && value.length > 0) document.getElementById(id).textContent = value;
+        };
+        setText('caption-text', params.get('text'));
+        setText('end-title', params.get('title'));
+        setText('end-tagline', params.get('tagline'));
+        setText('site-url', params.get('url'));
+        setText('end-made', params.get('made'));
+
+        const logo = document.getElementById('logo');
+        const imageReady =
+          logo.complete && logo.naturalWidth > 0
+            ? Promise.resolve()
+            : new Promise((resolve) => {
+                logo.addEventListener('load', resolve, { once: true });
+                logo.addEventListener('error', resolve, { once: true });
+              });
+        const fontsReady = Promise.all([
+          document.fonts.load("400 64px 'Yatra One'"),
+          document.fonts.ready,
+        ]).catch(() => undefined);
+        Promise.all([imageReady, fontsReady]).then(() => {
+          requestAnimationFrame(() => {
+            document.documentElement.dataset.ready = '1';
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

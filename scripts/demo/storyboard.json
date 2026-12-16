@@ -1,0 +1,40 @@
+{
+  "title": "Desi Dhandha",
+  "tagline": "Buy cities. Build havelis. Bankrupt your friends.",
+  "author": "Priyam",
+  "siteUrl": "https://desi-dhandha.vercel.app",
+  "fps": 30,
+  "transitionSec": 0.3,
+  "captionFadeSec": 0.25,
+  "formats": {
+    "wide": {
+      "id": "wide",
+      "label": "16x9",
+      "width": 1920,
+      "height": 1080,
+      "viewportWidth": 1920,
+      "viewportHeight": 1080,
+      "deviceScaleFactor": 1,
+      "fileName": "demo-16x9.mp4"
+    },
+    "tall": {
+      "id": "tall",
+      "label": "9x16",
+      "width": 1080,
+      "height": 1920,
+      "viewportWidth": 540,
+      "viewportHeight": 960,
+      "deviceScaleFactor": 2,
+      "fileName": "demo-9x16.mp4"
+    }
+  },
+  "scenes": [
+    { "id": "home", "scene": "home", "durationSec": 3, "caption": "Desi Dhandha" },
+    { "id": "sweep", "scene": "sweep", "durationSec": 4, "caption": "Buy cities. Build havelis." },
+    { "id": "roll", "scene": "roll", "durationSec": 4, "caption": "Roll. Move. Chaos." },
+    { "id": "build", "scene": "build", "durationSec": 4, "caption": "Own the whole street." },
+    { "id": "auction", "scene": "auction", "durationSec": 4, "caption": "Bid. Bargain. Betray." },
+    { "id": "friends", "scene": "friends", "durationSec": 3, "caption": "Play free with friends. Just share a link." },
+    { "id": "end", "scene": "end", "durationSec": 3 }
+  ]
+}

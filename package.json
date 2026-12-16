@@ -14,7 +14,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "simulate": "tsx src/engine/simulate.ts",
-    "og": "node scripts/render-og.mjs"
+    "og": "node scripts/render-og.mjs",
+    "demo": "node scripts/demo/demo.mjs",
+    "demo:record": "node scripts/demo/record.mjs",
+    "demo:render": "node scripts/demo/render.mjs"
   },
   "dependencies": {
     "@fontsource/yatra-one": "^5.3.1",
@@ -40,6 +43,7 @@
     "eslint": "^8.57.1",
     "eslint-plugin-react-hooks": "^4.6.2",
     "jsdom": "^29.1.1",
+    "playwright-core": "^1.66.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",
